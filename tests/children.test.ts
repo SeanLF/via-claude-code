@@ -4,7 +4,7 @@ import { relayEvents } from '../hooks/acp/events'
 import type { Norm } from '../hooks/acp/norm'
 import { answerCall, CHILD_CALL, type Job, type Mark, pump } from '../hooks/acp/steps'
 import { type Children, childRun, closeChildren, route, woken } from '../hooks/children'
-import { agentInfo, agentStore, NODE, run, STEP } from './helpers'
+import { agentInfo, agentStore, NODE, pinned, run, STEP } from './helpers'
 
 const ROOT = '01a18155-81d4-7ba0-8246-5cba1d8adb3b'
 const CHILD = `${ROOT}:subagent:01a18155-8b4f-7403-bb8f-f472976c48cd`
@@ -458,6 +458,7 @@ test('a child answers during a parent tool, whose continuation still delivers it
   on('session.messages', () => ({ value: [] }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  pinned(on)
   on('fs.write', () => ({ value: undefined }))
   on('process.run', () => ({ value: NODE }))
   on('agent.spawn', (_, e) => ({ agentId: 'n1', model: e.model ?? 'codex' }))

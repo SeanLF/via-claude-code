@@ -28,7 +28,7 @@ export type Adapter = {
     readonly why: string
   }
   readonly relay?: {
-    readonly install?: { readonly dir: string; readonly package: string; readonly files: readonly string[]; readonly entry: string }
+    readonly install?: { readonly package: string; readonly folder: string; readonly entry: string }
   }
   readonly reopen?: {
     argv(session: string): readonly string[]

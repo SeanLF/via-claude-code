@@ -1,6 +1,6 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import type { AgentRecord } from '../hooks/record'
-import { agentInfo, agentStore, ENV, hang, lines, NODE, node, ROOT, run, type Spawn } from './helpers'
+import { agentInfo, agentStore, ENV, hang, lines, NODE, node, pinned, ROOT, run, type Spawn } from './helpers'
 
 const TOOL = 'mcp__via__agents'
 const MINUTE = 60_000
@@ -154,6 +154,7 @@ test('forget of a Codex agent says Codex keeps the session archived, and how to 
   stored(on, { c1: { harness: 'codex', session: 'cs-1', cwd: '/w' } })
   dialog(on, 'Forget it')
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  pinned(on)
   const ran = processes(on, () => ({
     exitCode: 0,
     stdout: `${JSON.stringify({ relay: 'forgotten', sessionId: 'cs-1', how: 'deleted' })}\n`,

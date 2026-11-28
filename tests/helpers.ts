@@ -92,6 +92,12 @@ export function bottom(on: TestOn, writes?: Write[] | 'reject', env: Record<stri
 export const NODE = { exitCode: 0, stdout: '26.12.1\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 export function node(on: TestOn, version = NODE.stdout) {
   on('process.run', (_, e, next) => (e.argv[0] === 'node' ? { value: { ...NODE, stdout: version } } : next(e)))
+  pinned(on)
+}
+
+export const PINNED = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: '9.4.2' } } })
+export function pinned(on: TestOn) {
+  on('fs.read', (_, e, next) => (e.path.endsWith('/relay/codex-acp/package-lock.json') ? { value: PINNED } : next(e)))
 }
 
 export function arrange(

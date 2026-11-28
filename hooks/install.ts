@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Adapter } from './adapter'
+import { lockedVersion } from './lock'
 
 type Engine = Pick<EngineInterface, 'process' | 'env' | 'fs' | 'plugin'>
 export type Installs = {
@@ -17,6 +18,13 @@ function isFile($: Engine, path: string): Promise<boolean> {
     (s) => s.kind === 'file',
     () => false,
   )
+}
+
+const PINNED = ['package.json', 'package-lock.json']
+
+async function pinOf($: Engine, install: { readonly package: string; readonly folder: string }): Promise<string | undefined> {
+  const text = await $.fs.read(`${$.plugin.root}/${install.folder}/package-lock.json`).catch(() => undefined)
+  return text === undefined ? undefined : lockedVersion(text, install.package)
 }
 
 async function prune($: Engine, root: string, dir: string): Promise<void> {
@@ -42,10 +50,15 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
     return `via needs Node 22.18 or later on PATH to run ${adapter.name}${version ? `, not ${version}` : ''}. Install a current Node LTS and restart Claude Code.`
   const install = adapter.relay?.install
   if (!install) return {}
+  const name = install.package.split('/').at(-1) as string
   const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-  if (!home) return `${adapter.name} needs a home folder to install ${install.dir} into.`
+  if (!home) return `${adapter.name} needs a home folder to install ${name} into.`
+  const pinned = latest ? undefined : await pinOf($, install)
+  if (!latest && pinned === undefined)
+    return `${adapter.name} could not read which ${name} version to install from ${install.folder}/package-lock.json; reinstall the via plugin.`
+  const pin = `${name}-${pinned}`
   const root = `${home}/.claude/via/acp`
-  const dir = `${root}/${latest ? 'latest' : install.dir}`
+  const dir = `${root}/${latest ? 'latest' : pin}`
   const entry = `${dir}/${install.entry}`
   let installing = w.installs.get(dir)
   if (!installing) {
@@ -57,7 +70,7 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
         argv = ['npm', 'install', ...flags, `${install.package}@latest`]
       } else {
         if (await isFile($, entry)) return entry
-        for (const file of install.files) await $.fs.write(`${dir}/${file.split('/').at(-1)}`, await $.fs.read(`${$.plugin.root}/${file}`))
+        for (const file of PINNED) await $.fs.write(`${dir}/${file}`, await $.fs.read(`${$.plugin.root}/${install.folder}/${file}`))
         argv = ['npm', 'ci', ...flags]
       }
       const done = await $.process
@@ -65,7 +78,7 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
         .catch((error: unknown) => ({ exitCode: -1, stderr: String(error) }))
       if (done.exitCode !== 0 && latest && (await isFile($, entry))) return entry
       if (done.exitCode !== 0) throw new Error(done.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${done.exitCode}`)
-      if (!latest) void prune($, root, install.dir)
+      if (!latest) void prune($, root, pin)
       return entry
     })()
     w.installs.set(dir, installing)
@@ -74,7 +87,7 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
     (installed) => ({ installed }),
     (error: unknown) => {
       w.installs.delete(dir)
-      return `${adapter.name} could not install ${install.dir} (npm ci): ${String((error as { message?: unknown })?.message ?? error)}`
+      return `${adapter.name} could not install ${latest ? `${name}@latest` : pin} (npm ci): ${String((error as { message?: unknown })?.message ?? error)}`
     },
   )
 }

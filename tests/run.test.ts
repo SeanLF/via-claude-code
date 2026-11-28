@@ -15,6 +15,7 @@ import {
   lines,
   NODE,
   node,
+  pinned,
   ROOT,
   run,
   runTurn,
@@ -787,6 +788,7 @@ test("a via agent's plan is a row each time it changes, its entries the row's ou
   on('session.messages', () => ({ value: [] }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  pinned(on)
   on('fs.write', () => ({ value: undefined }))
   on('process.run', () => ({ value: NODE }))
   const plan = (status: string) => ({
