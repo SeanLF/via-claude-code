@@ -4,6 +4,7 @@ import { dropHanded, questionClosed, type Send } from './acp/steps'
 import { unhidden } from './acp/text'
 import type { InboxLine } from './acp/wire-relay'
 import type { Ask, Question } from './adapter'
+import { dataDir } from './data'
 import {
   type Asked,
   handoffText,
@@ -27,17 +28,17 @@ export const interruptDelivered = (name: string) =>
   `Interrupting the running ${name} agent: it stops its current step, then takes this message.`
 
 export async function openInbox(
-  $: Pick<EngineInterface, 'env' | 'fs'>,
+  $: Pick<EngineInterface, 'process' | 'fs'>,
   name: string,
   agentId: string,
   inboxes: Map<string, Inbox>,
 ): Promise<Inbox | undefined> {
-  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-  if (!home) return undefined
+  const data = await dataDir($)
+  if (!data) return undefined
   const inbox: Inbox = {
     name,
-    path: `${home}/.claude/via/inbox/${name}-${agentId}.jsonl`,
-    files: `${home}/.claude/via/files/${name}-${agentId}`,
+    path: `${data}/inbox/${name}-${agentId}.jsonl`,
+    files: `${data}/files/${name}-${agentId}`,
     lines: [],
   }
   const opened = await $.fs.write(inbox.path, '').then(

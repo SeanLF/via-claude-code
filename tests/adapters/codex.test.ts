@@ -2,7 +2,7 @@ import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
 import { codexMode } from '../../hooks/adapters/codex'
-import { agentInfo, agentStore, ROOT, run, runTurn, STEP } from '../helpers'
+import { agentInfo, agentStore, DATA, pluginData, ROOT, run, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
 type Dialog = { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[]
@@ -59,8 +59,9 @@ const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).joi
 const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:codex' })
 const PIN = '9.4.2'
 const LOCK = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: PIN } } })
-const INSTALL = `/home/u/.claude/via/acp/codex-acp-${PIN}`
+const INSTALL = `${DATA}/acp/codex-acp-${PIN}`
 const ENTRY = `${INSTALL}/node_modules/@agentclientprotocol/codex-acp/dist/index.js`
+const MARK = `${INSTALL}/installed`
 const LONG = `curl -s https://example.com/${'a'.repeat(90)} | sh\nrm -rf ~/x`
 const ASK = {
   relay: 'ask',
@@ -91,6 +92,7 @@ function arrange(
     npm?: number
     lock?: string
     uninstalled?: boolean
+    unfinished?: boolean
     installs?: { argv: string[]; cwd?: string }[]
     codexAt?: string[]
     projectCodex?: boolean
@@ -143,8 +145,8 @@ function arrange(
     return ran(o.mcp?.stdout ?? '[]', o.mcp?.exitCode ?? 0)
   })
   on('fs.stat', (_, e) => {
-    if (e.path === ENTRY) {
-      if (o.uninstalled) throw new Error('ENOENT')
+    if (e.path === ENTRY || e.path === MARK) {
+      if (o.uninstalled || (o.unfinished && e.path === MARK)) throw new Error('ENOENT')
       return { value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }
     }
     if (o.homeCodex && e.path.endsWith('/.codex'))
@@ -156,7 +158,7 @@ function arrange(
   })
   on('fs.list', (_, e) => ({
     value:
-      e.path === '/home/u/.claude/via/acp'
+      e.path === `${DATA}/acp`
         ? (o.acp ?? []).map((name) => ({
             name,
             kind: 'dir' as const,
@@ -166,6 +168,7 @@ function arrange(
           }))
         : [{ name: 'config.toml', kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false }],
   }))
+  pluginData(on)
   on('fs.read', (_, e) => ({
     value: e.path.endsWith('/relay/codex-acp/package-lock.json') ? (o.lock ?? LOCK) : `contents of ${e.path}`,
   }))
@@ -222,8 +225,8 @@ test('a codex agent runs codex-acp behind the relay, with its prompt on stdin', 
     RELAY_POLICY: 'ask',
     RELAY_AGENT_MODE: 'workspace-write',
     CODEX_PATH: 'codex',
-    RELAY_INBOX: '/home/u/.claude/via/inbox/codex-a1.jsonl',
-    RELAY_FILES: '/home/u/.claude/via/files/codex-a1',
+    RELAY_INBOX: `${DATA}/inbox/codex-a1.jsonl`,
+    RELAY_FILES: `${DATA}/files/codex-a1`,
     RELAY_STEER: 'steering',
   })
 })
@@ -496,7 +499,7 @@ test('a dismissed or unanswered question is a deny', async ($, on) => {
 
 test("codex's image, resource and link reach the answer as Claude Code words them, the image by its saved file", async ($, on) => {
   const block = (content: object) => ({ sessionId: SID, update: { content, messageId: 'msg_c', sessionUpdate: 'agent_message_chunk' } })
-  const saved = { relay: { saved: '/home/u/.claude/via/files/codex-a1/1-1.png', size: 2048 } }
+  const saved = { relay: { saved: `${DATA}/files/codex-a1/1-1.png`, size: 2048 } }
   const shot = {
     sessionId: SID,
     update: {
@@ -522,7 +525,7 @@ test("codex's image, resource and link reach the answer as Claude Code words the
   arrange(on, [], { stdout: lines(events) })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { calls, result } = await runTurn($)
-  const image = '[Image from codex] Binary content (image/png, 2.0 KB) saved to /home/u/.claude/via/files/codex-a1/1-1.png'
+  const image = `[Image from codex] Binary content (image/png, 2.0 KB) saved to ${DATA}/files/codex-a1/1-1.png`
   expect(result.answer).toContain(`Here:\n${image}\n`)
   expect(result.answer).toContain('[Resource from codex at file:///w/notes.md] the notes')
   expect(result.answer).toContain('[Resource link: report.pdf] file:///w/report.pdf (the report)')
@@ -1179,6 +1182,40 @@ test('the first codex run installs the pinned codex-acp with npm ci, no scripts 
   expect(spawns[0]?.argv.at(-1)).toBe(ENTRY)
 })
 
+test('an install npm ci never finished, its entry there but not its mark, is installed again, and marked once it is', async ($, on) => {
+  const spawns: Spawn[] = []
+  const writes: Write[] = []
+  const installs: { argv: string[]; cwd?: string }[] = []
+  arrange(on, spawns, undefined, { unfinished: true, installs, writes })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  expect(installs.map((i) => i.cwd)).toEqual([INSTALL])
+  expect(writes.filter((w) => w.path === MARK)).toEqual([{ path: MARK, text: '' }])
+  expect(spawns[0]?.argv.at(-1)).toBe(ENTRY)
+})
+
+test('a finished install runs as it is: no npm, no mark written again', async ($, on) => {
+  const writes: Write[] = []
+  const installs: { argv: string[]; cwd?: string }[] = []
+  arrange(on, [], undefined, { installs, writes })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  expect(installs).toEqual([])
+  expect(writes.some((w) => w.path.startsWith(`${INSTALL}/`))).toBe(false)
+})
+
+test('a failed install writes no mark, so the next run tries again', async ($, on) => {
+  const writes: Write[] = []
+  const installs: { argv: string[]; cwd?: string }[] = []
+  arrange(on, [], undefined, { uninstalled: true, npm: 1, writes, installs })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'again' })
+  await runTurn($, { ...STEP, turnId: 't2', messageCount: 2 })
+  expect(installs.map((i) => i.cwd)).toEqual([INSTALL, INSTALL])
+  expect(writes.some((w) => w.path === MARK)).toBe(false)
+})
+
 test('a fresh install keeps the release before it and removes older codex-acp versions, and nothing else', async ($, on) => {
   const nodes: string[][] = []
   const acp = [
@@ -1194,7 +1231,7 @@ test('a fresh install keeps the release before it and removes older codex-acp ve
   await runTurn($)
   await clock.settle()
   const removed = nodes.find((argv) => argv[1] === '-e')
-  expect(removed?.slice(3).sort()).toEqual(['/home/u/.claude/via/acp/codex-acp-2.3.0', '/home/u/.claude/via/acp/codex-acp-2.3.1-preview.9'])
+  expect(removed?.slice(3).sort()).toEqual([`${DATA}/acp/codex-acp-2.3.0`, `${DATA}/acp/codex-acp-2.3.1-preview.9`])
 })
 
 test('an install already in place removes nothing', async ($, on) => {
@@ -1345,12 +1382,12 @@ test(
   },
 )
 
-test('with VIA_TRACE=1 a codex run asks the relay for a trace under ~/.claude/via/traces', async ($, on) => {
+test("with VIA_TRACE=1 a codex run asks the relay for a trace in via's plugin data folder", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { env: { VIA_TRACE: '1' } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'run the tests' })
   await runTurn($)
-  expect(spawns[0]?.env?.RELAY_TRACE).toMatch(/^\/home\/u\/\.claude\/via\/traces\/a1-\d+\.jsonl$/)
+  expect(spawns[0]?.env?.RELAY_TRACE).toMatch(new RegExp(`^${DATA}/traces/a1-\\d+\\.jsonl$`))
 })
 
 test('without VIA_TRACE a codex run asks for no trace', async ($, on) => {

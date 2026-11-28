@@ -2,7 +2,7 @@ import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { relayEvents } from '../../hooks/acp/events'
 import { opencode, opencodeRun } from '../../hooks/adapters/opencode'
 import { run as runHook } from '../../hooks/run'
-import { agentInfo, agentStore, ROOT, run, runTurn, STEP, testWorld } from '../helpers'
+import { agentInfo, agentStore, pluginData, ROOT, run, runTurn, STEP, testWorld } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
 type Spawn = { argv: string[]; input: string | undefined; env?: Record<string, string> }
@@ -53,6 +53,7 @@ function arrange(
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
+  pluginData(on)
   on('agent.list', () => ({ value: [AGENT] }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))

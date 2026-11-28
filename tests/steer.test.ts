@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { type Asking, type Pending, showQuestions } from '../hooks/steer'
 
-import { agentInfo, arrange, bottom, ENV, hang, hold, lines, node, run, type Spawn, split, type Write } from './helpers'
+import { agentInfo, arrange, bottom, DATA, ENV, hang, hold, lines, node, run, type Spawn, split, type Write } from './helpers'
 
 test('a SendMessage to a live pi agent is steered into its inbox', async ($, on) => {
   const clock = mock.clock(on)
@@ -14,7 +14,7 @@ test('a SendMessage to a live pi agent is steered into its inbox', async ($, on)
   await clock.settle()
   const delivered = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'also do B', tool_use_id: 't' })
   expect(delivered.result).toEqual({ success: true, message: 'Delivered to the running pi agent; pi reads it at its next step.' })
-  expect(writes.at(-1)?.path).toBe('/home/u/.claude/via/inbox/pi-a1.jsonl')
+  expect(writes.at(-1)?.path).toBe(`${DATA}/inbox/pi-a1.jsonl`)
   expect(writes.at(-1)?.text.split('\n')).toContain(JSON.stringify('also do B'))
   await clock.advance(30 * 60 * 1000)
   await pending
@@ -45,7 +45,7 @@ test("a message typed into a running pi agent's view is steered into its inbox, 
   const pending = run($)
   await clock.settle()
   await $.session.append(QUEUED('a1', 'also do B\non two lines'))
-  expect(writes.at(-1)?.path).toBe('/home/u/.claude/via/inbox/pi-a1.jsonl')
+  expect(writes.at(-1)?.path).toBe(`${DATA}/inbox/pi-a1.jsonl`)
   expect(writes.at(-1)?.text.split('\n')).toContain(JSON.stringify('also do B\non two lines'))
   await $.session.append(QUEUED('a1', 'interrupt: stop and do C'))
   expect(writes.at(-1)?.text.split('\n')).toContain(JSON.stringify({ interrupt: 'stop and do C' }))
@@ -126,7 +126,7 @@ test('the inbox is cleared when the pi run ends', async ($, on) => {
   expect(writes.at(-1)?.text).toContain('also do B')
   await clock.advance(30 * 60 * 1000)
   await pending
-  expect(writes.at(-1)).toEqual({ path: '/home/u/.claude/via/inbox/pi-a1.jsonl', text: '' })
+  expect(writes.at(-1)).toEqual({ path: `${DATA}/inbox/pi-a1.jsonl`, text: '' })
 })
 
 test('a steer pi consumed is not reported as undelivered', async ($, on) => {
@@ -182,7 +182,7 @@ test('a steer pi never took is named as undelivered', async ($, on) => {
   expect(result.answer.indexOf('Not delivered before pi finished')).toBeLessThan(result.answer.indexOf('— answered by pi'))
 })
 
-test('with no home folder there is no inbox, never the shared /tmp, and a SendMessage becomes a follow-up', async ($, on) => {
+test('with no home folder, so no plugin data folder, there is no inbox, never the shared /tmp, and a SendMessage becomes a follow-up', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
@@ -212,14 +212,14 @@ test('an inbox that cannot be written means no steering, not a failed run', asyn
   expect(result.answer.endsWith('all done\n\n— answered by pi, openrouter/kimi')).toBe(true)
 })
 
-test('USERPROFILE stands in for HOME', async ($, on) => {
+test("the inbox is in via's plugin data folder, whatever the home folder is", async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   hang(on, spawns, [], { USERPROFILE: 'C:/Users/u' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
   await clock.settle()
-  expect(spawns[0]?.env).toEqual({ PI_INBOX: 'C:/Users/u/.claude/via/inbox/pi-a1.jsonl' })
+  expect(spawns[0]?.env).toEqual({ PI_INBOX: `${DATA}/inbox/pi-a1.jsonl` })
   await clock.advance(30 * 60 * 1000)
   await pending
 })

@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { pi } from '../../hooks/adapters/pi'
-import { arrange, lines, run, runTurn, type Spawn, split } from '../helpers'
+import { arrange, DATA, lines, run, runTurn, type Spawn, split } from '../helpers'
 
 const CWD = '/work/repo'
 const CAPTURED = [
@@ -55,7 +55,7 @@ test('a prompt starting with @ reaches pi as the message, not as a file argument
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: '@README.md summarise this' })
   await run($)
   expect(spawns[0]?.argv.some((arg) => arg.startsWith('@'))).toBe(false)
-  expect(spawns[0]?.env).toEqual({ PI_INBOX: '/home/u/.claude/via/inbox/pi-a1.jsonl' })
+  expect(spawns[0]?.env).toEqual({ PI_INBOX: `${DATA}/inbox/pi-a1.jsonl` })
   expect(spawns[0]?.input).toBe('@README.md summarise this')
 })
 

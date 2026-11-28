@@ -26,6 +26,8 @@ claude plugin marketplace remove claude-code-subagent-harnesses
 claude plugin install via --marketplace SeanLF/via-claude-code
 ```
 
+Since 0.12.0, `via` keeps its files (Codex's adapter, messages to running agents, `VIA_TRACE` traces) in its Claude Code plugin data folder, which uninstalling `via` deletes. Earlier versions used `~/.claude/via`, which `via` no longer reads: you can delete it.
+
 Needs Node 22.18 or later on PATH; Codex also needs npm. Install at least one harness: [Codex](https://github.com/openai/codex), [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli), [OpenCode](https://opencode.ai) or [pi](https://pi.dev). Your agent can run the installs; signing in opens a browser, so that part is yours. Restart Claude Code afterwards, and again after adding another harness, so it sees what's on your PATH. Tested on macOS, CI also runs on Linux; Windows is untested.
 
 ## Who it's for

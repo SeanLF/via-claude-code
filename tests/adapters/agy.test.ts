@@ -1,6 +1,6 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import type { AgentRecord } from '../../hooks/record'
-import { agentInfo, agentStore, ROOT, runTurn, STEP } from '../helpers'
+import { agentInfo, agentStore, DATA, pluginData, ROOT, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
 type Spawn = { argv: string[]; input: string | undefined; env?: Record<string, string> }
@@ -149,6 +149,7 @@ function arrange(
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
+  pluginData(on)
   on('agent.list', () => ({ value: [AGENT] }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
@@ -216,7 +217,7 @@ test("agy's own questions reach the person, and a message to it running steers i
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
   expect(spawns[0]?.env?.RELAY_POLICY).toBe('ask')
-  expect(spawns[0]?.env?.RELAY_INBOX).toBe('/home/u/.claude/via/inbox/agy-a1.jsonl')
+  expect(spawns[0]?.env?.RELAY_INBOX).toBe(`${DATA}/inbox/agy-a1.jsonl`)
   expect(spawns[0]?.env?.RELAY_STEER).toBe('prompt')
 })
 

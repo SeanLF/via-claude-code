@@ -4,6 +4,7 @@ import type { Norm } from './acp/norm'
 import type { Mark } from './acp/steps'
 import type { Adapter, Ask, Mode } from './adapter'
 import { closeChildren, route } from './children'
+import { dataDir } from './data'
 import { nearestModels } from './prompt'
 import { finish, type Totals } from './report'
 import type { Inbox } from './steer'
@@ -143,20 +144,20 @@ function take(s: RunState, c: Context, event: Norm): (TurnStepChunk | Mark)[] {
 }
 
 async function relayed(
-  $: Pick<EngineInterface, 'clock' | 'env' | 'plugin'>,
+  $: Pick<EngineInterface, 'clock' | 'env' | 'plugin' | 'process'>,
   w: Pick<World, 'records'>,
   agentId: string,
   request: ProcessSpawnRequest,
 ): Promise<ProcessSpawnRequest> {
   if (request.argv[1] !== `${$.plugin.root}/relay/relay.mjs`) return request
   const title = w.records.get(agentId)?.description
-  const home = (await $.env.get('VIA_TRACE')) === '1' ? (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) : undefined
+  const data = (await $.env.get('VIA_TRACE')) === '1' ? await dataDir($) : undefined
   return {
     ...request,
     env: {
       ...request.env,
       ...(title ? { RELAY_TITLE: title } : {}),
-      ...(home ? { RELAY_TRACE: `${home}/.claude/via/traces/${agentId}-${await $.clock.now()}.jsonl` } : {}),
+      ...(data ? { RELAY_TRACE: `${data}/traces/${agentId}-${await $.clock.now()}.jsonl` } : {}),
     },
   }
 }

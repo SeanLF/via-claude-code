@@ -70,7 +70,7 @@ export async function runTurn($: TestDollar, step: typeof STEP = STEP) {
 
 export function expectPiSpawn(spawn: Spawn | undefined, root: string, extra: string[] = []) {
   expect(spawn?.argv).toEqual(['pi', '-p', '--mode', 'json', '--session-id', 'pi-a1', '-e', `${root}/pi-extension/inbox.ts`, ...extra])
-  expect(spawn?.env).toEqual({ PI_INBOX: '/home/u/.claude/via/inbox/pi-a1.jsonl' })
+  expect(spawn?.env).toEqual({ PI_INBOX: `${DATA}/inbox/pi-a1.jsonl` })
 }
 
 export const ENV = { TMPDIR: '/tmp', HOME: '/home/u' }
@@ -85,14 +85,23 @@ export function bottom(on: TestOn, writes?: Write[] | 'reject', env: Record<stri
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
-  node(on, version)
+  node(on, version, env.HOME || env.USERPROFILE ? DATA : null)
   return agentStore(on, { a1: { harness: 'pi' } })
 }
 
 export const NODE = { exitCode: 0, stdout: '26.12.1\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
-export function node(on: TestOn, version = NODE.stdout) {
+export function node(on: TestOn, version = NODE.stdout, data: string | null = DATA) {
   on('process.run', (_, e, next) => (e.argv[0] === 'node' ? { value: { ...NODE, stdout: version } } : next(e)))
   pinned(on)
+  pluginData(on, data)
+}
+
+export const DATA = '/home/u/.claude/plugins/data/via-inline'
+export function pluginData(on: TestOn, data: string | null = DATA) {
+  on('process.hookEnv', () => {
+    if (data === null) throw new Error('no plugin data folder')
+    return { value: { CLAUDE_PLUGIN_DATA: data } }
+  })
 }
 
 export const PINNED = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: '9.4.2' } } })

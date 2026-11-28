@@ -37,9 +37,16 @@ const lock = JSON.parse(readFileSync(new URL('../codex-acp/package-lock.json', i
   packages: Record<string, { version?: string }>
 }
 const pinned = lock.packages['node_modules/@agentclientprotocol/codex-acp']?.version
-const codexAcp =
-  process.env.CODEX_ACP ?? join(homedir(), `.claude/via/acp/codex-acp-${pinned}/node_modules/@agentclientprotocol/codex-acp/dist/index.js`)
-const skip = !installed('codex') ? 'codex is not on PATH' : !existsSync(codexAcp) ? `codex-acp is not at ${codexAcp}` : false
+const local = join(homedir(), `.claude/plugins/data/via-inline/acp/codex-acp-${pinned}`)
+const codexAcp = process.env.CODEX_ACP ?? join(local, 'node_modules/@agentclientprotocol/codex-acp/dist/index.js')
+const unset = process.env.CODEX_ACP === undefined && !existsSync(join(local, 'installed'))
+const skip = !installed('codex')
+  ? 'codex is not on PATH'
+  : unset
+    ? `set CODEX_ACP, or let a --plugin-dir via run install codex-acp ${pinned} (no finished install at ${local})`
+    : !existsSync(codexAcp)
+      ? `codex-acp is not at ${codexAcp}`
+      : false
 
 let fake: FakeModel
 beforeEach(async () => {

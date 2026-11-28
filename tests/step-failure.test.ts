@@ -1,5 +1,5 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
-import { agentInfo, agentStore, NODE, pinned, run, runTurn, STEP } from './helpers'
+import { agentInfo, agentStore, NODE, pinned, pluginData, run, runTurn, STEP } from './helpers'
 
 type On = Parameters<TestBody>[1]
 
@@ -45,6 +45,7 @@ async function nestedChild(
   on('agent.spawn', (_, e) => ({ agentId: 'n1', model: e.model ?? 'codex' }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
   pinned(on)
+  pluginData(on)
   on('fs.write', () => ({ value: undefined }))
   on('process.run', () => ({ value: NODE }))
   const line = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`

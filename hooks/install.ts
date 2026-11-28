@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Adapter } from './adapter'
+import { dataDir } from './data'
 import { lockedVersion } from './lock'
 
 type Engine = Pick<EngineInterface, 'process' | 'env' | 'fs' | 'plugin'>
@@ -21,6 +22,7 @@ function isFile($: Engine, path: string): Promise<boolean> {
 }
 
 const PINNED = ['package.json', 'package-lock.json']
+const INSTALLED = 'installed'
 
 async function pinOf($: Engine, install: { readonly package: string; readonly folder: string }): Promise<string | undefined> {
   const text = await $.fs.read(`${$.plugin.root}/${install.folder}/package-lock.json`).catch(() => undefined)
@@ -51,15 +53,16 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
   const install = adapter.relay?.install
   if (!install) return {}
   const name = install.package.split('/').at(-1) as string
-  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-  if (!home) return `${adapter.name} needs a home folder to install ${name} into.`
+  const data = await dataDir($)
+  if (!data) return `${adapter.name} could not get via's plugin data folder from Claude Code to install ${name} into.`
   const pinned = latest ? undefined : await pinOf($, install)
   if (!latest && pinned === undefined)
     return `${adapter.name} could not read which ${name} version to install from ${install.folder}/package-lock.json; reinstall the via plugin.`
   const pin = `${name}-${pinned}`
-  const root = `${home}/.claude/via/acp`
+  const root = `${data}/acp`
   const dir = `${root}/${latest ? 'latest' : pin}`
   const entry = `${dir}/${install.entry}`
+  const done = `${dir}/${INSTALLED}`
   let installing = w.installs.get(dir)
   if (!installing) {
     installing = (async () => {
@@ -69,16 +72,19 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
         await $.fs.write(`${dir}/package.json`, '{ "private": true }\n')
         argv = ['npm', 'install', ...flags, `${install.package}@latest`]
       } else {
-        if (await isFile($, entry)) return entry
+        if (await isFile($, done)) return entry
         for (const file of PINNED) await $.fs.write(`${dir}/${file}`, await $.fs.read(`${$.plugin.root}/${install.folder}/${file}`))
         argv = ['npm', 'ci', ...flags]
       }
-      const done = await $.process
+      const ran = await $.process
         .run(argv, { cwd: dir, timeoutMs: 300_000 })
         .catch((error: unknown) => ({ exitCode: -1, stderr: String(error) }))
-      if (done.exitCode !== 0 && latest && (await isFile($, entry))) return entry
-      if (done.exitCode !== 0) throw new Error(done.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${done.exitCode}`)
-      if (!latest) void prune($, root, pin)
+      if (ran.exitCode !== 0 && latest && (await isFile($, entry))) return entry
+      if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${ran.exitCode}`)
+      if (!latest) {
+        await $.fs.write(done, '')
+        void prune($, root, pin)
+      }
       return entry
     })()
     w.installs.set(dir, installing)
