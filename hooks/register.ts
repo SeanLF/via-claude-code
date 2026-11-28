@@ -76,12 +76,19 @@ const KEPT = 4
 const DROPPED = "Earlier steps of this run were dropped from Claude Code's copy; the harness still has them."
 
 const RAISED = String(1e9)
-async function sizeWindow($: Pick<EngineInterface, 'env'>, main: string): Promise<void> {
+async function sizeWindow($: Pick<EngineInterface, 'env' | 'session'>, main: string): Promise<void> {
   const now = await $.env.get('CLAUDE_CODE_MAX_CONTEXT_TOKENS')
   if (now !== undefined && now !== RAISED) return
-  if (CLAUDE.test(main)) {
-    if (now === undefined) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', RAISED)
-  } else if (now === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
+  if (!CLAUDE.test(main)) {
+    if (now === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
+    return
+  }
+  if (now === undefined) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', RAISED)
+  const window = await $.session.usage().then(
+    (usage) => String(usage.context.window),
+    () => RAISED,
+  )
+  if (window === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
 }
 
 function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: string; thinking?: string } {
@@ -238,8 +245,13 @@ export const register: Register = (on, options) => {
     return started
   })
 
-  on('turn.start', async (_, e, next) => {
-    if (e.agentId !== undefined) {
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      await $.session
+        .model()
+        .then((main) => sizeWindow($, main))
+        .catch(() => undefined)
+    } else {
       const rest = woken(e.text, world.nested)
       if (rest === '') {
         world.turns.set(e.turnId, { prompt: '', wake: true })

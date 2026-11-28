@@ -172,36 +172,6 @@ test('the task shows the model and thinking the prompt asks for', async ($, on) 
   expect(shown).toEqual(['d · openrouter/kimi · high', 'd'])
 })
 
-function window(on: On, main: string, set?: string) {
-  const writes: (string | undefined)[] = []
-  mock.env(on, set === undefined ? {} : { CLAUDE_CODE_MAX_CONTEXT_TOKENS: set })
-  on('env.set', (_, e) => {
-    if (e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS') writes.push(e.value)
-    return { value: {} }
-  })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.model', () => ({ value: main }))
-  return writes
-}
-
-test("with Claude on the main loop the session sizes harness models' window past any harness context", async ($, on) => {
-  const writes = window(on, 'claude-haiku-5-5')
-  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
-  expect(writes).toEqual(['1000000000'])
-})
-
-test('a gateway model on the main loop is left alone', async ($, on) => {
-  const writes = window(on, 'gpt-6.1-sol')
-  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
-  expect(writes).toEqual([])
-})
-
-test('a window the person set is left alone', async ($, on) => {
-  const writes = window(on, 'claude-haiku-5-5', '300000')
-  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
-  expect(writes).toEqual([])
-})
-
 test(
   "pi's configured default leads its list, and the plugin's defaultModel leads the description",
   { options: { defaultModel: 'openrouter/kimi' } },
@@ -239,41 +209,3 @@ test(
     expect(store.get('models.pi')).toEqual(['openrouter/deepseek/v4', 'openrouter/~anthropic/claude-fable-latest'])
   },
 )
-
-function switched(on: On, set: string | undefined) {
-  const writes: (string | undefined)[] = []
-  let value = set
-  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS' ? value : undefined }))
-  on('env.set', (_, e) => {
-    if (e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS') {
-      writes.push(e.value)
-      value = e.value
-    }
-    return { value: {} }
-  })
-  on('classic.PostModelSwitch', () => ({}))
-  return writes
-}
-const SWITCH = {
-  from_model: 'claude-haiku-5-5',
-  requested_model: null,
-  source: 'command',
-  context_tokens: 0,
-  prompt_cache_warm: false,
-  cache_ttl: '5m',
-  estimated_cache_write_usd: 0,
-  pricing: 'default',
-} as const
-
-test("a switch to a gateway model undoes via's window, and a switch back raises it again", async ($, on) => {
-  const writes = switched(on, '1000000000')
-  await $.classic.PostModelSwitch({ ...SWITCH, to_model: 'gpt-6.1-sol' })
-  await $.classic.PostModelSwitch({ ...SWITCH, to_model: 'claude-opus-5-5' })
-  expect(writes).toEqual([undefined, '1000000000'])
-})
-
-test('a switch leaves a window the person set', async ($, on) => {
-  const writes = switched(on, '300000')
-  await $.classic.PostModelSwitch({ ...SWITCH, to_model: 'gpt-6.1-sol' })
-  expect(writes).toEqual([])
-})

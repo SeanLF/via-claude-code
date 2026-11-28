@@ -50,7 +50,7 @@ export const codex = {
   defaultModel: false,
   relay: {
     install: {
-      dir: 'codex-acp-2.12.0',
+      dir: 'codex-acp-2.12.1',
       package: '@agentclientprotocol/codex-acp',
       files: ['relay/codex-acp/package.json', 'relay/codex-acp/package-lock.json'],
       entry: 'node_modules/@agentclientprotocol/codex-acp/dist/index.js',
