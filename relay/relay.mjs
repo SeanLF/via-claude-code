@@ -10859,10 +10859,9 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
   const opened = resume ? await ctx.request(methods.agent.session.load, { sessionId: resume, cwd, mcpServers: [] }).catch((error2) => {
     const message = reason(error2);
     const data = JSON.stringify(error2?.data ?? "");
-    if (!/not found/i.test(`${message} ${data}`)) return fail(`could not resume the session: ${message}`);
+    const lost = error2?.code === -32002 || /not found/i.test(`${message} ${data}`);
+    if (!lost) return fail(`could not resume the session: ${message}`);
     out({ relay: "session_lost", message });
-    process.stderr.write(`acp relay: session lost: ${message}
-`);
     return process.exit(1);
   }) : await ctx.request(methods.agent.session.new, { cwd, mcpServers: [] });
   const sessionId = resume ?? opened.sessionId;

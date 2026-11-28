@@ -397,6 +397,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
         ]
       }
       case 'session_lost':
+        return [{ k: 'lost' }]
       case 'agent_exit':
       case 'done':
       case 'forgotten':
@@ -466,5 +467,3 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
     return kept ? norms : [...flush(), ...norms]
   }
 }
-
-export const sessionLost = (stderr: string) => stderr.includes('acp relay: session lost:')

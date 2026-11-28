@@ -1,4 +1,4 @@
-import { relayEvents, sessionLost } from '../acp/events'
+import { relayEvents } from '../acp/events'
 import { type AcpSpec, acpStart } from '../acp/spec'
 import type { Adapter, Norm } from '../adapter'
 
@@ -46,12 +46,4 @@ export const agy = {
       })
   },
   model: () => undefined,
-  failure: (_exit, stderr) =>
-    sessionLost(stderr)
-      ? {
-          message:
-            "agy could not find this agent's earlier session, so this message did not run. Send it again to start a new agy session.",
-          sessionLost: true,
-        }
-      : undefined,
 } as const satisfies Adapter

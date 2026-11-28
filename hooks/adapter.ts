@@ -1,4 +1,4 @@
-import type { ProcessSpawnRequest, ProcessSpawnResult } from 'claude-code'
+import type { ProcessSpawnRequest } from 'claude-code'
 import type { Choice } from '../types'
 
 export type { Ask, Mode, Norm, Question, Usage } from './acp/norm'
@@ -55,7 +55,6 @@ export type Adapter = {
   }): ProcessSpawnRequest
   events(session: string | undefined): (line: string) => Norm[]
   model(choice: Choice): string | undefined
-  failure?(exit: ProcessSpawnResult, stderr: string): { message: string; sessionLost?: boolean } | undefined
 }
 
 export type PromptAdapter = Pick<Adapter, 'name' | 'readOnly' | 'thinking' | 'tools' | 'options'>

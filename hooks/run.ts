@@ -43,6 +43,7 @@ type RunState = {
   answeredBy: string
   readonly notices: string[]
   error: string
+  lost: boolean
   steered: number
   readonly compacting: Set<string>
   compacted: boolean
@@ -109,6 +110,9 @@ function take(s: RunState, c: Context, event: Norm): (TurnStepChunk | Mark)[] {
       return []
     case 'unfinished':
       s.error = `${c.adapter.name} did not finish: ${event.why}.`
+      return []
+    case 'lost':
+      s.lost = true
       return []
     case 'text':
       return [s.writer.text(event.t)]
@@ -186,6 +190,7 @@ export async function* run(
     answeredBy: '',
     notices: [],
     error: '',
+    lost: false,
     steered: 0,
     compacting: new Set(),
     compacted: false,
@@ -242,18 +247,13 @@ export async function* run(
       yield* takeLine(buffer)
       if (s.issued !== undefined) await save(s.issued)
       const exit = await child.result
-      const known = adapter.failure?.(exit, stderr)
-      if (known?.sessionLost) await save('')
-      if (
-        exit.code === 0 &&
-        !s.writer.report.trim() &&
-        s.compacted &&
-        /^\/compact\b/.test(prompt.trim()) &&
-        known === undefined &&
-        !s.error
-      )
+      const lost = s.lost
+        ? `${adapter.name} could not find this agent's earlier session, so this message did not run. Send it again to start a new ${adapter.name} session.`
+        : undefined
+      if (lost !== undefined) await save('')
+      if (exit.code === 0 && !s.writer.report.trim() && s.compacted && /^\/compact\b/.test(prompt.trim()) && lost === undefined && !s.error)
         s.writer.report = 'Compacted the conversation.'
-      if (known !== undefined) failure = known.message
+      if (lost !== undefined) failure = lost
       else if (s.error) failure = s.error
       else if (exit.code !== 0 || !s.writer.report.trim()) {
         const why = stderr.replace(ANSI, '').trim() || '(no stderr)'

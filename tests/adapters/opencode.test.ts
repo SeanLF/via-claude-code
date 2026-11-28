@@ -175,7 +175,6 @@ test('a lost session fails in plain words and is forgotten', async ($, on) => {
   const spawns: Spawn[] = []
   const records = arrange(on, spawns, {
     stdout: lines([{ relay: 'session_lost', message: 'Session not found' }]),
-    stderr: 'acp relay: session lost: Session not found\n',
     code: 1,
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })

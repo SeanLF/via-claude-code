@@ -1,5 +1,5 @@
 import type { Choice } from '../../types'
-import { relayEvents, sessionLost } from '../acp/events'
+import { relayEvents } from '../acp/events'
 import { isRecord } from '../acp/json'
 import { type AcpMode, type AcpSpec, acpForget, acpMode, acpStart } from '../acp/spec'
 import type { Adapter, Mode } from '../adapter'
@@ -106,12 +106,4 @@ export const codex = {
   },
   events: () => relayEvents('codex'),
   model: () => undefined,
-  failure: (_exit, stderr) =>
-    sessionLost(stderr)
-      ? {
-          message:
-            "codex could not find this agent's earlier session, so this message did not run. Send it again to start a new codex session.",
-          sessionLost: true,
-        }
-      : undefined,
 } as const satisfies Adapter

@@ -343,9 +343,9 @@ const result = await acp
       ? await ctx.request(acp.methods.agent.session.load, { sessionId: resume, cwd, mcpServers: [] }).catch((error: unknown) => {
           const message = reason(error)
           const data = JSON.stringify((error as { data?: unknown })?.data ?? '')
-          if (!/not found/i.test(`${message} ${data}`)) return fail(`could not resume the session: ${message}`)
+          const lost = (error as { code?: unknown })?.code === -32002 || /not found/i.test(`${message} ${data}`)
+          if (!lost) return fail(`could not resume the session: ${message}`)
           out({ relay: 'session_lost', message })
-          process.stderr.write(`acp relay: session lost: ${message}\n`)
           return process.exit(1)
         })
       : await ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] })

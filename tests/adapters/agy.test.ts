@@ -268,7 +268,6 @@ test('a lost session fails in plain words and is forgotten', async ($, on) => {
   const spawns: Spawn[] = []
   const records = arrange(on, spawns, {
     stdout: lines([{ relay: 'session_lost', message: 'Session not found: 00000000-0000-0000-0000-000000000000' }]),
-    stderr: 'acp relay: session lost: Session not found: 00000000-0000-0000-0000-000000000000\n',
     code: 1,
     record: { session: '00000000-0000-0000-0000-000000000000' },
   })

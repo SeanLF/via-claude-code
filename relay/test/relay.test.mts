@@ -130,6 +130,20 @@ test('a symlink or .. that leads out of the working folder stays text, and at mo
   assert.equal((await said(`See ${many.join(' ')}`, dir)).blocks.length, 1 + 4)
 })
 
+test('a resume the agent answers with -32002 is a lost session, whatever its message says', async () => {
+  const run = await fake({ FAKE_LOST: 'code', RELAY_SESSION: 's9' })
+  assert.equal(run.status, 1)
+  assert.deepEqual(relayEvent(run.events, 'session_lost'), { relay: 'session_lost', message: 'gone away' })
+  assert.equal(relayEvent(run.events, 'error'), undefined)
+})
+
+test('a resume that fails another way is an error, not a lost session', async () => {
+  const run = await fake({ FAKE_LOST: 'other', RELAY_SESSION: 's9' })
+  assert.equal(run.status, 1)
+  assert.equal(relayEvent(run.events, 'session_lost'), undefined)
+  assert.match(errorOf(run.events) ?? '', /could not resume the session: disk on fire/)
+})
+
 test('a new session is named RELAY_TITLE when the agent can retitle one; a resumed one, or one that cannot, is not', async () => {
   const titled = logFile()
   assert.equal((await fake({ FAKE_ECHO: '1', FAKE_TITLE: '1', FAKE_LOG: titled, RELAY_TITLE: 'Review the parser' })).status, 0)

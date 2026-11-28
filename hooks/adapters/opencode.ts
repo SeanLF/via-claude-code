@@ -1,5 +1,5 @@
 import type { Choice } from '../../types'
-import { relayEvents, sessionLost } from '../acp/events'
+import { relayEvents } from '../acp/events'
 import { type AcpSpec, acpForget, acpMode, acpStart, type Policy } from '../acp/spec'
 import type { Adapter, Mode } from '../adapter'
 
@@ -87,12 +87,4 @@ export const opencode = {
   forget: { request: ({ root, session }) => acpForget(OPENCODE, { root, session }) },
   events: () => relayEvents('opencode'),
   model: () => undefined,
-  failure: (_exit, stderr) =>
-    sessionLost(stderr)
-      ? {
-          message:
-            "opencode could not find this agent's earlier session, so this message did not run. Send it again to start a new opencode session.",
-          sessionLost: true,
-        }
-      : undefined,
 } as const satisfies Adapter

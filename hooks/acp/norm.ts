@@ -17,6 +17,7 @@ export type Norm =
   | { readonly k: 'steered' }
   | { readonly k: 'error'; readonly message: string }
   | { readonly k: 'unfinished'; readonly why: string }
+  | { readonly k: 'lost' }
   | { readonly k: 'notice'; readonly t: string }
   | { readonly k: 'interrupted' }
   | { readonly k: 'ask'; readonly ask: Ask }

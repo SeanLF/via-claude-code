@@ -1113,7 +1113,6 @@ test('a lost session is forgotten, so the next message starts fresh', async ($, 
   const spawns: Spawn[] = []
   const { records } = arrange(on, spawns, {
     stdout: lines([{ relay: 'session_lost', message: 'Resource not found' }]),
-    stderr: 'acp relay: session lost: Resource not found\n',
     code: 1,
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
