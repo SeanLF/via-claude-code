@@ -58,7 +58,9 @@ function arrange(
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
   on('session.messages', () => ({ value: [] }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '24.11.0\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: '24.11.0 strip\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
   const records = agentStore(on, { a1: { harness: 'opencode', mode: o.mode ?? 'default' } })
   on('fs.write', (_, e) => {
     o.writes?.push({ path: e.path, text: e.text })

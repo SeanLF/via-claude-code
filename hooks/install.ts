@@ -9,11 +9,6 @@ export type Installs = {
   installs: Map<string, Promise<string>>
 }
 
-const nodeOk = (version: string) => {
-  const [major = 0, minor = 0] = version.split('.').map(Number)
-  return major > 22 || (major === 22 && minor >= 18)
-}
-
 function isFile($: Engine, path: string): Promise<boolean> {
   return $.fs.stat(path).then(
     (s) => s.kind === 'file',
@@ -43,13 +38,13 @@ async function prune($: Engine, root: string, dir: string): Promise<void> {
 }
 
 export async function relayReady(w: Installs, $: Engine, adapter: Adapter, latest: boolean): Promise<{ installed?: string } | string> {
-  w.node ??= $.process.run(['node', '-p', 'process.versions.node'], { timeoutMs: 15_000 }).then(
+  w.node ??= $.process.run(['node', '-p', "process.versions.node + ' ' + process.features.typescript"], { timeoutMs: 15_000 }).then(
     (r) => (r.exitCode === 0 ? r.stdout.trim() : undefined),
     () => undefined,
   )
-  const version = await w.node
-  if (!version || !nodeOk(version))
-    return `via needs Node 22.18 or later on PATH to run ${adapter.name}${version ? `, not ${version}` : ''}. Install a current Node LTS and restart Claude Code.`
+  const [version, typescript] = (await w.node)?.split(' ') ?? []
+  if (typescript !== 'strip' && typescript !== 'transform')
+    return `via needs a Node that runs TypeScript by default, 22.18 or later (23.6 or later on Node 23), on PATH to run ${adapter.name}${version ? `, not ${version}` : ''}. Install a current Node LTS and restart Claude Code.`
   const install = adapter.relay?.install
   if (!install) return {}
   const name = install.package.split('/').at(-1) as string

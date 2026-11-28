@@ -91,11 +91,13 @@ test('a read-only tool list ignores the project trust-gated .pi resources; a lis
 
 test('pi needs a current Node too, for the step server, and says so instead of running', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines), 0, [], undefined, '20.19.0\n')
+  arrange(on, spawns, split(lines), 0, [], undefined, '20.19.0 undefined\n')
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await run($)
   expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('via needs Node 22.18 or later on PATH to run pi, not 20.19.0')
+  expect(result.answer).toContain(
+    'via needs a Node that runs TypeScript by default, 22.18 or later (23.6 or later on Node 23), on PATH to run pi, not 20.19.0',
+  )
 })
 
 test("pi's tool calls become rows: an edit as its patch's changed lines, a write as its lines, a failed command with its output", () => {

@@ -89,7 +89,7 @@ export function bottom(on: TestOn, writes?: Write[] | 'reject', env: Record<stri
   return agentStore(on, { a1: { harness: 'pi' } })
 }
 
-export const NODE = { exitCode: 0, stdout: '26.12.1\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+export const NODE = { exitCode: 0, stdout: '26.12.1 strip\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 export function node(on: TestOn, version = NODE.stdout, data: string | null = DATA) {
   on('process.run', (_, e, next) => (e.argv[0] === 'node' ? { value: { ...NODE, stdout: version } } : next(e)))
   pinned(on)

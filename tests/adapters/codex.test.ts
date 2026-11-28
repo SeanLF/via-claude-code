@@ -135,7 +135,7 @@ function arrange(
     })
     if (e.argv[0] === 'node') {
       o.nodes?.push([...e.argv])
-      return ran(o.node ?? '26.12.1\n')
+      return ran(o.node ?? '26.12.1 strip\n')
     }
     if (e.argv[0] === 'npm') {
       o.installs?.push({ argv: [...e.argv], cwd: e.init?.cwd })
@@ -1267,13 +1267,29 @@ for (const [what, lock] of [
   })
 }
 
-test('a Node older than 22.18 refuses the run in plain words', async ($, on) => {
+for (const [node, version] of [
+  ['22.17.1 false', '22.17.1'],
+  ['23.4.0 false', '23.4.0'],
+  ['20.19.0 undefined', '20.19.0'],
+] as const) {
+  test(`a Node that does not run TypeScript by default (${version}) refuses the run in plain words`, async ($, on) => {
+    const spawns: Spawn[] = []
+    arrange(on, spawns, undefined, { node: `${node}\n` })
+    await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+    const { result } = await runTurn($)
+    expect(spawns).toHaveLength(0)
+    expect(result.answer).toContain(
+      `via needs a Node that runs TypeScript by default, 22.18 or later (23.6 or later on Node 23), on PATH to run codex, not ${version}`,
+    )
+  })
+}
+
+test('a Node that runs TypeScript by default runs, whatever its version number', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, undefined, { node: '22.17.1\n' })
+  arrange(on, spawns, undefined, { node: '23.6.0 strip\n' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('via needs Node 22.18 or later on PATH to run codex, not 22.17.1')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
 })
 
 test("read-only is refused under a project's .codex folder, whose config codex-acp would load as trusted", async ($, on) => {
