@@ -22,7 +22,7 @@ import {
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
 var CANCEL_REQUEST_METHOD = "$/cancel_request";
 function treatSessionNotFoundAsSuccess(method, response, success) {
   if (method !== "session/close" && method !== "session/delete") {
@@ -966,7 +966,7 @@ function protocolErrorResponse(error2) {
   };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
 var DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 var MessageTooLargeError = class extends Error {
   maxMessageBytes;
@@ -1025,7 +1025,7 @@ var MessageBuffer = class {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
 var newline = 10;
 var carriageReturn = 13;
 var LineBuffer = class {
@@ -1112,7 +1112,7 @@ function stripCarriageReturn(line) {
   return line[line.byteLength - 1] === carriageReturn ? line.subarray(0, -1) : line;
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
 function failureAfterQueued() {
   let waiting;
   return {
@@ -1242,7 +1242,7 @@ function ndJsonStream(output, input, options = {}) {
   return { readable, writable };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
 var AGENT_METHODS = {
   initialize: "initialize",
   authenticate: "authenticate",
@@ -7656,7 +7656,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
 var skippedItem = /* @__PURE__ */ Symbol("skippedItem");
 function defaultOnError(schema, fallback) {
   return schema.catch(fallback);
@@ -7741,8 +7741,45 @@ function wideInt() {
     error: "Invalid input: expected int, received number"
   });
 }
+function untaggedFallback(schema, key, rule) {
+  return unknown().transform((value, context) => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const tag = value[key];
+      const rejected = "reserved" in rule ? typeof tag === "string" && rule.reserved.includes(tag) : tag !== void 0 && !(typeof tag === "string" && rule.allowed.includes(tag));
+      if (rejected) {
+        context.addIssue({
+          code: "custom",
+          path: [key],
+          message: "reserved" in rule ? `${key} ${JSON.stringify(tag)} is reserved by another variant, but the value does not match that variant's schema` : `${key} ${JSON.stringify(tag)} does not select this variant: omit it or use one of ${JSON.stringify(rule.allowed)}`
+        });
+        return NEVER;
+      }
+    }
+    const result2 = schema.safeParse(value);
+    if (!result2.success) {
+      for (const issue2 of result2.error.issues) {
+        context.addIssue({ ...issue2, input: value });
+      }
+      return NEVER;
+    }
+    return result2.data;
+  });
+}
+function requireCompanionKey(schema, key, companion) {
+  return schema.superRefine((value, context) => {
+    if (stringTag(value, key) === void 0)
+      return;
+    if (stringTag(value, companion) !== void 0)
+      return;
+    context.addIssue({
+      code: "custom",
+      path: [companion],
+      message: `\`${companion}\` is required when \`${key}\` is present`
+    });
+  });
+}
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
 var zRequestId = union([wideInt(), string2()]).nullable();
 var zSessionId = string2();
 var zWriteTextFileRequest = object({
@@ -8095,13 +8132,15 @@ var zCreateElicitationRequest = preserveCustomPayload(intersection(union([
 })), "mode", ["form", "url"]);
 var zMcpServerAcpId = string2();
 var zMcpRequestId = string2();
-var zMessageMcpRequest = object({
+var zMessageMcpRequest = requireCompanionKey(object({
   serverId: zMcpServerAcpId,
   requestId: zMcpRequestId,
   method: string2(),
   params: record(string2(), unknown()).nullish(),
+  sessionId: zSessionId.nullish(),
+  toolCallId: defaultOnError(zToolCallId.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
+}), "toolCallId", "sessionId");
 var zExtRequest = unknown();
 var zAgentRequest = object({
   id: zRequestId,
@@ -9111,7 +9150,7 @@ var zMcpServer = union([
   zMcpServerAcp.and(object({
     type: literal("acp")
   })),
-  zMcpServerStdio
+  untaggedFallback(zMcpServerStdio, "type", { allowed: ["stdio"] })
 ]);
 var zSystemPromptMode = union([
   literal("append"),
@@ -9128,9 +9167,9 @@ var zInitialSessionConfigOption = intersection(union([
     type: literal("boolean"),
     value: boolean2()
   }),
-  object({
+  untaggedFallback(object({
     value: zSessionConfigValueId
-  })
+  }), "type", { reserved: ["boolean"] })
 ]), object({
   configId: zSessionConfigId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -9224,9 +9263,9 @@ var zSetSessionConfigOptionRequest = intersection(union([
     type: literal("boolean"),
     value: boolean2()
   }),
-  object({
+  untaggedFallback(object({
     value: zSessionConfigValueId
-  })
+  }), "type", { reserved: ["boolean"] })
 ]), object({
   sessionId: zSessionId,
   configId: zSessionConfigId,
@@ -9438,7 +9477,7 @@ var zProxyNotification = object({
   params: zProxySuccessorNotification.nullish()
 });
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
 function parseParams(parser, params) {
   if (!parser) {
     return params;
@@ -9488,10 +9527,10 @@ function registerAppNotification(builder, spec, context, handler) {
   }
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
 var connectionContextOf = /* @__PURE__ */ Symbol("connectionContextOf");
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
 var initializedConnections = /* @__PURE__ */ new WeakSet();
 function agentInitializationGate(enabled) {
   return {
@@ -10451,7 +10490,7 @@ var TerminalHandle = class _TerminalHandle {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
 var methods = {
   agent: {
     initialize: AGENT_METHODS.initialize,
@@ -10519,7 +10558,7 @@ var methods = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.9.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
 function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
