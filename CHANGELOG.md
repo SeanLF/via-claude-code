@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.11.0...via-v0.12.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **via:** an install from the old marketplace, via@claude-code-subagent-harnesses, gets no more updates. Move it: claude plugin uninstall via@claude-code-subagent-harnesses, claude plugin marketplace remove claude-code-subagent-harnesses, then claude plugin install via --marketplace SeanLF/via-claude-code, and set via's settings in /config again. Agents started before the move can't be continued after it. ([f6251fb](https://github.com/SeanLF/via-claude-code/commit/f6251fb2f6f8d7db47052dec9ddb972558429ee5))
+* **via:** via keeps its files (Codex's adapter, messages to running agents, VIA_TRACE traces) in its Claude Code plugin data folder, which uninstalling via deletes. It no longer reads ~/.claude/via, so Codex's adapter installs again on first use, and you can delete that folder. ([c9c6fe7](https://github.com/SeanLF/via-claude-code/commit/c9c6fe744968f14dd7e3ec51ed822f7dfc0369af))
+
+### Features
+
+* **via:** Claude has an agents tool for via's 50 most recent agents: list them, open one in its harness's own UI, or forget one. Forget deletes the harness's session for good, except Codex, which archives it; it refuses agy and pi agents. ([f4d2efb](https://github.com/SeanLF/via-claude-code/commit/f4d2efbf7629ff7bdcca545c5b70ff8949523258))
+* **via:** each Claude Code permission mode means the same for every harness, never more than you gave Claude. In bypass mode agy now runs without its sandbox, so its commands can reach files like ~/.kube. In accept-edits and auto modes it uses agy's own modes of those names. Codex and OpenCode are unchanged. ([48c3601](https://github.com/SeanLF/via-claude-code/commit/48c36011311ab56282c491280f93e97478c4eb5c))
+
+
+### Bug Fixes
+
+* **via:** a main model Claude Code doesn't know, such as a gateway's claude-sonnet-latest, keeps its own context window. via's raised window used to reach it too, at a billion tokens, so it never auto-compacted. ([cf064a5](https://github.com/SeanLF/via-claude-code/commit/cf064a5d3a8537c82382c7a80861ca763b621eb2))
+* **via:** a Codex adapter install that was cut off halfway is installed again, instead of being run as it is. ([c9c6fe7](https://github.com/SeanLF/via-claude-code/commit/c9c6fe744968f14dd7e3ec51ed822f7dfc0369af))
+* **via:** a lost session is now also read from ACP's error code, not only from the error's wording, so a harness that refuses it with -32002 (agy does since 1.5.20) gets via's message, and your next message starts a new session. ([f551994](https://github.com/SeanLF/via-claude-code/commit/f5519940bad5fe8f95247d64c76575d71a8896c5))
+* **via:** via asks Node whether it runs TypeScript, so Node 23.0 to 23.5, which can't, gets a clear message instead of a failed run. ([baa5382](https://github.com/SeanLF/via-claude-code/commit/baa5382b7491d0fb2c732f795963506df8ea6ca3))
+* **via:** Codex's adapter, codex-acp, is 2.12.1, up from 2.10.0. ([cf064a5](https://github.com/SeanLF/via-claude-code/commit/cf064a5d3a8537c82382c7a80861ca763b621eb2))
+
 ## [0.11.0](https://github.com/SeanLF/claude-code-subagent-harnesses/compare/via-v0.10.0...via-v0.11.0) (2026-11-24)
 
 
