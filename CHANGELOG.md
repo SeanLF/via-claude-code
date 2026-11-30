@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.12.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.11.0...via-v0.12.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **via:** an install from the old marketplace, via@claude-code-subagent-harnesses, gets no more updates. Move it: claude plugin uninstall via@claude-code-subagent-harnesses, claude plugin marketplace remove claude-code-subagent-harnesses, then claude plugin install via --marketplace SeanLF/via-claude-code, and set via's settings in /config again. Agents started before the move can't be continued after it.
+
+### Features
+
+* **via:** an agents tool lists via's agents, opens one in its harness, or forgets it ([f4d2efb](https://github.com/SeanLF/via-claude-code/commit/f4d2efbf7629ff7bdcca545c5b70ff8949523258))
+* **via:** each Claude Code permission mode means the same for every harness ([48c3601](https://github.com/SeanLF/via-claude-code/commit/48c36011311ab56282c491280f93e97478c4eb5c))
+
+
+### Bug Fixes
+
+* **via:** a lost session is read from the relay's own line and ACP's error code, not from words ([f551994](https://github.com/SeanLF/via-claude-code/commit/f5519940bad5fe8f95247d64c76575d71a8896c5))
+* **via:** the repository and its marketplace are named via-claude-code ([f6251fb](https://github.com/SeanLF/via-claude-code/commit/f6251fb2f6f8d7db47052dec9ddb972558429ee5))
+* **via:** via asks Node whether it runs TypeScript, not whether its version looks new enough ([baa5382](https://github.com/SeanLF/via-claude-code/commit/baa5382b7491d0fb2c732f795963506df8ea6ca3))
+* **via:** via keeps its files in Claude Code's plugin data folder, and an unfinished install is installed again ([c9c6fe7](https://github.com/SeanLF/via-claude-code/commit/c9c6fe744968f14dd7e3ec51ed822f7dfc0369af))
+* **via:** via's raised window never reaches a main model Claude Code doesn't know ([cf064a5](https://github.com/SeanLF/via-claude-code/commit/cf064a5d3a8537c82382c7a80861ca763b621eb2))
+
 ## [0.11.0](https://github.com/SeanLF/claude-code-subagent-harnesses/compare/via-v0.10.0...via-v0.11.0) (2026-11-24)
 
 
