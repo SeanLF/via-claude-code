@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "agent-client-protocol"
 version = "5.6.1"
-source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#4656755a625c6747ecde84b3358a0a9e8af9f9b0"
+source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#c128ef1d99538fa958e8c530bab8eb9e68ba9a80"
 dependencies = [
  "agent-client-protocol-derive",
  "agent-client-protocol-schema",
@@ -28,7 +28,7 @@ dependencies = [
 [[package]]
 name = "agent-client-protocol-derive"
 version = "5.6.1"
-source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#4656755a625c6747ecde84b3358a0a9e8af9f9b0"
+source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#c128ef1d99538fa958e8c530bab8eb9e68ba9a80"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -52,7 +52,7 @@ dependencies = [
 [[package]]
 name = "agent-client-protocol-test"
 version = "0.11.0"
-source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#4656755a625c6747ecde84b3358a0a9e8af9f9b0"
+source = "git+https://github.com/agentclientprotocol/rust-sdk?branch=main#c128ef1d99538fa958e8c530bab8eb9e68ba9a80"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
