@@ -280,7 +280,7 @@ export const register: Register = (on, options) => {
 
   on('turn.complete', async (_, e, next) => {
     world.turns.delete(e.turnId)
-    for (const [agentId, job] of world.jobs) if (job.turnId === e.turnId) endJob(world, agentId)
+    for (const [agentId, job] of world.jobs) if (job.turnId === e.turnId) await endJob(world, agentId)
     return next(e)
   })
 
@@ -319,7 +319,7 @@ export const register: Register = (on, options) => {
     if (agentId === undefined || !record || !adapter) return yield* next(e)
     const why = next.error.message ? `${next.error.kind}: ${next.error.message}` : next.error.kind
     $.ui.log(`via's step for ${adapter.name} failed (${why})`)
-    endJob(world, agentId)
+    await endJob(world, agentId)
     const report = `The ${adapter.name}${record.nested ? ' subagent' : ''} failed: via could not render its next step.`
     if (record.nested && !record.report) await updateRecord(world, $, agentId, { report })
     return yield* respond(e, textChunks(report), report)

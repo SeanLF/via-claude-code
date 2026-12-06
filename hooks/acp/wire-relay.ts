@@ -24,6 +24,8 @@ export type RelayLine =
     }
   | ({ readonly relay: 'question'; readonly id: string } & RelayQuestion)
   | { readonly relay: 'question_closed'; readonly id: string }
+  | { readonly relay: 'started'; readonly pid: number }
+  | { readonly relay: 'cleanup'; readonly groupExited: boolean }
   | { readonly relay: 'agent_exit'; readonly code: number | null }
   | { readonly relay: 'forgotten'; readonly sessionId: string; readonly how: 'archived' | 'deleted' | 'gone' }
   | { readonly relay: 'error'; readonly message: string }

@@ -5,7 +5,7 @@ import type { Installs } from './install'
 import type { Records } from './record'
 import type { Asking, Handed, Inbox } from './steer'
 
-export type Turn = { prompt: string; done?: true; wake?: true }
+export type Turn = { prompt: string; done?: true; wake?: true; failure?: string }
 
 export type World = Steps<Handed> &
   Children &

@@ -108,6 +108,7 @@ async function* nestedStep(
       outputs: new Map(),
       abort,
       count: 0,
+      ...stepSupport($, abort.signal),
     }
     w.jobs.set(agentId, job)
   }
@@ -115,6 +116,23 @@ async function* nestedStep(
   if (job.final?.answer) {
     const handedBack = job.final.toolUses.some((use) => use.name === HANDBACK_TOOL)
     await updateRecord(w, $, agentId, { report: job.final.answer, handedBack })
+  }
+  return result
+}
+
+function stepSupport($: EngineInterface, signal: AbortSignal): Pick<Job, 'log' | 'retry'> {
+  return {
+    log: (event) => $.ui.log(`via ${event}`),
+    retry: (ms) => $.clock.sleep(ms, { signal }),
+  }
+}
+
+async function* followTurn(w: World, $: Engine, e: Step, agentId: string, turn: Turn | undefined, job: Job, signal: AbortSignal) {
+  const result = yield* pump(w, job, e, signal, joining($, agentId, job.turnId))
+  if (result.stopReason === null && turn !== undefined) {
+    turn.failure = result.answer
+    turn.done = true
+    await updateRecord(w, $, agentId, { report: result.answer, handedBack: false })
   }
   return result
 }
@@ -134,18 +152,25 @@ export async function* turnStep(w: World, $: Engine, e: Step, next: Parameters<S
     return yield* nestedStep(w, $, e, agentId, adapter, record, next.signal)
   }
   const turn = w.turns.get(e.turnId)
+  if (turn?.failure !== undefined) {
+    const chunks: TurnStepChunk[] = [
+      { kind: 'text', index: 0, text: turn.failure },
+      { kind: 'stop', stopReason: null, usage: null },
+    ]
+    return yield* respond(e, chunks, turn.failure)
+  }
   if (turn?.wake) return yield* respond(e, textChunks(record.report ?? ''), record.report ?? '')
   const job = w.jobs.get(agentId)
   if (job !== undefined) {
-    if (job.turnId === e.turnId) return yield* pump(w, job, e, next.signal, joining($, agentId, e.turnId))
-    endJob(w, agentId)
+    if (job.turnId === e.turnId) return yield* followTurn(w, $, e, agentId, turn, job, next.signal)
+    await endJob(w, agentId)
   }
   if (turn === undefined) return yield* replay(w, $, e, agentId, adapter, record)
   if (turn.done) return yield* replay(w, $, e, agentId, adapter, record, true)
   const started = yield* begin(w, adapter, $, e, agentId, record, turn)
   if ('answer' in started) return started
   w.jobs.set(agentId, started)
-  return yield* pump(w, started, e, next.signal, joining($, agentId, e.turnId))
+  return yield* followTurn(w, $, e, agentId, turn, started, next.signal)
 }
 
 async function* begin(
@@ -230,12 +255,15 @@ async function* begin(
   if (typeof ready === 'string') return yield* say(ready)
   await updateRecord(w, $, agentId, { report: '', handedBack: false })
   const abort = new AbortController()
+  const process: NonNullable<Job['process']> = {}
   return {
     turnId: e.turnId,
     abort,
     held: [],
     outputs: new Map(),
     count: 0,
+    ...stepSupport($, abort.signal),
+    process,
     gen: drive(w, $, {
       adapter,
       e,
@@ -248,6 +276,7 @@ async function* begin(
       installed: ready.installed,
       guard,
       signal: abort.signal,
+      process,
     }),
   }
 }
@@ -264,6 +293,7 @@ type Drive = {
   installed: string | undefined
   guard: Readonly<Record<string, string>> | undefined
   signal: AbortSignal
+  process: NonNullable<Job['process']>
 }
 
 async function holdUntil(w: World, $: EngineInterface, agentId: string): Promise<void> {
@@ -289,6 +319,7 @@ async function* driveRun(w: World, $: EngineInterface, d: Drive): AsyncGenerator
   let result: RunResult
   const models = chosen.model ? await cachedModels($, adapter, w.defaultModel) : []
   for (;;) {
+    if (signal.aborted) return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], '')
     const session = record.session
     const inbox = adapter.steer ? await openInbox($, adapter.name, agentId, w.inboxes) : undefined
     result = yield* run(w, adapter, $, {
@@ -296,6 +327,7 @@ async function* driveRun(w: World, $: EngineInterface, d: Drive): AsyncGenerator
       choice: chosen,
       prompt,
       signal,
+      process: d.process,
       inbox,
       session,
       mode,

@@ -16,6 +16,7 @@ import { test } from 'node:test'
 import type { ClientCapabilities } from '@agentclientprotocol/sdk/unstable'
 import { PNG } from './support/png.mts'
 import {
+  alive,
   answer,
   get,
   type Printed,
@@ -174,13 +175,28 @@ test('a run that ends closes its session when the agent can close one, and only 
   }
 })
 
-test('a stopped run cancels the turn, then closes the session, before the kill', async () => {
+test('a stopped run cancels and closes the session and verifies that the relay, agent and its child exited', async () => {
   const log = logFile()
-  const run = startRelay({ agent, prompt: 'hi', cwd: sandbox().work, env: { FAKE_CLOSE: '1', FAKE_HANG: 'stubborn', FAKE_LOG: log } })
+  const stop = logFile()
+  const run = startRelay({
+    agent,
+    prompt: 'hi',
+    cwd: sandbox().work,
+    env: { FAKE_CLOSE: '1', FAKE_HANG: 'stubborn', FAKE_LOG: log, FAKE_APP_SERVER: '1', RELAY_STOP: stop },
+  })
   await run.until((line) => answer([line]) === 'holding')
-  run.stop()
-  await run.exited
-  assert.deepEqual(logged(log), ['prompt', 'cancel', 'close'])
+  const relay = relayEvent(run.events, 'started')
+  assert.ok(relay)
+  const [pids, ...events] = logged(log)
+  const [acp, app] = pids?.split(' ').slice(1).map(Number) ?? []
+  assert.ok(acp && app)
+  for (const pid of [relay.pid, acp, app]) assert.equal(alive(pid), true)
+  assert.deepEqual(events, ['prompt'])
+  writeFileSync(stop, '')
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.deepEqual(logged(log).slice(1), ['prompt', 'cancel', 'close'])
+  assert.deepEqual(relayEvent(run.events, 'cleanup'), { relay: 'cleanup', groupExited: true })
+  for (const pid of [relay.pid, acp, app]) assert.equal(alive(pid), false)
   assert.equal(relayEvent(run.events, 'done'), undefined)
 })
 
@@ -311,7 +327,7 @@ test('a run that fails setting up its new session names no session to save; one 
     assert.equal(relayEvent(run.events, 'session'), undefined)
   }
   const set = await configured({ RELAY_MODEL: 'gpt-6-luna' })
-  assert.deepEqual(relayEvents(set.events), ['session', 'model', 'steered', 'prompt_done', 'done'])
+  assert.deepEqual(relayEvents(set.events), ['started', 'session', 'model', 'steered', 'prompt_done', 'done', 'cleanup'])
 })
 
 test('a permission request is answered by RELAY_POLICY: allow picks allow_once; deny, the default, reject_once', async () => {

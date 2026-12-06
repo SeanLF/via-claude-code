@@ -37,10 +37,12 @@ const out = (event: RelayLine | acp.SessionNotification) => {
   process.stdout.write(`${JSON.stringify(event)}\n`)
 }
 let agentPid: number | undefined
+let stopping: Promise<never> | undefined
 let busy = false
 let sentPrompt = false
 let spokeIdle = false
 const fail = (message: string): never => {
+  if (stopping !== undefined) throw new Error(message)
   out({ relay: 'error', message })
   process.stderr.write(`acp relay: ${message}\n`)
   try {
@@ -140,25 +142,60 @@ trace('prompt', prompt)
 
 const agent = spawn(bin as string, args, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
 agentPid = agent.pid
-agent.on('error', (error) => fail(`could not start ${bin}: ${error.message}`))
+if (agentPid !== undefined) out({ relay: 'started', pid: process.pid })
+agent.on('error', (error) => {
+  if (stopping === undefined) fail(`could not start ${bin}: ${error.message}`)
+})
 let cancel = async () => {}
 let close = async () => {}
-const stop = async (code: number) => {
-  const ended = async () => {
-    await cancel()
-    await close()
-  }
-  await Promise.race([ended(), new Promise((resolve) => setTimeout(resolve, 2000))])
-  try {
-    if (agent.pid !== undefined) process.kill(-agent.pid, 'SIGTERM')
-  } catch {}
-  process.exit(code)
+const stopFile = process.env.RELAY_STOP
+const watch =
+  stopFile &&
+  setInterval(() => {
+    if (existsSync(stopFile)) void stop(0)
+  }, 100).unref()
+
+function stop(code: number, cancelSession = true): Promise<never> {
+  stopping ??= (async () => {
+    if (watch) clearInterval(watch)
+    if (cancelSession) {
+      const ended = async () => {
+        await cancel()
+        await close()
+      }
+      await Promise.race([ended().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))])
+    }
+    const groupExited = await stopGroup(agent.pid)
+    const written = new Promise<void>((resolve) => {
+      process.stdout.write(`${JSON.stringify({ relay: 'cleanup', groupExited } satisfies RelayLine)}\n`, () => resolve())
+    })
+    await Promise.race([written, new Promise((resolve) => setTimeout(resolve, 500))])
+    process.exit(code)
+  })()
+  return stopping
 }
+
+async function stopGroup(pid: number | undefined): Promise<boolean> {
+  if (pid === undefined) return true
+  try {
+    process.kill(-pid, 'SIGTERM')
+    for (let i = 0; i < 20; i += 1) {
+      process.kill(-pid, 0)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    process.kill(-pid, 0)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH' && process.platform !== 'win32'
+  }
+  return false
+}
+
 process.on('SIGTERM', () => void stop(0))
 process.on('SIGINT', () => void stop(0))
 agent.on('exit', (code) => {
+  if (stopping !== undefined) return
   out({ relay: 'agent_exit', code })
-  process.exit(code ?? 1)
+  void stop(code ?? 1, false)
 })
 
 const RUN = `${process.pid}-${Date.now().toString(36)}`
@@ -551,6 +588,10 @@ const result = await acp
     await Promise.race([close(), new Promise((resolve) => setTimeout(resolve, 2000))])
     close = async () => {}
     return last
+  })
+  .catch((error: unknown) => {
+    if (stopping !== undefined) return stopping
+    throw error
   })
 
 out({ relay: 'done', stopReason: result?.stopReason ?? null })

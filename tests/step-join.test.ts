@@ -1,6 +1,7 @@
 import type { TurnStepResult } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import * as steps from '../hooks/acp/steps'
+import { agentStore, NODE, pinned, pluginData, run, STEP } from './helpers'
 
 async function finish(stream: ReturnType<typeof steps.pump>): Promise<TurnStepResult> {
   for (;;) {
@@ -104,7 +105,7 @@ test('an aborted run ends its step instead of waiting again for a read that neve
   }
   const first = finish(steps.pump(world, job, { turnId: 't1', index: 0, agentId: 'fixture' }, new AbortController().signal, wait))
   await settle()
-  steps.endJob(world, 'fixture')
+  await steps.endJob(world, 'fixture')
   const result = await first
   expect(result.stopReason).toBe('end_turn')
   expect(waits).toBeLessThanOrEqual(2)
@@ -151,7 +152,7 @@ test('a replaced run is never read by the step that held the old one', async () 
     ),
   )
   await settle()
-  steps.endJob(world, 'fixture')
+  await steps.endJob(world, 'fixture')
   world.jobs.set('fixture', newer)
   expect((await old).stopReason).toBe('end_turn')
   expect(world.jobs.get('fixture')).toBe(newer)
@@ -198,45 +199,17 @@ test('a tool call joins the read an earlier step left pending, in order', async 
   expect(await answer).toEqual({ result: 'first' })
 })
 
-test('a read that threw ends its step with an explicit answer, and is not kept', async () => {
+function fixture(gen: steps.Job['gen']) {
+  const logs: string[] = []
   const job: steps.Job = {
     turnId: 't1',
     count: 0,
     abort: new AbortController(),
     outputs: new Map(),
     held: [],
-    gen: (async function* () {
-      yield* []
-      throw new Error('producer failed')
-    })(),
-  }
-  const world: steps.Steps = {
-    tool: 'mcp__plugin_via_step__step',
-    spawns: new Map(),
-    jobs: new Map([['fixture', job]]),
-    calls: new Map(),
-    handed: new Map(),
-  }
-  const event = { turnId: 't1', index: 0, agentId: 'fixture' }
-  const never = () => new Promise<void>(() => {})
-  const first = await finish(steps.pump(world, job, event, new AbortController().signal, never))
-  expect(first.stopReason).toBe('end_turn')
-  expect(first.answer).toContain('could not be followed')
-  const second = await finish(steps.pump(world, job, { ...event, index: 1 }, new AbortController().signal, never))
-  expect(second.stopReason).toBe('end_turn')
-})
-
-test('a tool call waits on a silent harness through the bounded wait, and a failed wait answers it', async () => {
-  const job: steps.Job = {
-    turnId: 't1',
-    count: 0,
-    abort: new AbortController(),
-    outputs: new Map(),
-    held: [],
-    gen: (async function* () {
-      await new Promise<never>(() => {})
-      return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage: null }
-    })(),
+    gen,
+    log: (event) => logs.push(event),
+    process: { pid: 42, exit: 7 },
   }
   const world: steps.Steps = {
     tool: 'mcp__plugin_via_step__step',
@@ -245,13 +218,190 @@ test('a tool call waits on a silent harness through the bounded wait, and a fail
     calls: new Map([['toolu_one', { agentId: 'fixture', id: 'one' }]]),
     handed: new Map(),
   }
-  let waits = 0
-  const wait = () => {
-    waits += 1
-    return waits < 3 ? Promise.resolve() : Promise.reject(new Error('engine wait failed'))
+  const event = { turnId: 't1', index: 0, agentId: 'fixture' }
+  const pump = (wait: () => Promise<void>) => steps.pump(world, job, event, new AbortController().signal, wait)
+  return { job, world, logs, pump }
+}
+
+const silent = () => new Promise<void>(() => {})
+const answer = { turnId: 't1', index: 0, answer: 'finished', toolUses: [], stopReason: 'end_turn' as const, usage: null }
+const transportError = () => Object.assign(new TypeError('private text and paths'), { code: 'ECONNRESET' })
+
+for (const updates of [[], ['first', ' second', ' third']]) {
+  test(`a producer rejection after ${updates.length} updates keeps partial text and reports a failed step`, async () => {
+    const { world, logs, pump } = fixture(
+      (async function* () {
+        for (const text of updates) yield { kind: 'text' as const, index: 0, text }
+        throw transportError()
+      })(),
+    )
+    const stream = pump(silent)
+    for (const text of updates) expect((await stream.next()).value).toEqual({ kind: 'text', index: 0, text })
+    expect((await stream.next()).value).toMatchObject({ kind: 'text', text: expect.stringContaining('run failed') })
+    expect((await stream.next()).value).toEqual({ kind: 'stop', stopReason: null, usage: null })
+    const first = await finish(stream)
+    expect(first.stopReason).toBe(null)
+    expect(first.answer.startsWith(updates.join(''))).toBe(true)
+    expect(world.jobs.size).toBe(0)
+    expect(logs.map((line) => JSON.parse(line))).toEqual([
+      {
+        event: 'step-rejected',
+        branch: 'producer',
+        errorType: 'TypeError',
+        errorCode: 'ECONNRESET',
+        stage: updates.length === 0 ? 'before-first-update' : 'after-updates',
+        pid: 42,
+        exit: 7,
+      },
+    ])
+  })
+}
+
+test('a quiet producer stays attached when a rejected wait recovers', async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let reads = 0
+  const { job, logs, pump } = fixture(
+    (async function* () {
+      reads += 1
+      await held
+      yield { kind: 'text' as const, index: 0, text: 'finished' }
+      return answer
+    })(),
+  )
+  job.process = { pid: 42 }
+  const delays: number[] = []
+  job.retry = async (ms) => {
+    delays.push(ms)
   }
-  const answer = await steps.answerCall(world, 'toolu_one', new AbortController().signal, wait)
-  expect(waits).toBe(3)
-  expect(answer).toEqual({ result: 'The harness run could not be followed: its producer or its wait failed.' })
-  expect(job.abort.signal.aborted).toBe(true)
+  let waits = 0
+  const result = await finish(
+    pump(() => {
+      waits += 1
+      if (waits === 1) return Promise.reject(transportError())
+      release()
+      return silent()
+    }),
+  )
+  expect(result).toEqual(answer)
+  expect(reads).toBe(1)
+  expect(job.abort.signal.aborted).toBe(false)
+  expect(delays).toEqual([100])
+  expect(logs.map((line) => JSON.parse(line))).toEqual([
+    { event: 'step-rejected', branch: 'wait', errorType: 'TypeError', errorCode: 'ECONNRESET', stage: 'before-first-update', pid: 42 },
+  ])
 })
+
+test('repeated wait rejections fail the held tool, then report an unknown turn with bounded cleanup', async () => {
+  const { job, world, logs, pump } = fixture(
+    (async function* () {
+      yield* []
+      await silent()
+      return answer
+    })(),
+  )
+  const delays: number[] = []
+  let cleanups = 0
+  job.retry = async (ms) => {
+    delays.push(ms)
+  }
+  job.process = {
+    pid: 42,
+    stop: async () => {
+      cleanups += 1
+      return false
+    },
+  }
+  const tool = await steps.answerCall(world, 'toolu_one', job.abort.signal, async () => {
+    throw transportError()
+  })
+  expect(tool).toMatchObject({ result: expect.stringContaining('could not verify'), isError: true })
+  expect(delays).toEqual([100, 250, 500])
+  expect(logs).toHaveLength(4)
+  expect(job.abort.signal.aborted).toBe(true)
+  const result = await finish(pump(silent))
+  expect(result.stopReason).toBe(null)
+  expect(result.answer).toContain('run status is unknown')
+  expect(cleanups).toBe(1)
+})
+
+for (const persistent of [false, true]) {
+  test(`a real hook turn with ${persistent ? 'persistent' : 'transient'} wait rejection starts its relay once`, async ($, on) => {
+    const clock = mock.clock(on)
+    mock.env(on, { HOME: '/home/u' })
+    agentStore(on, { a1: { harness: 'codex', mode: 'default' } })
+    pluginData(on)
+    pinned(on)
+    on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+    on('fs.remove', () => ({ value: undefined }))
+    on('process.run', () => ({ value: NODE }))
+    on('session.messages', () => ({ value: [] }))
+    on('turn.start', (_, e) => ({ turnId: e.turnId }))
+    const logs: string[] = []
+    on('ui.log', (_, e) => {
+      logs.push(e.text)
+      return { value: undefined }
+    })
+    let release!: () => void
+    const quiet = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let waits = 0
+    on('viaSteps.wait', (_, e, next) => {
+      waits += 1
+      if (persistent || waits === 1) return { deny: 'stub engine wait rejected' }
+      release()
+      return next(e)
+    })
+    let writes = 0
+    let stopFile: string | undefined
+    on('fs.write', (_, e) => {
+      if (e.path === stopFile) {
+        writes += 1
+        release()
+      }
+      return { value: undefined }
+    })
+    let spawns = 0
+    on('process.spawn', async function* (_, e) {
+      spawns += 1
+      stopFile = e.env?.RELAY_STOP
+      yield {
+        stream: 'stdout',
+        text: '{"relay":"started","pid":42}\n{"relay":"session","sessionId":"s1","cwd":"/repo"}\n{"relay":"steered"}\n',
+      }
+      await quiet
+      if (!persistent) {
+        yield {
+          stream: 'stdout',
+          text: '{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"finished"}}}\n',
+        }
+      }
+      yield { stream: 'stdout', text: '{"relay":"cleanup","groupExited":true}\n' }
+      return { value: { code: 0, signal: null } }
+    })
+    await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
+    const pending = run($)
+    await clock.settle()
+    for (const ms of [100, 250, 500]) {
+      await clock.advance(ms)
+      await clock.settle()
+    }
+    const { chunks, result } = await pending
+    expect(spawns).toBe(1)
+    expect(writes).toBe(persistent ? 1 : 0)
+    expect(result.stopReason).toBe(persistent ? null : 'end_turn')
+    expect(result.answer).toContain(persistent ? 'run status is unknown' : 'finished')
+    expect(result.answer).not.toContain('could not verify')
+    expect(chunks.at(-1)).toMatchObject({ kind: 'stop', stopReason: result.stopReason })
+    expect(logs.some((line) => line.includes('"branch":"wait"'))).toBe(true)
+    if (persistent) {
+      const again = await run($, { ...STEP, index: 1 })
+      expect(again.result.stopReason).toBe(null)
+      expect(again.result.answer).toBe(result.answer)
+      expect(spawns).toBe(1)
+    }
+  })
+}

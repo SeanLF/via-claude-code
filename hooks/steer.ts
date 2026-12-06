@@ -56,6 +56,7 @@ export async function closeInbox(
   agentId: string,
   inboxes: Map<string, Inbox>,
 ): Promise<void> {
+  if (inboxes.get(agentId) !== inbox) return
   inboxes.delete(agentId)
   await $.fs.write(inbox.path, '').catch(() => {})
 }
