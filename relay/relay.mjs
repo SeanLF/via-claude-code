@@ -10585,10 +10585,12 @@ var out = (event) => {
 `);
 };
 var agentPid;
+var stopping;
 var busy = false;
 var sentPrompt = false;
 var spokeIdle = false;
 var fail = (message) => {
+  if (stopping !== void 0) throw new Error(message);
   out({ relay: "error", message });
   process.stderr.write(`acp relay: ${message}
 `);
@@ -10678,28 +10680,59 @@ var prompt = await new Promise((resolve) => {
 trace("prompt", prompt);
 var agent = spawn(bin, args, { stdio: ["pipe", "pipe", "inherit"], detached: true });
 agentPid = agent.pid;
-agent.on("error", (error2) => fail(`could not start ${bin}: ${error2.message}`));
+if (agentPid !== void 0) out({ relay: "started", pid: process.pid });
+agent.on("error", (error2) => {
+  if (stopping === void 0) fail(`could not start ${bin}: ${error2.message}`);
+});
 var cancel = async () => {
 };
 var close = async () => {
 };
-var stop = async (code) => {
-  const ended = async () => {
-    await cancel();
-    await close();
-  };
-  await Promise.race([ended(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+var stopFile = process.env.RELAY_STOP;
+var watch = stopFile && setInterval(() => {
+  if (existsSync(stopFile)) void stop(0);
+}, 100).unref();
+function stop(code, cancelSession = true) {
+  stopping ??= (async () => {
+    if (watch) clearInterval(watch);
+    if (cancelSession) {
+      const ended = async () => {
+        await cancel();
+        await close();
+      };
+      await Promise.race([ended().catch(() => {
+      }), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+    }
+    const groupExited = await stopGroup(agent.pid);
+    const written = new Promise((resolve) => {
+      process.stdout.write(`${JSON.stringify({ relay: "cleanup", groupExited })}
+`, () => resolve());
+    });
+    await Promise.race([written, new Promise((resolve) => setTimeout(resolve, 500))]);
+    process.exit(code);
+  })();
+  return stopping;
+}
+async function stopGroup(pid) {
+  if (pid === void 0) return true;
   try {
-    if (agent.pid !== void 0) process.kill(-agent.pid, "SIGTERM");
-  } catch {
+    process.kill(-pid, "SIGTERM");
+    for (let i = 0; i < 20; i += 1) {
+      process.kill(-pid, 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    process.kill(-pid, 0);
+  } catch (error2) {
+    return error2.code === "ESRCH" && process.platform !== "win32";
   }
-  process.exit(code);
-};
+  return false;
+}
 process.on("SIGTERM", () => void stop(0));
 process.on("SIGINT", () => void stop(0));
 agent.on("exit", (code) => {
+  if (stopping !== void 0) return;
   out({ relay: "agent_exit", code });
-  process.exit(code ?? 1);
+  void stop(code ?? 1, false);
 });
 var RUN = `${process.pid}-${Date.now().toString(36)}`;
 var asked = /* @__PURE__ */ new Map();
@@ -11054,6 +11087,9 @@ ${text2}`;
   close = async () => {
   };
   return last;
+}).catch((error2) => {
+  if (stopping !== void 0) return stopping;
+  throw error2;
 });
 out({ relay: "done", stopReason: result?.stopReason ?? null });
 cancel = async () => {

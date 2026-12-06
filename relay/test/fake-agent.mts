@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { appendFileSync } from 'node:fs'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk/unstable'
@@ -5,6 +7,15 @@ import { PNG } from './support/png.mts'
 
 const echo = process.env.FAKE_ECHO === '1'
 const log = (what: string) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, `${what}\n`)
+if (process.env.FAKE_APP_SERVER === '1') {
+  const app = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  const exited = once(app, 'exit')
+  process.on('SIGTERM', () => {
+    void exited.then(() => process.exit(0))
+  })
+  await once(app, 'spawn')
+  log(`pids ${process.pid} ${app.pid}`)
+}
 let offered: acp.ClientCapabilities | undefined
 const select = (id: string, category: string, currentValue: string, values: readonly string[]): acp.SessionConfigOption => ({
   id,

@@ -398,6 +398,8 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       }
       case 'session_lost':
         return [{ k: 'lost' }]
+      case 'started':
+      case 'cleanup':
       case 'agent_exit':
       case 'done':
       case 'forgotten':
