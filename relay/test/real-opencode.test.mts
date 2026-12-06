@@ -137,7 +137,18 @@ test('an interrupt cancels the turn and runs its text next, in the same session'
   await fake.requested(1, run.exited)
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
   assert.equal(await run.exited, 0, run.stderr)
-  assert.deepEqual(relayEvents(run.events), ['session', 'model', 'steered', 'prompt_done', 'interrupted', 'steered', 'prompt_done', 'done'])
+  assert.deepEqual(relayEvents(run.events), [
+    'started',
+    'session',
+    'model',
+    'steered',
+    'prompt_done',
+    'interrupted',
+    'steered',
+    'prompt_done',
+    'done',
+    'cleanup',
+  ])
   assert.deepEqual(
     relayEventsNamed(run.events, 'prompt_done').map((e) => e.stopReason),
     ['cancelled', 'end_turn'],

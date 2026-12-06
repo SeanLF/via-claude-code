@@ -32,7 +32,7 @@ test('an echo streams back as the answer, and the run ends done', { skip }, asyn
   const r = await run('echo hello from via')
   assert.equal(r.status, 0, r.stderr)
   assert.equal(answer(r.events), 'hello from via')
-  assert.deepEqual(relayEvents(r.events), ['session', 'steered', 'prompt_done', 'done'])
+  assert.deepEqual(relayEvents(r.events), ['started', 'session', 'steered', 'prompt_done', 'done', 'cleanup'])
   assert.equal(relayEvent(r.events, 'done')?.stopReason, 'end_turn')
 })
 
@@ -111,7 +111,17 @@ test('an interrupt cancels a running turn, and its text runs next as the answer'
   await r.until((line) => relayEvent([line], 'steered') !== undefined)
   send(b.inbox, { interrupt: 'echo after the interrupt' })
   assert.equal(await r.exited, 0, r.stderr)
-  assert.deepEqual(relayEvents(r.events), ['session', 'steered', 'prompt_done', 'interrupted', 'steered', 'prompt_done', 'done'])
+  assert.deepEqual(relayEvents(r.events), [
+    'started',
+    'session',
+    'steered',
+    'prompt_done',
+    'interrupted',
+    'steered',
+    'prompt_done',
+    'done',
+    'cleanup',
+  ])
   assert.deepEqual(
     relayEventsNamed(r.events, 'prompt_done').map((e) => e.stopReason),
     ['cancelled', 'end_turn'],
