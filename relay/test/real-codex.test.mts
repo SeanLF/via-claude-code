@@ -76,7 +76,7 @@ const box = (features: string[] = []) => {
       '',
     ].join('\n'),
   )
-  return { ...b, env: { HOME: b.home, CODEX_HOME: codexHome, CODEX_PATH: 'codex' } }
+  return { ...b, env: { HOME: b.home, CODEX_HOME: codexHome, CODEX_PATH: 'codex', RELAY_TITLE: 'Relay test' } }
 }
 type Box = ReturnType<typeof box>
 
