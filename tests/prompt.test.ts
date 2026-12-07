@@ -251,6 +251,12 @@ test('help and description say every ACP harness steers mid-run and takes interr
   }
 })
 
+test('the description says via-help is a prompt to send, not a command to run', () => {
+  for (const adapter of [pi, codex, opencode, agy, STUB]) {
+    expect(descriptionOf(adapter, [])).toContain('A prompt of just `via-help` lists every option.')
+  }
+})
+
 test('only a harness that steers tells Claude about interrupt:', () => {
   expect(descriptionOf(pi, [])).toContain('`interrupt:`')
   expect(descriptionOf(codex, [])).toContain('`interrupt:`')

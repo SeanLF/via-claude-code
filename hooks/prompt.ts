@@ -137,7 +137,7 @@ export function descriptionOf(adapter: HelpAdapter, models: readonly string[]): 
   if (adapter.readOnly !== 'none') top.push('`tools: read`')
   if (adapter.thinking.length > 0) top.push('`thinking: high`')
   const steer = adapter.steer ? ' SendMessage steers it mid-run; one starting `interrupt:` stops its current step first.' : ''
-  return `${adapter.about} Top lines: ${top.join(' ')}. \`via-help\` for more.${steer}`
+  return `${adapter.about} Top lines: ${top.join(' ')}. A prompt of just \`via-help\` lists every option.${steer}`
 }
 
 export function nearestModels(asked: string, models: readonly string[], count = 3): string[] {
