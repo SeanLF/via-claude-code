@@ -12,7 +12,7 @@ const bundled = await build({
   platform: 'node',
   target: 'node22',
 })
-const { relayEvents } = (await import(
+export const { relayEvents } = (await import(
   `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0]?.text ?? '').toString('base64')}`
 )) as { relayEvents: RelayEvents }
 
