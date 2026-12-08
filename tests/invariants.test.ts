@@ -1,9 +1,11 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { describe, expect, type MockClock, mock, type TestBody, test } from 'claude-code/testing'
-import { agentInfo, agentStore, NODE, pinned, pluginData, STEP } from './helpers'
+import { CALL_HOLD_MS } from '../hooks/acp/steps'
+import { agentInfo, agentStore, NODE, pinned, pluginData, run, STEP } from './helpers'
 import {
   callEnd,
   callStart,
+  type Piece,
   promptEnd,
   type Relay,
   relay,
@@ -21,10 +23,13 @@ type Dollar = Parameters<TestBody>[0]
 
 const STEP_TOOL = 'mcp__plugin_via_step__step'
 
-const SCRIPTS: Script[] = [
+type Holding = Script & { holds: boolean }
+
+const SCRIPTS: Holding[] = [
   {
     name: 'said, called, said again',
     code: 0,
+    holds: true,
     segments: [
       segment('s0', session(), text('<a>', 'm1')),
       segment('s1', callStart('x')),
@@ -35,6 +40,7 @@ const SCRIPTS: Script[] = [
   {
     name: 'two calls at once, the later ends first and fails',
     code: 0,
+    holds: false,
     segments: [
       segment('s0', session(), callStart('x')),
       segment('s1', callStart('y'), text('<a>', 'm1')),
@@ -45,16 +51,18 @@ const SCRIPTS: Script[] = [
   {
     name: 'a call the relay never ends, then a relay error',
     code: 0,
+    holds: false,
     segments: [segment('s0', session(), text('<a>', 'm1')), segment('s1', callStart('x')), segment('s2', relayError('socket closed'))],
   },
   {
     name: 'a call the harness never ends, then it exits 1',
     code: 1,
+    holds: true,
     segments: [segment('s0', session(), callStart('x')), segment('s1', text('<a>', 'm2'))],
   },
 ]
 
-type Action = { kind: 'say'; segment: number } | { kind: 'step' } | { kind: 'answer' } | { kind: 'stop' }
+type Action = { kind: 'say'; segment: number } | { kind: 'step' } | { kind: 'answer' } | { kind: 'stop' } | { kind: 'hold' }
 type Move = { action: Action; done: boolean }
 
 type Model = {
@@ -66,6 +74,7 @@ type Model = {
   finished: boolean
   stopped: boolean
   over: boolean
+  holds: number
   unanswered: string[]
   op?: { kind: 'step' } | { kind: 'answer'; id: string }
 }
@@ -129,7 +138,12 @@ function apply(script: Script, m: Model, action: Action): boolean {
     if (m.op === undefined) return true
   } else if (action.kind === 'step') m.op = { kind: 'step' }
   else if (action.kind === 'answer') m.op = { kind: 'answer', id: m.unanswered.shift() ?? '' }
-  else {
+  else if (action.kind === 'hold') {
+    if (m.op?.kind === 'answer') m.held.unshift(m.op.id)
+    m.holds += 1
+    m.op = undefined
+    return true
+  } else {
     m.stopped = true
     m.op = undefined
     return true
@@ -140,12 +154,13 @@ function apply(script: Script, m: Model, action: Action): boolean {
   return done
 }
 
-function enabled(script: Script, m: Model): Action[] {
+function enabled(script: Holding, m: Model): Action[] {
   const can: Action[] = []
   if (!m.stopped && m.opened < script.segments.length) can.push({ kind: 'say', segment: m.opened })
   if (m.op === undefined && m.unanswered.length === 0 && !m.over) can.push({ kind: 'step' })
   if (m.op === undefined && m.unanswered.length > 0) can.push({ kind: 'answer' })
   if (m.op !== undefined && !m.stopped) can.push({ kind: 'stop' })
+  if (script.holds && m.op?.kind === 'answer' && !m.stopped && m.holds === 0) can.push({ kind: 'hold' })
   return can
 }
 
@@ -157,7 +172,7 @@ const copy = (m: Model): Model => ({
   unanswered: [...m.unanswered],
 })
 
-function orders(script: Script): Move[][] {
+function orders(script: Holding): Move[][] {
   const all: Move[][] = []
   const walk = (m: Model, moves: Move[]) => {
     const can = enabled(script, m)
@@ -171,7 +186,7 @@ function orders(script: Script): Move[][] {
       walk(next, [...moves, { action, done }])
     }
   }
-  walk({ opened: 0, read: 0, held: [], started: [], ended: [], finished: false, stopped: false, over: false, unanswered: [] }, [])
+  walk({ opened: 0, read: 0, held: [], started: [], ended: [], finished: false, stopped: false, over: false, holds: 0, unanswered: [] }, [])
   return all
 }
 
@@ -194,8 +209,26 @@ function world(on: On): MockClock {
   return clock
 }
 
+function stopper(on: On): () => void {
+  let waiting: (() => void)[] = []
+  on('clock.sleep', { ms: 1 }, () => new Promise((resolve) => waiting.push(() => resolve({ value: undefined }))))
+  return () => {
+    const now = waiting
+    waiting = []
+    for (const resolve of now) resolve()
+  }
+}
+
 type Use = { id: string; title: string; input: Record<string, unknown> }
-type Answer = { use: Use; result: { result?: unknown; isError?: boolean; deny?: string }; opened: number; over: boolean; stopped: boolean }
+type Answer = {
+  use: Use
+  result: { result?: unknown; isError?: boolean; deny?: string }
+  opened: number
+  over: boolean
+  stopped: boolean
+  asked: number
+  at: number
+}
 type Op = { kind: 'step' | 'answer'; settled: () => boolean }
 type Followed = {
   heard: TurnStepChunk[]
@@ -208,7 +241,7 @@ type Followed = {
   unanswered: number
 }
 
-async function follow($: Dollar, r: Relay, clock: MockClock, moves: Move[]): Promise<Followed> {
+async function follow($: Dollar, r: Relay, clock: MockClock, stops: () => void, moves: Move[]): Promise<Followed> {
   const f: Followed = { heard: [], uses: [], crowded: [], answers: [], last: undefined, lastFrom: 0, stoppedAt: undefined, unanswered: 0 }
   let op: Op | undefined
   let unanswered: Use[] = []
@@ -270,8 +303,9 @@ async function follow($: Dollar, r: Relay, clock: MockClock, moves: Move[]): Pro
     const [use, ...rest] = unanswered
     unanswered = rest
     if (use === undefined) throw new Error('the order answers a call no step emitted')
+    const asked = clock.now()
     const done = $.tool.call({ tool: STEP_TOOL, tool_use_id: use.id, ...use.input } as never).then((result) => {
-      f.answers.push({ use, result: result as Answer['result'], opened: r.opened, over: r.over, stopped: stopping })
+      f.answers.push({ use, result: result as Answer['result'], opened: r.opened, over: r.over, stopped: stopping, asked, at: clock.now() })
     })
     return watch('answer', done)
   }
@@ -284,10 +318,17 @@ async function follow($: Dollar, r: Relay, clock: MockClock, moves: Move[]): Pro
       if (op === undefined) throw new Error('the order stops nothing')
       f.stoppedAt = r.pulled
       stopping = true
-      await clock.advance(1)
+      stops()
+      await clock.settle()
       stopping = false
       if (failure !== undefined) throw failure
       if (!op.settled()) throw new Error(`invariant 4, no step stays pending: the stopped ${op.kind} still waits`)
+      op = undefined
+    } else if (action.kind === 'hold') {
+      if (op?.kind !== 'answer') throw new Error('the order holds no answer')
+      await clock.advance(CALL_HOLD_MS)
+      if (failure !== undefined) throw failure
+      if (!op.settled()) throw new Error('invariant 4, no step stays pending: the answer still waits past the hold limit')
       op = undefined
     } else {
       op = action.kind === 'step' ? step() : answer()
@@ -298,6 +339,9 @@ async function follow($: Dollar, r: Relay, clock: MockClock, moves: Move[]): Pro
   f.unanswered = unanswered.length
   return f
 }
+
+const HOLD = `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.`
+const WAITING = 'Waiting for '
 
 const textOf = (chunks: TurnStepChunk[]) => chunks.map((c) => (c.kind === 'text' ? c.text : '')).join('')
 
@@ -312,10 +356,23 @@ function check(script: Script, f: Followed, pulled: number) {
   expect(f.crowded, 'invariant 1, one answer per step tool_use: a step carried more than one').toEqual([])
   for (const a of f.answers) expect(a.result.deny, `invariant 1, one answer per step tool_use: ${a.use.title} was refused`).toBeUndefined()
 
-  for (const a of f.answers) {
+  for (const [i, a] of f.answers.entries()) {
     if (a.stopped) continue
-    const call = calls.find((c) => c.title === a.use.title)
+    const title = a.use.title.startsWith(WAITING) ? a.use.title.slice(WAITING.length) : a.use.title
+    const call = calls.find((c) => c.title === title)
     expect(call, `invariant 2, its own output: ${a.use.title} names no call the harness made`).toBeDefined()
+    if (a.use.title !== title)
+      expect(
+        f.answers.slice(0, i).some((b) => b.use.title === title && b.result.result === HOLD),
+        `invariant 2, never before the harness ended it: ${a.use.title} waits on no call the hold limit answered`,
+      ).toBe(true)
+    if (a.result.result === HOLD && a.at - a.asked >= CALL_HOLD_MS) {
+      expect(
+        f.answers.slice(i + 1).some((b) => b.use.title === `${WAITING}${title}`),
+        `invariant 2, never before the harness ended it: ${title}, answered at the hold limit, is not waited on in a later step`,
+      ).toBe(true)
+      continue
+    }
     const end = ends.find((e) => e.id === call?.id)
     const others = ends.filter((e) => e.id !== call?.id).map((e) => e.output)
     expect(others, `invariant 2, its own output: ${a.use.title} was answered with another call's`).not.toContain(a.result.result)
@@ -378,9 +435,143 @@ for (const script of SCRIPTS)
   describe(script.name, () => {
     for (const moves of orders(script))
       test(nameOf(script, moves), { plugins: [STOPPER] }, async ($, on) => {
+        const stops = stopper(on)
         const clock = world(on)
         const r = relay(on, script)
         await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
-        check(script, await follow($, r, clock, moves), r.pulled)
+        check(script, await follow($, r, clock, stops, moves), r.pulled)
       })
   })
+
+function watch<T>(running: Promise<T>): { settled: () => boolean; done: Promise<T> } {
+  let settled = false
+  const done = running.finally(() => {
+    settled = true
+  })
+  return { settled: () => settled, done }
+}
+
+const out = (...pieces: Piece[]) => `${pieces.flatMap((p) => p.lines.map((l) => JSON.stringify(l))).join('\n')}\n`
+
+test('a run that ends while its step waits on the harness ends that step', async ($, on) => {
+  const clock = world(on)
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  relay(on, {
+    name: 'silent after its text',
+    code: 0,
+    segments: [segment('s0', session(), text('<a>', 'm1')), segment('s1', promptEnd())],
+  }).open()
+  await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
+  const step = watch(run($))
+  await clock.settle()
+  expect(step.settled(), 'the step waits on the silent harness').toBe(false)
+  await $.turn.complete({ turnId: STEP.turnId, agentId: STEP.agentId, answer: '', durationMs: 0, isAborted: true, reason: 'aborted' })
+  await clock.settle()
+  expect(step.settled(), 'invariant 4, no step stays pending: the ended run still holds its step').toBe(true)
+  expect((await step.done).result.stopReason).toBe('end_turn')
+})
+
+test("a new turn that replaces a run whose step still waits ends that step, which never reads the new run's output", async ($, on) => {
+  const clock = world(on)
+  let spawns = 0
+  on('process.spawn', async function* (_, _e, next) {
+    spawns += 1
+    if (spawns > 1) {
+      yield { stream: 'stdout' as const, text: out(session(), text('<new>', 'm2'), promptEnd()) }
+      return { value: { code: 0, signal: null } }
+    }
+    yield { stream: 'stdout' as const, text: out(session(), text('<old>', 'm1')) }
+    await new Promise<void>((resolve) => {
+      if (next.signal.aborted) resolve()
+      next.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { value: { code: null, signal: 'SIGTERM' } }
+  })
+  await $.turn.start({ turnId: 't1', agentId: STEP.agentId, text: 'go' })
+  const old = watch(run($, { ...STEP, turnId: 't1' }))
+  await clock.settle()
+  expect(old.settled(), 'the first run waits on its silent harness').toBe(false)
+  await $.turn.start({ turnId: 't2', agentId: STEP.agentId, text: 'again' })
+  const fresh = await run($, { ...STEP, turnId: 't2' })
+  await clock.settle()
+  expect(old.settled(), 'invariant 4, no step stays pending: the replaced run still holds its step').toBe(true)
+  const ended = await old.done
+  expect(ended.result.stopReason).toBe('end_turn')
+  expect(textOf(ended.chunks)).not.toContain('<new>')
+  expect(textOf(fresh.chunks)).toContain('<new>')
+})
+
+const raw = (...lines: unknown[]): Piece => ({ lines, said: [] })
+const form = (id: string) => ({
+  relay: 'question',
+  id,
+  mode: 'form',
+  message: `Which target for ${id}?`,
+  requestedSchema: { type: 'object', properties: { target: { type: 'string', enum: ['staging', 'production'] } } },
+})
+
+function opener(): { open: () => void; opened: Promise<void> } {
+  let open!: () => void
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { open, opened }
+}
+
+test('a handed question the harness closes while a call runs moves the next one up after what the harness said meanwhile', async ($, on) => {
+  const clock = world(on)
+  on('agent.spawn', (_, e) => ({ model: e.model ?? '', agentId: STEP.agentId }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  const [called, closed] = [opener(), opener()]
+  on('process.spawn', async function* (_, _e, next) {
+    yield { stream: 'stdout' as const, text: out(session(), raw(form('q1'), form('q2'))) }
+    await called.opened
+    yield { stream: 'stdout' as const, text: out(callStart('y')) }
+    await closed.opened
+    yield { stream: 'stdout' as const, text: out(raw({ relay: 'question_closed', id: 'q1' }), text('<A>', 'm1'), callEnd('y', 'out-y')) }
+    await new Promise<void>((resolve) => {
+      if (next.signal.aborted) resolve()
+      next.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { value: { code: null, signal: 'SIGTERM' } }
+  })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.agent.spawn({
+    tool_use_id: 'toolu_spawn',
+    subagentType: 'via:codex',
+    prompt: 'go',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+  })
+  await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
+  let index = 0
+  const step = async () => {
+    const done = await run($, { ...STEP, index })
+    index += 1
+    return done
+  }
+  const answer = (chunks: TurnStepChunk[]) => {
+    const tool = chunks.find((c) => c.kind === 'tool')
+    const input = chunks.find((c) => c.kind === 'input')
+    if (tool?.kind !== 'tool' || tool.name !== STEP_TOOL) throw new Error('the step shows no call of the step tool')
+    const args = input?.kind === 'input' ? (JSON.parse(input.json) as Record<string, unknown>) : {}
+    return $.tool.call({ tool: STEP_TOOL, tool_use_id: tool.id, ...args } as never) as Promise<{ result?: unknown }>
+  }
+  const sends = (chunks: TurnStepChunk[]) => chunks.filter((c) => c.kind === 'tool' && c.name === 'SendMessage').length
+  expect((await answer((await step()).chunks)).result).toMatch(/^Handed to the main agent:/)
+  expect(sends((await step()).chunks)).toBe(1)
+  expect((await answer((await step()).chunks)).result).toMatch(/^Handed to the main agent, after the question it was already asked/)
+  called.open()
+  const y = answer((await step()).chunks)
+  await clock.settle()
+  closed.open()
+  expect((await y).result).toBe('out-y')
+  const { chunks } = await step()
+  const said = chunks.findIndex((c) => c.kind === 'text' && c.text === '<A>')
+  const handed = chunks.findIndex((c) => c.kind === 'tool' && c.name === 'SendMessage')
+  expect(said, 'what the harness said while the call ran is in the next step').toBeGreaterThanOrEqual(0)
+  expect(handed, 'the next handed question follows in the same step').toBeGreaterThan(said)
+})

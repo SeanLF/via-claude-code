@@ -1,6 +1,6 @@
 import type { EngineInterface, StreamHook, TurnStepChunk, TurnStepResult } from 'claude-code'
 import type { Choice } from '../types'
-import { endJob, type Job, type Mark, pump } from './acp/steps'
+import { endJob, type Job, jobResult, type Mark, pump, startJob } from './acp/steps'
 import type { Adapter, Mode } from './adapter'
 import { childRun } from './children'
 import { deliver, HANDBACK_TOOL, handbackAsked, respond, textChunks } from './handback'
@@ -99,22 +99,15 @@ async function* nestedStep(
   let job = w.jobs.get(agentId)
   if (job === undefined) {
     if (record.report !== undefined) return yield* replay(w, $, e, agentId, adapter, record)
-    const abort = new AbortController()
     const handback = await handbackOf($, agentId, record)
-    job = {
-      turnId: e.turnId,
-      gen: childRun(w, agentId, adapter.name, e, abort.signal, handback, (key) => $.viaChildren.wait({ key })),
-      held: [],
-      outputs: new Map(),
-      abort,
-      count: 0,
-    }
+    job = startJob(e.turnId, (signal) => childRun(w, agentId, adapter.name, e, signal, handback, (key) => $.viaChildren.wait({ key })))
     w.jobs.set(agentId, job)
   }
   const result = yield* pump(w, job, e, signal, joining($, agentId, job.turnId))
-  if (job.final?.answer) {
-    const handedBack = job.final.toolUses.some((use) => use.name === HANDBACK_TOOL)
-    await updateRecord(w, $, agentId, { report: job.final.answer, handedBack })
+  const final = jobResult(job)
+  if (final?.answer) {
+    const handedBack = final.toolUses.some((use) => use.name === HANDBACK_TOOL)
+    await updateRecord(w, $, agentId, { report: final.answer, handedBack })
   }
   return result
 }
@@ -229,14 +222,8 @@ async function* begin(
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
   if (typeof ready === 'string') return yield* say(ready)
   await updateRecord(w, $, agentId, { report: '', handedBack: false })
-  const abort = new AbortController()
-  return {
-    turnId: e.turnId,
-    abort,
-    held: [],
-    outputs: new Map(),
-    count: 0,
-    gen: drive(w, $, {
+  return startJob(e.turnId, (signal) =>
+    drive(w, $, {
       adapter,
       e,
       turn,
@@ -247,9 +234,9 @@ async function* begin(
       mode,
       installed: ready.installed,
       guard,
-      signal: abort.signal,
+      signal,
     }),
-  }
+  )
 }
 
 type Drive = {

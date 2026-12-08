@@ -2,7 +2,7 @@ import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { relayEvents } from '../hooks/acp/events'
 import type { Norm } from '../hooks/acp/norm'
-import { answerCall, CHILD_CALL, type Job, type Mark, pump } from '../hooks/acp/steps'
+import { answerCall, CHILD_CALL, type Mark, pump, startJob } from '../hooks/acp/steps'
 import { type Children, childRun, closeChildren, route, woken } from '../hooks/children'
 import { agentInfo, agentStore, NODE, pinned, pluginData, run, STEP } from './helpers'
 
@@ -230,14 +230,9 @@ test("a child's progress and step rows stream before its final message", async (
   send({ k: 'text', t: 'Reading the implementation.' })
   send({ k: 'call', id: 'read', kind: 'read', title: 'Read hooks/children.ts' })
   send({ k: 'called', id: 'read', output: 'source', failed: false })
-  const job: Job = {
-    turnId: 't1',
-    gen: childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
-    held: [],
-    outputs: new Map(),
-    abort: new AbortController(),
-    count: 0,
-  }
+  const job = startJob('t1', () =>
+    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
+  )
   const steps = {
     ...w,
     tool: 'mcp__plugin_via_step__step',
@@ -249,16 +244,19 @@ test("a child's progress and step rows stream before its final message", async (
   const step = { turnId: 't1', index: 0, agentId: 'n1' }
   const signal = new AbortController().signal
   const wait = () => new Promise<void>(() => {})
+  const now = () => Promise.resolve(0)
   const first = await drain(pump(steps, job, step, signal, wait))
   expect(first.out[0]).toEqual({ kind: 'thinking', index: 0, text: 'Checking the call sites.' })
   expect(first.result.toolUses[0]?.input).toEqual({ kind: 'plan', title: 'Plan' })
   const planCall = first.out.find((c) => c.kind === 'tool')
-  expect(await answerCall(steps, planCall?.kind === 'tool' ? planCall.id : undefined, signal, wait)).toEqual({ result: '◐ Read the code' })
+  expect(await answerCall(steps, planCall?.kind === 'tool' ? planCall.id : undefined, signal, wait, now)).toEqual({
+    result: '◐ Read the code',
+  })
   const second = await drain(pump(steps, job, { ...step, index: 1 }, signal, wait))
   expect(second.out[0]).toEqual({ kind: 'text', index: 0, text: 'Reading the implementation.' })
   expect(second.result.toolUses[0]?.input).toEqual({ kind: 'read', title: 'Read hooks/children.ts' })
   const readCall = second.out.find((c) => c.kind === 'tool')
-  expect(await answerCall(steps, readCall?.kind === 'tool' ? readCall.id : undefined, signal, wait)).toEqual({ result: 'source' })
+  expect(await answerCall(steps, readCall?.kind === 'tool' ? readCall.id : undefined, signal, wait, now)).toEqual({ result: 'source' })
   expect(w.channels.get('a1/c#1')?.ended).toBe(false)
   send({ k: 'message' })
   send({ k: 'text', t: 'The implementation is correct.' })
@@ -413,7 +411,7 @@ test('a spawn mark ends the step with an Agent call in the background, remembere
     yield { kind: 'spawn', child: 'a1/c#1', type: 'via:codex', title: 'List acp' }
     return { turnId: 't1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
   })()
-  const job: Job = { turnId: 't1', gen, held: [], outputs: new Map(), abort: new AbortController(), count: 0 }
+  const job = startJob('t1', () => gen)
   const w = {
     tool: 'mcp__plugin_via_step__step',
     jobs: new Map([['a1', job]]),
@@ -577,4 +575,102 @@ test('a child answers during a parent tool, whose continuation still delivers it
   expect(last.result.toolUses).toEqual([])
   expect(last.result.answer).toContain('It found steps.ts.')
   expect(requests).toBe(1)
+})
+
+test('a handed question moved up behind a spawn answerCall took is shown at its place, before what the harness said after it', async ($, on) => {
+  const clock = mock.clock(on)
+  agentStore(on, { a1: { harness: 'codex' } })
+  mock.env(on, { HOME: '/home/u' })
+  on('agent.list', () => ({ value: [agentInfo({ id: 'a1', description: 'parent', type: 'via:codex' })] }))
+  on('session.messages', () => ({ value: [] }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  pinned(on)
+  pluginData(on)
+  on('fs.write', () => ({ value: undefined }))
+  on('process.run', () => ({ value: NODE }))
+  on('agent.spawn', (_, e) => ({ agentId: 'a1', model: e.model ?? 'codex' }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  const opener = () => {
+    let open!: () => void
+    const opened = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { open, opened }
+  }
+  const [called, spawned, ended] = [opener(), opener(), opener()]
+  const form = (id: string) => ({
+    relay: 'question',
+    id,
+    mode: 'form',
+    message: `Which target for ${id}?`,
+    requestedSchema: { type: 'object', properties: { target: { type: 'string', enum: ['staging', 'production'] } } },
+  })
+  const said = (text: string, messageId: string) => ({
+    sessionId: ROOT,
+    update: { content: { text, type: 'text' }, messageId, sessionUpdate: 'agent_message_chunk' },
+  })
+  const line = (events: unknown[]) => `${events.map((event) => JSON.stringify(event)).join('\n')}\n`
+  on('process.spawn', async function* (_, _e, next) {
+    yield { stream: 'stdout', text: line([CAPTURED[0], CAPTURED[1], form('q1'), form('q2')]) }
+    await called.opened
+    yield { stream: 'stdout', text: line([CAPTURED[6]]) }
+    await spawned.opened
+    yield { stream: 'stdout', text: line([said('<T1>', 'm1'), ...CAPTURED.slice(2, 5), CAPTURED[10]]) }
+    await ended.opened
+    yield { stream: 'stdout', text: line([said('<T2>', 'm2'), CAPTURED[12]]) }
+    await new Promise<void>((resolve) => {
+      if (next.signal.aborted) resolve()
+      next.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { value: { code: null, signal: 'SIGTERM' } }
+  })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.agent.spawn({
+    tool_use_id: 'toolu_spawn',
+    subagentType: 'via:codex',
+    prompt: 'go',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+  })
+  await $.turn.start({ turnId: 'parent', text: 'go', agentId: 'a1' })
+  let index = 0
+  const step = async () => {
+    const done = await run($, { ...STEP, turnId: 'parent', index })
+    index += 1
+    return done
+  }
+  const answer = (chunks: TurnStepChunk[]) => {
+    const tool = chunks.find((c) => c.kind === 'tool')
+    const input = chunks.find((c) => c.kind === 'input')
+    if (tool?.kind !== 'tool' || tool.name !== 'mcp__plugin_via_step__step') throw new Error('the step shows no call of the step tool')
+    const args = input?.kind === 'input' ? (JSON.parse(input.json) as Record<string, unknown>) : {}
+    return $.tool.call({ tool: tool.name, tool_use_id: tool.id, ...args } as never) as Promise<{ result?: unknown }>
+  }
+  const tools = (chunks: TurnStepChunk[]) => chunks.flatMap((c) => (c.kind === 'tool' ? [c.name] : []))
+  expect((await answer((await step()).chunks)).result).toMatch(/^Handed to the main agent:/)
+  expect(tools((await step()).chunks)).toEqual(['SendMessage'])
+  expect((await answer((await step()).chunks)).result).toMatch(/^Handed to the main agent, after the question it was already asked/)
+  called.open()
+  const x = answer((await step()).chunks)
+  await clock.settle()
+  spawned.open()
+  expect((await x).result).toBe('The harness tool is still running; showing its subagent now.')
+  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'staging', tool_use_id: 'm1' })
+  expect(reply.result).toMatchObject({ success: true })
+  expect(tools((await step()).chunks)).toEqual(['Agent'])
+  const waiting = await step()
+  expect(waiting.result.toolUses[0]?.input).toEqual({ kind: 'wait', title: 'Waiting for wait' })
+  const rest = answer(waiting.chunks)
+  await clock.settle()
+  ended.open()
+  await rest
+  const { chunks } = await step()
+  const text = chunks.map((c) => (c.kind === 'text' ? c.text : '')).join('')
+  expect(text, 'what the harness said before the spawn is shown').toContain('<T1>')
+  expect(tools(chunks), 'the handed question comes next, in the same step').toEqual(['SendMessage'])
+  expect(text, 'what the harness said after the question moved up waits for the next step').not.toContain('<T2>')
 })

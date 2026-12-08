@@ -1,6 +1,6 @@
 import type { EngineInterface, MatchedHook, Timer } from 'claude-code'
 import { isRecord } from './acp/json'
-import { dropHanded, questionClosed, type Send } from './acp/steps'
+import { dropHanded, jobRunning, owe, questionClosed, type Send } from './acp/steps'
 import { unhidden } from './acp/text'
 import type { InboxLine } from './acp/wire-relay'
 import type { Ask, Question } from './adapter'
@@ -336,7 +336,7 @@ export async function answerQuestion(
       () => undefined,
     )
     const to = named || ref.agentId
-    if (job === undefined || w.jobs.get(ref.agentId) !== job || job.final !== undefined || job.abort.signal.aborted) {
+    if (job === undefined || w.jobs.get(ref.agentId) !== job || !jobRunning(job)) {
       await answered($, w.inboxes, ref.agentId, inbox, { question: ref.id, answer: CANCEL })
       return { result: saidOf(CANCEL) }
     }
@@ -350,7 +350,7 @@ export async function answerQuestion(
     const line = w.handed.get(ref.agentId) ?? []
     line.push({ id: ref.id, inbox, harness, handed: done.hand.handed, content: done.hand.content, send })
     w.handed.set(ref.agentId, line)
-    if (line.length === 1) job.held.unshift(send)
+    if (line.length === 1) owe(job, send)
     return {
       result: `Handed to the main agent${line.length === 1 ? '' : ', after the question it was already asked'}: ${done.hand.why}.`,
     }

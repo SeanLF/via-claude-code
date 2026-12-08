@@ -11,15 +11,41 @@ export type Mark =
 export type Send = Extract<Mark, { kind: 'send' }>
 export type CallInput = { kind: string; title: string; path?: string; question?: Question }
 
+type Item = TurnStepChunk | Mark
+type Life = { k: 'running' } | { k: 'ended'; result: TurnStepResult }
+
 export type Job = {
-  turnId: string
-  gen: AsyncGenerator<TurnStepChunk | Mark, TurnStepResult>
-  held: (TurnStepChunk | Mark)[]
-  outputs: Map<string, { output: string; failed: boolean }>
-  final?: TurnStepResult
-  abort: AbortController
+  readonly turnId: string
+  readonly gen: AsyncGenerator<Item, TurnStepResult>
+  readonly abort: AbortController
+  readonly log: Item[]
+  readonly taken: Set<number>
+  readonly owed: { mark: Mark; at: number }[]
+  cursor: number
+  life: Life
   count: number
-  reading?: Promise<IteratorResult<TurnStepChunk | Mark, TurnStepResult>>
+  pulling?: Promise<void>
+}
+
+export function startJob(turnId: string, run: (signal: AbortSignal) => AsyncGenerator<Item, TurnStepResult>): Job {
+  const abort = new AbortController()
+  return { turnId, gen: run(abort.signal), abort, log: [], taken: new Set(), owed: [], cursor: 0, life: { k: 'running' }, count: 0 }
+}
+
+export function jobResult(job: Job): TurnStepResult | undefined {
+  return job.life.k === 'ended' ? job.life.result : undefined
+}
+
+export function jobRunning(job: Job): boolean {
+  return job.life.k === 'running' && !job.abort.signal.aborted
+}
+
+export function owe(job: Job, ...marks: Mark[]): void {
+  job.owed.unshift(...marks.map((mark) => ({ mark, at: job.cursor })))
+}
+
+function oweAfterRead(job: Job, mark: Mark): void {
+  job.owed.push({ mark, at: job.log.length })
 }
 
 type Line = { id: string; send: Send; sent?: true }
@@ -38,7 +64,7 @@ export function dropHanded(w: Pick<Steps, 'handed'>, job: Job | undefined, agent
   line.splice(at, 1)
   const [next] = line
   if (next === undefined) w.handed.delete(agentId)
-  else if (at === 0) job?.held.push(next.send)
+  else if (at === 0 && job !== undefined) oweAfterRead(job, next.send)
 }
 
 export const CHILD_CALL = 'toolu_via_child_'
@@ -49,30 +75,65 @@ function ended(turnId: string): TurnStepResult {
   return { turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
 }
 
-function halted(job: Job): boolean {
-  if (!job.abort.signal.aborted) return false
-  job.final ??= ended(job.turnId)
-  void job.gen.return(undefined as never).catch(() => {})
-  return true
-}
-
 const NOT_FOLLOWED = 'The harness run could not be followed: its producer or its wait failed.'
 
-function read(job: Job): Promise<IteratorResult<TurnStepChunk | Mark, TurnStepResult>> {
-  job.reading ??= job.gen.next().catch((error: unknown) => {
-    job.reading = undefined
-    throw error
-  })
-  return job.reading
+function over(job: Job): boolean {
+  if (job.life.k === 'running' && job.abort.signal.aborted) {
+    job.life = { k: 'ended', result: ended(job.turnId) }
+    void job.gen.return(undefined as never).catch(() => {})
+  }
+  return job.life.k === 'ended'
+}
+
+function fail(job: Job): void {
+  job.abort.abort()
+  if (job.life.k === 'running') job.life = { k: 'ended', result: { ...ended(job.turnId), answer: NOT_FOLLOWED } }
+  void job.gen.return(undefined as never).catch(() => {})
+}
+
+function pull(job: Job): Promise<void> {
+  job.pulling ??= job.gen.next().then(
+    (r) => {
+      job.pulling = undefined
+      if (r.done && job.life.k === 'running') job.life = { k: 'ended', result: r.value ?? ended(job.turnId) }
+      else if (!r.done) job.log.push(r.value)
+    },
+    (error: unknown) => {
+      job.pulling = undefined
+      throw error
+    },
+  )
+  return job.pulling
+}
+
+function pulled(job: Job, wait: () => Promise<void>): Promise<boolean | undefined> {
+  return Promise.race([
+    pull(job).then(
+      () => true,
+      () => undefined,
+    ),
+    wait().then(
+      () => false,
+      () => undefined,
+    ),
+  ])
+}
+
+function endOf(log: readonly Item[], id: string): Extract<Mark, { kind: 'call-end' }> | undefined {
+  return log.findLast((c): c is Extract<Mark, { kind: 'call-end' }> => c.kind === 'call-end' && c.id === id)
+}
+
+function closedAt(log: readonly Item[], id: string, from: number): number {
+  return log.findIndex((c, i) => i >= from && c.kind === 'question-closed' && c.id === id)
 }
 
 export async function waitStep(w: Steps, agentId: string, turnId: string, after: (wake: () => void) => Timer): Promise<void> {
   const job = w.jobs.get(agentId)
-  if (job === undefined || job.turnId !== turnId || job.final !== undefined || job.abort.signal.aborted) return
+  if (job === undefined || job.turnId !== turnId || !jobRunning(job)) return
   let timer: Timer | undefined
   try {
     await Promise.race([
-      read(job).then(
+      pull(job).then(
         () => undefined,
         () => undefined,
       ),
@@ -102,6 +163,16 @@ function lend(job: Job, signal: AbortSignal): () => void {
   return () => signal.removeEventListener('abort', forward)
 }
 
+function next(job: Job): Item | undefined {
+  while (job.cursor < job.log.length && job.taken.has(job.cursor)) job.cursor += 1
+  const due = job.owed[0]
+  if (due !== undefined && due.at <= job.cursor) return job.owed.shift()?.mark
+  if (job.cursor >= job.log.length) return undefined
+  const at = job.cursor
+  job.cursor += 1
+  return job.log[at]
+}
+
 export async function* pump(
   w: Steps,
   job: Job,
@@ -117,47 +188,22 @@ export async function* pump(
   }
   try {
     for (;;) {
-      let c: TurnStepChunk | Mark
-      const heldChunk = job.held.shift()
-      if (heldChunk !== undefined) c = heldChunk
-      else if (job.final !== undefined) {
-        if (w.jobs.get(e.agentId ?? '') === job) {
-          w.jobs.delete(e.agentId ?? '')
-          w.handed.delete(e.agentId ?? '')
+      const c = next(job)
+      if (c === undefined) {
+        if (over(job)) {
+          if (w.jobs.get(e.agentId ?? '') === job) {
+            w.jobs.delete(e.agentId ?? '')
+            w.handed.delete(e.agentId ?? '')
+          }
+          return { ...(jobResult(job) ?? ended(e.turnId)), turnId: e.turnId, index: e.index }
         }
-        return { ...job.final, turnId: e.turnId, index: e.index }
-      } else if (halted(job)) continue
-      else {
-        const arrived = await Promise.race([
-          read(job).then(
-            () => true,
-            () => undefined,
-          ),
-          wait().then(
-            () => false,
-            () => undefined,
-          ),
-        ])
-        if (arrived === undefined) {
-          job.abort.abort()
-          job.final ??= { ...ended(job.turnId), answer: NOT_FOLLOWED }
-          void job.gen.return(undefined as never).catch(() => {})
+        if ((await pulled(job, wait)) === undefined) {
+          fail(job)
           yield { kind: 'text', index: block(-2), text: NOT_FOLLOWED }
-          continue
         }
-        if (!arrived) continue
-        const r = await read(job)
-        job.reading = undefined
-        if (r.done) {
-          job.final = r.value ?? ended(e.turnId)
-          continue
-        }
-        c = r.value
-      }
-      if (c.kind === 'call-end') {
-        job.outputs.set(c.id, { output: c.output, failed: c.failed })
         continue
       }
+      if (c.kind === 'call-end') continue
       if (c.kind === 'question-closed') {
         dropHanded(w, job, e.agentId ?? '', c.id)
         continue
@@ -224,23 +270,20 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
     if (stop.aborted) resolve('stopped')
     stop.addEventListener('abort', () => resolve('stopped'), { once: true })
   })
+  const from = job.log.length
   for (;;) {
-    if (job.final !== undefined || halted(job)) return true
-    const r = await Promise.race([read(job).catch(() => 'failed' as const), stopped])
+    const at = closedAt(job.log, ref.id, from)
+    if (at >= 0) {
+      job.taken.add(at)
+      return true
+    }
+    if (over(job)) return true
+    const r = await Promise.race([pull(job).catch(() => 'failed' as const), stopped])
     if (r === 'stopped') return false
     if (r === 'failed') {
-      job.abort.abort()
-      job.final ??= { ...ended(job.turnId), answer: NOT_FOLLOWED }
+      fail(job)
       return true
     }
-    job.reading = undefined
-    if (r.done) {
-      job.final = r.value ?? ended(job.turnId)
-      return true
-    }
-    if (r.value.kind === 'question-closed' && r.value.id === ref.id) return true
-    if (r.value.kind === 'call-end') job.outputs.set(r.value.id, { output: r.value.output, failed: r.value.failed })
-    else job.held.push(r.value)
   }
 }
 
@@ -251,14 +294,13 @@ export async function answerCall(
   toolUseId: string | undefined,
   signal: AbortSignal,
   wait: (agentId: string, turnId: string) => Promise<void>,
-  now: () => number = Date.now,
+  now: () => Promise<number>,
 ): Promise<{ result: string; isError?: true } | { deny: string }> {
   const ref = toolUseId === undefined ? undefined : w.calls.get(toolUseId)
   const job = ref === undefined ? undefined : w.jobs.get(ref.agentId)
   if (ref === undefined || job === undefined)
     return { deny: 'This tool only reports a tool call an agent harness made; it does nothing when called.' }
   const unlend = lend(job, signal)
-  const until = now() + CALL_HOLD_MS
   const input = ref.input ?? { kind: 'other', title: 'harness tool' }
   const waiting: Mark = {
     kind: 'call-start',
@@ -266,48 +308,47 @@ export async function answerCall(
     input: input.kind === 'wait' ? input : { kind: 'wait', title: `Waiting for ${input.title}` },
     usage: null,
   }
+  let from = job.log.length
+  const read = (): Promise<number | undefined> =>
+    Promise.resolve()
+      .then(now)
+      .catch(() => undefined)
+  const started = read()
+  let waited = false
   try {
     for (;;) {
-      const done = job.outputs.get(ref.id)
+      const done = endOf(job.log, ref.id)
       if (done !== undefined) {
         w.calls.delete(toolUseId as string)
         return done.failed ? { result: done.output || 'failed', isError: true } : { result: done.output || NO_OUTPUT }
       }
-      if (job.final !== undefined || halted(job)) return { result: 'The harness run ended before this call finished.' }
-      if (now() >= until) {
-        job.held.unshift(waiting)
+      if (over(job)) return { result: 'The harness run ended before this call finished.' }
+      const [since, at] = waited ? [await started, await read()] : [0, 0]
+      if (since === undefined || at === undefined) {
+        fail(job)
+        return { result: NOT_FOLLOWED }
+      }
+      if (at - since >= CALL_HOLD_MS) {
+        owe(job, waiting)
         w.calls.delete(toolUseId as string)
         return { result: `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.` }
       }
-      const arrived = await Promise.race([
-        read(job).then(
-          () => true,
-          () => undefined,
-        ),
-        wait(ref.agentId, job.turnId).then(
-          () => false,
-          () => undefined,
-        ),
-      ])
+      const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
+      waited = true
       if (arrived === undefined) {
-        job.abort.abort()
-        job.final ??= { ...ended(job.turnId), answer: NOT_FOLLOWED }
-        void job.gen.return(undefined as never).catch(() => {})
+        fail(job)
         return { result: NOT_FOLLOWED }
       }
-      if (!arrived) continue
-      const r = await read(job)
-      job.reading = undefined
-      if (r.done) {
-        job.final = r.value ?? ended(job.turnId)
-        continue
+      for (; from < job.log.length; from += 1) {
+        const c = job.log[from]
+        if (c?.kind === 'call-end' && c.id === ref.id) break
+        if (c?.kind === 'spawn') {
+          job.taken.add(from)
+          owe(job, c, waiting)
+          w.calls.delete(toolUseId as string)
+          return { result: 'The harness tool is still running; showing its subagent now.' }
+        }
       }
-      if (r.value.kind === 'call-end') job.outputs.set(r.value.id, { output: r.value.output, failed: r.value.failed })
-      else if (r.value.kind === 'spawn') {
-        job.held.unshift(r.value, waiting)
-        w.calls.delete(toolUseId as string)
-        return { result: 'The harness tool is still running; showing its subagent now.' }
-      } else job.held.push(r.value)
     }
   } finally {
     unlend()

@@ -1,6 +1,6 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { answerCall, CHILD_CALL, pump, waitStep } from '../hooks/acp/steps'
+import { answerCall, CHILD_CALL, pump, startJob, waitStep } from '../hooks/acp/steps'
 import { pi } from '../hooks/adapters/pi'
 import { turnStep } from '../hooks/turn'
 import type { World } from '../hooks/world'
@@ -653,7 +653,7 @@ test('an Esc that finds the run parked between steps ends the run, so its harnes
     return { stopReason: 'end_turn' } as never
   })()
   await gen.next()
-  const job = { turnId: 't1', gen, held: [], outputs: new Map(), abort: new AbortController(), count: 0 }
+  const job = startJob('t1', () => gen)
   const w = {
     tool: 'mcp__plugin_via_step__step',
     jobs: new Map([['a1', job]]),
@@ -663,7 +663,15 @@ test('an Esc that finds the run parked between steps ends the run, so its harnes
   }
   const esc = new AbortController()
   esc.abort()
-  expect(await answerCall(w, 'toolu_1', esc.signal, () => new Promise<void>(() => {}))).toEqual({
+  expect(
+    await answerCall(
+      w,
+      'toolu_1',
+      esc.signal,
+      () => new Promise<void>(() => {}),
+      () => Promise.resolve(0),
+    ),
+  ).toEqual({
     result: 'The harness run ended before this call finished.',
   })
   await Promise.resolve()
