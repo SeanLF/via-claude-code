@@ -4,6 +4,8 @@ import { unhidden } from './text'
 import type { SessionUpdate } from './wire'
 import type { AskOption, Heard, RelayKind, RelayLineOf, Unchecked } from './wire-relay'
 
+const V1_DIFF = 'via/v1Diff'
+
 export const relative = (title: string, cwd: string) =>
   cwd ? title.replace(new RegExp(`(^|[\\s'"(=])${cwd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`, 'g'), '$1') : title
 
@@ -73,13 +75,50 @@ export function blockText(block: unknown, from: string): string {
   return `${lead}Binary content (${mimeType}, ${size} bytes) could not be saved to disk: ${why}`
 }
 
-function outputOf(u: { readonly content?: unknown; readonly rawOutput?: unknown }, cwd: string, from: string): string {
+function patchRows(text: string): string[] {
+  const rows: string[] = []
+  let header = false
+  for (const line of text.split('\n')) {
+    if (line.startsWith('diff --git')) header = true
+    else if (line.startsWith('@@')) header = false
+    else if (!header && (line.startsWith('+') || line.startsWith('-'))) rows.push(`${line.slice(0, 1)} ${line.slice(1)}`)
+  }
+  return rows
+}
+
+function changesDiffOf(item: Record<string, unknown>, cwd: string): string {
+  const changes = (Array.isArray(item.changes) ? item.changes.filter(isRecord) : []).flatMap((change) =>
+    typeof change.path === 'string'
+      ? [{ operation: typeof change.operation === 'string' ? change.operation : 'change', path: relative(change.path, cwd) }]
+      : [],
+  )
+  const first = changes[0]
+  if (!first) return ''
+  const kept = isRecord(item._meta) && isRecord(item._meta[V1_DIFF]) ? item._meta[V1_DIFF] : undefined
+  if (kept && typeof kept.newText === 'string')
+    return diffOf(first.path, typeof kept.oldText === 'string' ? kept.oldText : '', kept.newText)
+  const patch = isRecord(item.patch) && item.patch.format === 'git_patch' && typeof item.patch.text === 'string' ? item.patch.text : ''
+  const rows = patchRows(patch)
+  if (rows.length > 0) return diffRows(changes.map((change) => change.path).join(', '), rows)
+  return changes.map((change) => `${change.operation} ${change.path}`).join('\n')
+}
+
+function partsOf(content: unknown, cwd: string, from: string): string[] {
   const parts: string[] = []
-  for (const item of Array.isArray(u.content) ? u.content.filter(isRecord) : []) {
+  for (const item of Array.isArray(content) ? content.filter(isRecord) : []) {
     if (item.type === 'content' && blockText(item.content, from)) parts.push(blockText(item.content, from))
     else if (item.type === 'diff' && typeof item.path === 'string' && typeof item.newText === 'string')
       parts.push(diffOf(relative(item.path, cwd), typeof item.oldText === 'string' ? item.oldText : '', item.newText))
+    else if (item.type === 'diff') {
+      const shown = changesDiffOf(item, cwd)
+      if (shown) parts.push(shown)
+    }
   }
+  return parts
+}
+
+function outputOf(u: { readonly content?: unknown; readonly rawOutput?: unknown }, cwd: string, from: string): string {
+  const parts = partsOf(u.content, cwd, from)
   const raw = u.rawOutput
   if (parts.length === 0 && raw !== undefined && raw !== null) {
     if (typeof raw === 'string') parts.push(raw)
@@ -148,9 +187,43 @@ function question(e: Extract<Heard, { relay: 'question' }>): Question | undefine
     : undefined
 }
 
+const planOf = (entries: unknown): Norm[] => {
+  const kept = (Array.isArray(entries) ? entries.filter((entry) => isRecord(entry)) : []).flatMap((entry) =>
+    typeof entry.content === 'string'
+      ? [{ content: entry.content, status: typeof entry.status === 'string' ? entry.status : 'pending' }]
+      : [],
+  )
+  return kept.length > 0 ? [{ k: 'plan', entries: kept }] : []
+}
+
+const TERMINAL_BYTES = 8192
+const STREAMED_CHARS = 4000
+
+const bytesOf = (data: unknown): Uint8Array => {
+  if (typeof data !== 'string') return new Uint8Array()
+  try {
+    return Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+  } catch {
+    return new Uint8Array()
+  }
+}
+
+const appended = (before: Uint8Array | undefined, more: Uint8Array): Uint8Array => {
+  const all = new Uint8Array((before?.length ?? 0) + more.length)
+  all.set(before ?? new Uint8Array())
+  all.set(more, before?.length ?? 0)
+  return all.slice(-TERMINAL_BYTES)
+}
+
 function sessionEvents(cwdOf: () => string, from: string) {
   let context = 0
   let speaking: unknown
+  const spoken = new Set<string>()
+  const thought = new Set<string>()
+  const streamed = new Map<string, string>()
+  const terminals = new Map<string, Set<string>>()
+  const terminalBytes = new Map<string, Uint8Array>()
+  const terminalExit = new Map<string, number>()
   const shown = new Set<string>()
   const ended = new Set<string>()
   const titles = new Map<string, string>()
@@ -160,44 +233,108 @@ function sessionEvents(cwdOf: () => string, from: string) {
   const exits = new Map<string, number>()
   const paths = new Map<string, string>()
   const reported = new Map<string, string>()
-  const read = (u: SessionUpdate): Norm[] => {
+  const chunkText = (content: unknown) => {
+    const block = blockText(content, from)
+    return isRecord(content) && content.type !== 'text' && block ? `\n${block}\n` : block
+  }
+  const speak = (id: string, text: string): Norm[] => {
+    if (!text) return []
+    const out: Norm[] = []
+    if (id !== speaking) {
+      speaking = id
+      out.push({ k: 'message' })
+    }
+    out.push({ k: 'text', t: text })
+    return out
+  }
+  const thoughtText = (content: unknown) =>
+    isRecord(content) && content.type === 'text' && typeof content.text === 'string' ? content.text : ''
+  const refer = (call: string, items: unknown) => {
+    for (const item of Array.isArray(items) ? items.filter(isRecord) : [])
+      if (item.type === 'terminal' && typeof item.terminalId === 'string')
+        terminals.set(item.terminalId, (terminals.get(item.terminalId) ?? new Set()).add(call))
+  }
+  const terminalsOf = (call: string) => [...terminals].flatMap(([terminal, owners]) => (owners.has(call) ? [terminal] : []))
+  const read = (u: SessionUpdate, report: Record<string, unknown> = {}): Norm[] => {
     const cwd = cwdOf()
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
-        const content = u.content
-        const block = blockText(content, from)
-        const text = isRecord(content) && content.type !== 'text' && block ? `\n${block}\n` : block
+        const text = chunkText(u.content)
         if (!text) return []
-        const out: Norm[] = []
-        const id = u.messageId ?? 'unnamed'
-        if (id !== speaking) {
-          speaking = id
-          out.push({ k: 'message' })
-        }
-        out.push({ k: 'text', t: text })
-        return out
+        if (typeof u.messageId === 'string') spoken.add(u.messageId)
+        return speak(typeof u.messageId === 'string' ? u.messageId : 'unnamed', text)
+      }
+      case 'agent_message': {
+        if (typeof u.messageId !== 'string' || spoken.has(u.messageId)) return []
+        const text = (Array.isArray(u.content) ? u.content : []).map(chunkText).join('')
+        if (!text) return []
+        spoken.add(u.messageId)
+        return speak(u.messageId, text)
       }
       case 'agent_thought_chunk': {
-        const content = u.content
-        return isRecord(content) && content.type === 'text' && typeof content.text === 'string' && content.text
-          ? [{ k: 'thinking', t: content.text }]
-          : []
+        const text = thoughtText(u.content)
+        if (!text) return []
+        if (typeof u.messageId === 'string') thought.add(u.messageId)
+        return [{ k: 'thinking', t: text }]
+      }
+      case 'agent_thought': {
+        if (typeof u.messageId !== 'string' || thought.has(u.messageId)) return []
+        const text = (Array.isArray(u.content) ? u.content : []).map(thoughtText).join('')
+        if (!text) return []
+        thought.add(u.messageId)
+        return [{ k: 'thinking', t: text }]
+      }
+      case 'tool_call_content_chunk': {
+        if (typeof u.toolCallId !== 'string' || ended.has(u.toolCallId)) return []
+        const id = u.toolCallId
+        refer(id, [u.content])
+        const before = streamed.get(id) ?? reported.get(id) ?? ''
+        const more = before.length >= STREAMED_CHARS ? '' : partsOf([u.content], cwd, from).join('\n')
+        streamed.set(id, more ? (before ? `${before}\n${more}` : more) : before)
+        return []
+      }
+      case 'terminal_update': {
+        if (typeof u.terminalId !== 'string') return []
+        const terminal = u.terminalId
+        const snapshot = isRecord(u.output) ? u.output.data : undefined
+        if (u.output === null) terminalBytes.delete(terminal)
+        if (typeof snapshot === 'string') terminalBytes.set(terminal, appended(undefined, bytesOf(snapshot)))
+        const code = isRecord(u.exitStatus) ? u.exitStatus.exitCode : undefined
+        if (u.exitStatus === null) terminalExit.delete(terminal)
+        if (typeof code === 'number') terminalExit.set(terminal, code)
+        return []
+      }
+      case 'terminal_output_chunk': {
+        if (typeof u.terminalId !== 'string') return []
+        const terminal = u.terminalId
+        terminalBytes.set(terminal, appended(terminalBytes.get(terminal), bytesOf(u.data)))
+        return []
       }
       case 'tool_call':
       case 'tool_call_update': {
         if (typeof u.toolCallId !== 'string') return []
         if (speaking === 'unnamed') speaking = undefined
         const id = u.toolCallId
+        if (ended.has(id)) return []
         if (typeof u.title === 'string') titles.set(id, u.title)
         if (typeof u.kind === 'string') kinds.set(id, u.kind)
         const where = Array.isArray(u.locations) ? u.locations.find((l) => isRecord(l)) : undefined
         if (typeof where?.path === 'string') paths.set(id, where.path)
-        const meta = isRecord(u._meta) ? u._meta : {}
+        const meta = { ...report, ...(isRecord(u._meta) ? u._meta : {}) }
         const delta = isRecord(meta.terminal_output_delta) ? meta.terminal_output_delta.data : undefined
         if (typeof delta === 'string') printed.set(id, tail((printed.get(id) ?? '') + delta, 2000))
         const raw = isRecord(u.rawOutput) ? (u.rawOutput as Record<string, unknown>).exit_code : undefined
         const exit = isRecord(meta.terminal_exit) ? meta.terminal_exit.exit_code : raw
         if (typeof exit === 'number') exits.set(id, exit)
+        if (u.content === null || (Array.isArray(u.content) && u.content.some((item) => isRecord(item) && item.type === 'terminal'))) {
+          streamed.delete(id)
+          reported.delete(id)
+        }
+        if (Array.isArray(u.content)) {
+          refer(id, u.content)
+          const rendered = partsOf(u.content, cwd, from).join('\n')
+          if (streamed.has(id) && rendered) streamed.set(id, rendered.slice(0, STREAMED_CHARS))
+        }
         const now = Array.isArray(u.content) && u.content.length > 0 ? outputOf(u, cwd, from) : ''
         if (now) reported.set(id, now)
         const path = paths.get(id)
@@ -213,17 +350,40 @@ function sessionEvents(cwdOf: () => string, from: string) {
           shown.add(id)
           out.push(call())
         }
-        if (u.status === 'completed' || u.status === 'failed') {
+        if (u.status === 'completed' || u.status === 'failed' || u.status === 'cancelled') {
           if (!shown.has(id)) {
             shown.add(id)
             out.push(call())
           }
           if (!ended.has(id)) {
             ended.add(id)
-            const code = exits.get(id)
-            const said = outputOf(u, cwd, from) || reported.get(id) || (printed.get(id) ?? '').trim()
+            const code = exits.get(id) ?? terminalsOf(id).flatMap((t) => terminalExit.get(t) ?? [])[0]
+            const written =
+              printed.get(id) ??
+              tail(
+                terminalsOf(id)
+                  .map((t) => new TextDecoder().decode(terminalBytes.get(t)))
+                  .join(''),
+                2000,
+              )
+            const gathered = streamed.get(id)
+            const own =
+              gathered === undefined
+                ? outputOf(u, cwd, from)
+                : cap(gathered.trim(), 2000) || outputOf({ rawOutput: u.rawOutput }, cwd, from)
+            const said = own || reported.get(id) || written.trim()
             const output = code && !said.includes(`exit code ${code}`) ? `${said}${said ? '\n' : ''}exit code ${code}` : said
-            out.push({ k: 'called', id, output, failed: u.status === 'failed' })
+            out.push({ k: 'called', id, output: output || (u.status === 'cancelled' ? 'cancelled' : ''), failed: u.status !== 'completed' })
+            streamed.delete(id)
+            for (const terminal of terminalsOf(id)) {
+              const owners = terminals.get(terminal)
+              owners?.delete(id)
+              if (owners?.size === 0) {
+                terminals.delete(terminal)
+                terminalBytes.delete(terminal)
+                terminalExit.delete(terminal)
+              }
+            }
           }
         }
         return out
@@ -236,14 +396,10 @@ function sessionEvents(cwdOf: () => string, from: string) {
         const label = u.severity === 'warning' ? 'Warning: ' : u.severity === 'error' ? 'Error: ' : ''
         return [{ k: 'notice', t: `${label}${title}${detail}` }]
       }
-      case 'plan': {
-        const entries = (Array.isArray(u.entries) ? u.entries.filter((entry) => isRecord(entry)) : []).flatMap((entry) =>
-          typeof entry.content === 'string'
-            ? [{ content: entry.content, status: typeof entry.status === 'string' ? entry.status : 'pending' }]
-            : [],
-        )
-        return entries.length > 0 ? [{ k: 'plan', entries }] : []
-      }
+      case 'plan':
+        return planOf(u.entries)
+      case 'plan_update':
+        return isRecord(u.plan) && u.plan.type === 'items' ? planOf(u.plan.entries) : []
       case 'compaction_summary_chunk':
       case 'compaction_update': {
         if (typeof u.compactionId !== 'string') return []
@@ -291,6 +447,7 @@ const unknownKind = (_: never): Norm[] => []
 
 export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
   let live = false
+  let working = false
   let cwd = ''
   let root: string | undefined
   const own = sessionEvents(() => cwd, from)
@@ -359,6 +516,15 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
     }
     return out
   }
+  const finished = (stopReason: unknown, raw: unknown): Norm[] => {
+    const usage: Unchecked<NonNullable<RelayLineOf<'prompt_done'>['usage']>> = isRecord(raw) ? raw : {}
+    const output = typeof usage.outputTokens === 'number' ? usage.outputTokens : 0
+    const why = unfinished(stopReason)
+    return [
+      { k: 'usage', usage: { input: own.context(), cacheRead: 0, cacheWrite: 0, output } },
+      ...(why ? [{ k: 'unfinished', why } as const] : []),
+    ]
+  }
   const relayLine = (e: Heard): Norm[] => {
     if (!ENDS.includes(e.relay)) moving = new Set()
     switch (e.relay) {
@@ -370,6 +536,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
         return typeof e.name === 'string' ? [{ k: 'model', name: e.name }] : []
       case 'steered':
         live = true
+        working = true
         own.steered()
         return [{ k: 'steered' }]
       case 'interrupted':
@@ -387,15 +554,8 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       }
       case 'error':
         return [{ k: 'error', message: typeof e.message === 'string' ? e.message : 'the relay failed' }]
-      case 'prompt_done': {
-        const usage: Unchecked<NonNullable<RelayLineOf<'prompt_done'>['usage']>> = isRecord(e.usage) ? e.usage : {}
-        const output = typeof usage.outputTokens === 'number' ? usage.outputTokens : 0
-        const why = unfinished(e.stopReason)
-        return [
-          { k: 'usage', usage: { input: own.context(), cacheRead: 0, cacheWrite: 0, output } },
-          ...(why ? [{ k: 'unfinished', why } as const] : []),
-        ]
-      }
+      case 'prompt_done':
+        return finished(e.stopReason, e.usage)
       case 'session_lost':
         return [{ k: 'lost' }]
       case 'agent_exit':
@@ -418,7 +578,18 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
     if (!live || !isRecord(e.update) || typeof e.update.sessionUpdate !== 'string') return []
     const u = e.update as SessionUpdate
     const session = typeof e.sessionId === 'string' ? e.sessionId : root
-    moving = new Set([session, u.sessionUpdate === 'subagent_update' ? u.sessionId : undefined].filter((s) => typeof s === 'string'))
+    const ofRoot = root === undefined || session === undefined || session === root
+    if (u.sessionUpdate === 'state_update' && ofRoot && (u.state === 'running' || u.state === 'requires_action')) working = true
+    const ending = u.sessionUpdate === 'state_update' && u.state === 'idle' && ofRoot && working
+    if (ending) working = false
+    moving = ending
+      ? undefined
+      : new Set([session, u.sessionUpdate === 'subagent_update' ? u.sessionId : undefined].filter((s) => typeof s === 'string'))
+    if (u.sessionUpdate === 'state_update') {
+      if (!ending) return []
+      const failure = isRecord(u.error) && typeof u.error.message === 'string' ? u.error.message : 'error'
+      return [...finished(u.stopReason, u.usage), ...(u.stopReason === 'error' ? [{ k: 'error', message: failure } as const] : [])]
+    }
     if (u.sessionUpdate === 'session_message' || u.sessionUpdate === 'session_message_chunk') {
       if (session !== undefined) keep(u, session)
       return []
@@ -447,7 +618,8 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
         },
       ]
     }
-    if (root === undefined || session === undefined || session === root) return own.read(u)
+    const report = isRecord(e._meta) ? e._meta : {}
+    if (ofRoot) return own.read(u, report)
     if (u.sessionUpdate === 'config_option_update') {
       const option = (Array.isArray(u.configOptions) ? u.configOptions : []).find((o) => isRecord(o) && o.category === 'model')
       const value = isRecord(option) && typeof option.currentValue === 'string' ? option.currentValue : undefined
@@ -458,7 +630,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       child = sessionEvents(() => cwd, from)
       children.set(session, child)
     }
-    return child.read(u).flatMap((norm): Norm[] => (SHOWN.has(norm.k) ? [{ k: 'of', child: session, norm }] : []))
+    return child.read(u, report).flatMap((norm): Norm[] => (SHOWN.has(norm.k) ? [{ k: 'of', child: session, norm }] : []))
   }
   return (line) => {
     kept = false
