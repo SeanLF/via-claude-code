@@ -23,7 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS runners are often unavailable (jobs cancelled at the timeout with no runner), so pushes and pull
+        # requests run on Linux, and macOS runs on the weekly and manual runs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
         # The oldest Node the README promises (type stripping on by default), and the current one.
         node: ['22.18', '26']
     runs-on: ${{ matrix.os }}
