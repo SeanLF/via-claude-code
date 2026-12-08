@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
+import { SessionUpdate } from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import {
   execCommandResponse,
   type FakeModel,
@@ -19,9 +20,8 @@ import {
   get,
   installed,
   notifications,
+  outline,
   relayEvent,
-  relayEvents,
-  relayEventsNamed,
   runRelay,
   sandbox,
   send,
@@ -29,6 +29,8 @@ import {
   sleeping,
   spoken,
   startRelay,
+  stopReasons,
+  toolCallNotifications,
   toolCalls,
   updates,
 } from './support/relay-run.mts'
@@ -102,11 +104,11 @@ test('a scripted shell command arrives as a tool call with its output, and Codex
   fake.enqueue(execCommandResponse('call_shell', { cmd: 'echo shell-ok' }), textResponse('ran it'))
   const run = await codex(b, 'Run echo shell-ok.', { RELAY_AGENT_MODE: 'agent-full-access', RELAY_POLICY: 'allow' })
   assert.equal(run.status, 0, run.stderr)
-  const [call, ...rest] = toolCalls(run.events)
+  const [call] = toolCalls(run.events)
   assert.equal(call?.toolCallId, 'call_shell')
   assert.equal(call?.kind, 'execute')
   assert.equal(get(call, 'rawInput', 'command'), 'echo shell-ok')
-  const done = rest.find((u) => u.status === 'completed')
+  const done = toolCallNotifications(run.events).find((n) => n.update.status === 'completed')
   assert.equal(get(done, '_meta', 'terminal_output_delta', 'data'), 'shell-ok\n')
   assert.equal(get(done, '_meta', 'terminal_exit', 'exit_code'), 0)
   assert.equal(answer(run.events), 'ran it')
@@ -143,11 +145,19 @@ test('an interrupt cancels the turn and runs its text next, in the same session'
   await fake.requested(1, run.exited)
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
   assert.equal(await run.exited, 0, run.stderr)
-  assert.deepEqual(relayEvents(run.events), ['session', 'model', 'steered', 'prompt_done', 'interrupted', 'steered', 'prompt_done', 'done'])
-  assert.deepEqual(
-    relayEventsNamed(run.events, 'prompt_done').map((e) => e.stopReason),
-    ['cancelled', 'end_turn'],
-  )
+  assert.deepEqual(outline(run.events), [
+    'session',
+    'model',
+    'steered',
+    'running',
+    'idle',
+    'interrupted',
+    'steered',
+    'running',
+    'idle',
+    'done',
+  ])
+  assert.deepEqual(stopReasons(run.events), ['cancelled', 'end_turn'])
   assert.equal(answer(run.events), 'REDIRECTED')
   assert.match(JSON.stringify(fake.requests.at(-1)?.input), /Stop\. Reply with only the word REDIRECTED\./)
 })
@@ -218,7 +228,7 @@ test("a subagent's task and a follow-up sent while it works reach the relay as m
   const run = await codex(b, 'Delegate this.')
   assert.equal(run.status, 0, run.stderr)
   const root = sessionOf(run.events)
-  const child = updates(run.events).find((u) => u.sessionUpdate === 'subagent_update')?.sessionId
+  const child = updates(run.events).find(SessionUpdate.isSubagentUpdate)?.sessionId
   assert.equal(typeof child, 'string')
   const views = notifications(run.events).flatMap(({ sessionId, update: u }) =>
     u.sessionUpdate === 'session_message' && u.content
@@ -259,10 +269,7 @@ test('a shell command an interrupt leaves running ends with the run, leaving no 
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
   assert.equal(await run.exited, 0, run.stderr)
   assert.equal(alive(pid), false)
-  assert.deepEqual(
-    relayEventsNamed(run.events, 'prompt_done').map((e) => e.stopReason),
-    ['cancelled', 'end_turn'],
-  )
+  assert.deepEqual(stopReasons(run.events), ['cancelled', 'end_turn'])
   assert.match(JSON.stringify(fake.requests.at(-1)?.input), /Stop\. Reply with only the word REDIRECTED\./)
   assert.equal(answer(run.events), 'REDIRECTED')
 })

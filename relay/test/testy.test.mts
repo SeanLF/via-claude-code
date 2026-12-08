@@ -3,17 +3,23 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { SessionUpdate } from '@agentclientprotocol/sdk/unstable'
+import {
+  ContentBlock,
+  SessionUpdate,
+  ToolCallContent,
+  type SessionUpdate as V2Update,
+} from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import {
   answer,
   get,
+  outline,
   relayEvent,
-  relayEvents,
   relayEventsNamed,
   runRelay,
   sandbox,
   send,
   startRelay,
+  stopReasons,
   toolCalls,
   updates,
 } from './support/relay-run.mts'
@@ -32,7 +38,7 @@ test('an echo streams back as the answer, and the run ends done', { skip }, asyn
   const r = await run('echo hello from via')
   assert.equal(r.status, 0, r.stderr)
   assert.equal(answer(r.events), 'hello from via')
-  assert.deepEqual(relayEvents(r.events), ['session', 'steered', 'prompt_done', 'done'])
+  assert.deepEqual(outline(r.events), ['session', 'steered', 'running', 'idle', 'done'])
   assert.equal(relayEvent(r.events, 'done')?.stopReason, 'end_turn')
 })
 
@@ -40,31 +46,29 @@ test("session_updates: every kind of update testy sends reaches the relay's outp
   const r = await run('session_updates')
   assert.equal(r.status, 0, r.stderr)
   const kinds = new Set(updates(r.events).map((u) => u.sessionUpdate))
-  const sent: readonly SessionUpdate['sessionUpdate'][] = [
+  const sent: readonly V2Update['sessionUpdate'][] = [
     'session_info_update',
-    'current_mode_update',
     'config_option_update',
     'available_commands_update',
     'usage_update',
     'user_message_chunk',
     'agent_thought_chunk',
     'agent_message_chunk',
-    'tool_call',
     'tool_call_update',
-    'plan',
+    'plan_update',
   ]
   for (const kind of sent) assert.ok(kinds.has(kind), `no ${kind} reached the relay's output`)
-  const blocks = new Set(updates(r.events).flatMap((u) => (u.sessionUpdate === 'agent_message_chunk' ? [u.content.type] : [])))
+  const blocks = new Set(updates(r.events).flatMap((u) => (SessionUpdate.isAgentMessageChunk(u) ? [u.content.type] : [])))
   assert.deepEqual([...blocks].sort(), ['audio', 'image', 'resource', 'resource_link', 'text'])
 })
 
 test('session_updates: each block testy sends as bytes is saved to RELAY_FILES, the file holding exactly its bytes', { skip }, async () => {
   const bytesOf = (events: Parameters<typeof updates>[0]) =>
     updates(events).flatMap((u) => {
-      if (u.sessionUpdate !== 'agent_message_chunk') return []
+      if (!SessionUpdate.isAgentMessageChunk(u)) return []
       const c = u.content
-      if (c.type === 'image' || c.type === 'audio') return [{ data: c.data, meta: c._meta }]
-      return c.type === 'resource' && 'blob' in c.resource ? [{ data: c.resource.blob, meta: c._meta }] : []
+      if (ContentBlock.isImage(c) || ContentBlock.isAudio(c)) return [{ data: c.data, meta: c._meta }]
+      return ContentBlock.isResource(c) && 'blob' in c.resource ? [{ data: c.resource.blob, meta: c._meta }] : []
     })
   const sent = bytesOf((await run('session_updates')).events)
   assert.ok(sent.length >= 2, 'testy sent no bytes')
@@ -90,17 +94,20 @@ test("tool_calls: each call reaches the output through its lifecycle, its paths 
   assert.ok(ids.length >= 2)
   for (const id of ids) {
     const seen = calls.filter((u) => u.toolCallId === id)
-    assert.equal(seen[0]?.sessionUpdate, 'tool_call')
     assert.equal(seen.at(-1)?.status, 'completed')
   }
   const paths = calls.flatMap((u) => [
     ...(u.locations ?? []).map((l) => l.path),
-    ...(u.content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : [])),
+    ...(u.content ?? []).flatMap((c) =>
+      ToolCallContent.isDiff(c)
+        ? c.changes.flatMap((change) => ('path' in change && typeof change.path === 'string' ? [change.path] : []))
+        : [],
+    ),
   ])
   assert.ok(paths.length > 0)
   for (const path of paths) assert.ok(path.startsWith(`${cwd}/`), `${path} is outside the session's folder`)
   assert.ok(
-    calls.some((u) => (u.content ?? []).some((c) => c.type === 'diff')),
+    calls.some((u) => (u.content ?? []).some((c) => ToolCallContent.isDiff(c))),
     'no diff reached the output',
   )
 })
@@ -111,11 +118,8 @@ test('an interrupt cancels a running turn, and its text runs next as the answer'
   await r.until((line) => relayEvent([line], 'steered') !== undefined)
   send(b.inbox, { interrupt: 'echo after the interrupt' })
   assert.equal(await r.exited, 0, r.stderr)
-  assert.deepEqual(relayEvents(r.events), ['session', 'steered', 'prompt_done', 'interrupted', 'steered', 'prompt_done', 'done'])
-  assert.deepEqual(
-    relayEventsNamed(r.events, 'prompt_done').map((e) => e.stopReason),
-    ['cancelled', 'end_turn'],
-  )
+  assert.deepEqual(outline(r.events), ['session', 'steered', 'running', 'idle', 'interrupted', 'steered', 'running', 'idle', 'done'])
+  assert.deepEqual(stopReasons(r.events), ['cancelled', 'end_turn'])
   assert.equal(answer(r.events), 'after the interrupt')
 })
 
@@ -138,8 +142,12 @@ test('a steer sent as a second prompt is answered while the first turn still run
 test("a mode testy offers is set; a model it doesn't offer ends the run with testy's reason", { skip }, async () => {
   const moded = await run('session_updates', { RELAY_AGENT_MODE: 'plan' })
   assert.equal(moded.status, 0, moded.stderr)
-  const mode = updates(moded.events).find((u) => u.sessionUpdate === 'current_mode_update')
-  assert.equal(mode?.sessionUpdate === 'current_mode_update' ? mode.currentModeId : undefined, 'plan')
+  const modes = updates(moded.events).flatMap((u) =>
+    SessionUpdate.isConfigOptionUpdate(u)
+      ? u.configOptions.flatMap((o) => (get(o, 'category') === 'mode' ? [get(o, 'currentValue')] : []))
+      : [],
+  )
+  assert.equal(modes.at(-1), 'plan')
   const r = await run('echo hi', { RELAY_MODEL: 'gpt-6-luna' })
   assert.equal(r.status, 1)
   assert.match(

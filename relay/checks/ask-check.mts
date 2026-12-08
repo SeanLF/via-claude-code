@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { answer, type Printed, relayEvent, send, startRelay, toolCalls } from '../test/support/relay-run.mts'
+import { answer, idles, type Printed, promptErrors, relayEvent, send, startRelay, toolCalls } from '../test/support/relay-run.mts'
 import { args, inherited, workdir } from './support.mts'
 
 const usage = 'node relay/checks/ask-check.mts <workdir> <agent mode> <allow|deny> <prompt> -- <agent command...>'
@@ -48,13 +48,14 @@ for (const e of run.events) {
   const r = relayEvent([e], 'model') ?? relayEvent([e], 'error')
   if (r) console.log(`${r.relay}: ${r.relay === 'model' ? r.name : r.message}`)
 }
+for (const error of promptErrors(run.events)) console.log(`error: ${error?.message ?? 'no message'}`)
 const titles = new Map<string, string>()
 for (const u of toolCalls(run.events)) {
   if (u.title) titles.set(u.toolCallId, u.title)
   if (u.sessionUpdate === 'tool_call_update' && (u.status === 'completed' || u.status === 'failed'))
     console.log(`tool ${u.status} ${JSON.stringify(titles.get(u.toolCallId) ?? null)}`)
 }
-const done = relayEvent(run.events, 'prompt_done')
+const [done] = idles(run.events)
 console.log(`done: ${String(done?.stopReason)}`)
 console.log(
   `answer: ${JSON.stringify(answer(run.events).trim().slice(-200))} (exit ${status}, ${Math.round((Date.now() - start) / 1000)}s)`,

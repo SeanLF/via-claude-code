@@ -9,9 +9,8 @@ import {
   created,
   get,
   installed,
+  outline,
   relayEvent,
-  relayEvents,
-  relayEventsNamed,
   runRelay,
   sandbox,
   send,
@@ -19,6 +18,7 @@ import {
   sleeping,
   spoken,
   startRelay,
+  stopReasons,
   toolCalls,
 } from './support/relay-run.mts'
 
@@ -137,11 +137,19 @@ test('an interrupt cancels the turn and runs its text next, in the same session'
   await fake.requested(1, run.exited)
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
   assert.equal(await run.exited, 0, run.stderr)
-  assert.deepEqual(relayEvents(run.events), ['session', 'model', 'steered', 'prompt_done', 'interrupted', 'steered', 'prompt_done', 'done'])
-  assert.deepEqual(
-    relayEventsNamed(run.events, 'prompt_done').map((e) => e.stopReason),
-    ['cancelled', 'end_turn'],
-  )
+  assert.deepEqual(outline(run.events), [
+    'session',
+    'model',
+    'steered',
+    'running',
+    'idle',
+    'interrupted',
+    'steered',
+    'running',
+    'idle',
+    'done',
+  ])
+  assert.deepEqual(stopReasons(run.events), ['cancelled', 'end_turn'])
   assert.equal(answer(run.events), 'REDIRECTED')
   assert.match(JSON.stringify(fake.requests.at(-1)?.messages), /Stop\. Reply with only the word REDIRECTED\./)
 })
@@ -162,7 +170,7 @@ test('a stopped run ends its running shell command, leaving no process behind', 
   run.stop()
   await run.exited
   assert.equal(alive(pid), false)
-  assert.equal(relayEvent(run.events, 'prompt_done')?.stopReason, 'cancelled')
+  assert.deepEqual(stopReasons(run.events), ['cancelled'])
 })
 
 test('an interrupt during a shell command ends the command, leaving no process behind', { skip }, async () => {

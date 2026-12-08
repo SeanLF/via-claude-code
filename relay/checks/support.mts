@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { type Printed, relayEvent, sessionOf, updates } from '../test/support/relay-run.mts'
+import { answer, idles, type Printed, promptErrors, relayEvent, rootOf, sessionOf, updates } from '../test/support/relay-run.mts'
 
 export function args(usage: string, count: number) {
   const argv = process.argv.slice(2)
@@ -22,6 +22,7 @@ export function summary(events: readonly Printed[]) {
   let text = ''
   let prompted = false
   let usage = 'none'
+  const root = rootOf(events)
   for (const e of events) {
     const said = relayEvent([e], 'model') ?? relayEvent([e], 'error')
     if (said) console.log(`  ${said.relay}: ${said.relay === 'model' ? said.name : said.message}`)
@@ -30,15 +31,13 @@ export function summary(events: readonly Printed[]) {
       if (text) console.log(`  replayed: ${quote(text)}`)
       text = ''
     }
-    const done = relayEvent([e], 'prompt_done')
-    if (done) {
-      console.log(`  prompt: ${quote(text)} ${String(done.stopReason)} ${JSON.stringify(done.usage ?? null)}`)
+    for (const idle of idles([e], root)) {
+      console.log(`  prompt: ${quote(text)} ${String(idle.stopReason)} ${JSON.stringify(idle.usage ?? null)}`)
       text = ''
     }
-    for (const u of updates([e])) {
-      if (u.sessionUpdate === 'agent_message_chunk' && u.content.type === 'text') text += u.content.text
-      if (u.sessionUpdate === 'usage_update') usage = `${u.used}/${u.size}`
-    }
+    for (const error of promptErrors([e], root)) console.log(`  error: ${error?.message ?? 'no message'}`)
+    text += answer([e])
+    for (const u of updates([e])) if (u.sessionUpdate === 'usage_update') usage = `${u.used}/${u.size}`
   }
   console.log(`  usage: ${usage} session: ${relayEvent(events, 'session') ? sessionOf(events) : 'none'}`)
 }

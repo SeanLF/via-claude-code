@@ -434,6 +434,17 @@ test('a prompt end with null usage leaves usage off the idle state_update', () =
   ])
 })
 
+test('a prompt end with a stop reason v1 does not list keeps it, and its usage, on the idle state_update', () => {
+  const usage: v1.Usage & v2.Usage = { totalTokens: 30, inputTokens: 10, outputTokens: 20 }
+  const future = 'future' as unknown as v1.StopReason
+  assert.deepEqual(
+    translator()
+      .promptEnded(SESSION, future, usage)
+      .map((n) => n.update),
+    [{ sessionUpdate: 'state_update', state: 'idle', stopReason: 'future', usage }],
+  )
+})
+
 test('a failed prompt becomes an idle state_update with the error stop reason and the error', () => {
   const error: v1.Error & v2.Error = { code: -32603, message: 'Internal error', data: { details: 'model overloaded' } }
   assert.deepEqual(translator().promptFailed(SESSION, error), [

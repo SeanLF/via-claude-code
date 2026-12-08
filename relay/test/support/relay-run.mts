@@ -3,14 +3,20 @@ import { EventEmitter } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { SessionNotification, SessionUpdate } from '@agentclientprotocol/sdk/unstable'
+import {
+  ContentBlock,
+  IdleStateUpdate,
+  SessionUpdate,
+  StateUpdate,
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type { RelayKind, RelayLine, RelayLineOf } from '../../../hooks/acp/wire-relay.ts'
 import { backstop } from './backstop.mts'
 
 const relay = new URL('../../relay.mjs', import.meta.url).pathname
 
-export type Printed = RelayLine | SessionNotification
-export type ToolCallUpdate = Extract<SessionUpdate, { sessionUpdate: 'tool_call' | 'tool_call_update' }>
+export type Printed = RelayLine | UpdateSessionNotification
+export type ToolCallUpdate = Extract<SessionUpdate, { sessionUpdate: 'tool_call_update' }>
 
 export const installed = (bin: string) => spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 20_000 }).status === 0
 
@@ -130,12 +136,34 @@ export const send = (inbox: string, value: unknown) => appendFileSync(inbox, `${
 
 const isRelay = (e: Printed): e is RelayLine => typeof (e as { relay?: unknown }).relay === 'string'
 
-export const notifications = (events: readonly Printed[]): SessionNotification[] => events.flatMap((e) => (isRelay(e) ? [] : [e]))
+export const notifications = (events: readonly Printed[]): UpdateSessionNotification[] => events.flatMap((e) => (isRelay(e) ? [] : [e]))
 export const updates = (events: readonly Printed[]): SessionUpdate[] => events.flatMap((e) => (isRelay(e) ? [] : [e.update]))
+export const textChunks = (events: readonly Printed[]) =>
+  updates(events).flatMap((u) =>
+    SessionUpdate.isAgentMessageChunk(u) && ContentBlock.isText(u.content) ? [{ messageId: u.messageId, text: u.content.text }] : [],
+  )
 export const answer = (events: readonly Printed[]) =>
-  updates(events)
-    .flatMap((u) => (u.sessionUpdate === 'agent_message_chunk' && u.content.type === 'text' ? [u.content.text] : []))
+  textChunks(events)
+    .map((chunk) => chunk.text)
     .join('')
+export const rootOf = (events: readonly Printed[]) => relayEvent(events, 'session')?.sessionId
+const ofRoot = (n: UpdateSessionNotification, root: string | undefined) => root === undefined || n.sessionId === root
+export const idles = (events: readonly Printed[], root = rootOf(events)) =>
+  notifications(events).flatMap((n) =>
+    ofRoot(n, root) && SessionUpdate.isStateUpdate(n.update) && StateUpdate.isIdle(n.update) ? [n.update] : [],
+  )
+export const promptErrors = (events: readonly Printed[], root = rootOf(events)) =>
+  idles(events, root).flatMap((idle) => (IdleStateUpdate.isError(idle) ? [idle.error] : []))
+export const stopReasons = (events: readonly Printed[]) => idles(events).map((idle) => idle.stopReason)
+export const outline = (events: readonly Printed[]) => {
+  const root = rootOf(events)
+  return events.flatMap((e) => {
+    if (isRelay(e)) return [e.relay]
+    const u = e.update
+    if (!ofRoot(e, root) || !SessionUpdate.isStateUpdate(u)) return []
+    return StateUpdate.isIdle(u) ? ['idle'] : StateUpdate.isRunning(u) ? ['running'] : []
+  })
+}
 export const spoken = (events: readonly Printed[]) => {
   const first = events.findIndex((e) => isRelay(e) && e.relay === 'steered')
   return { replayed: answer(events.slice(0, first)), answered: answer(events.slice(first)) }
@@ -147,7 +175,11 @@ export const relayEventsNamed = <K extends RelayKind>(events: readonly Printed[]
   events.filter((e): e is RelayLineOf<K> => isRelay(e) && e.relay === name)
 export const sessionOf = (events: readonly Printed[]) => String(relayEvent(events, 'session')?.sessionId)
 export const toolCalls = (events: readonly Printed[]) =>
-  updates(events).filter((u): u is ToolCallUpdate => u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update')
+  updates(events).filter((u): u is ToolCallUpdate => u.sessionUpdate === 'tool_call_update')
+export const toolCallNotifications = (events: readonly Printed[]) =>
+  notifications(events).filter(
+    (n): n is UpdateSessionNotification & { update: ToolCallUpdate } => n.update.sessionUpdate === 'tool_call_update',
+  )
 
 export function get(value: unknown, ...path: string[]): unknown {
   let at = value

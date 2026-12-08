@@ -13,9 +13,11 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
+import type * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import * as acp from '@agentclientprotocol/sdk/unstable'
 import * as z from 'zod/v4'
 import type { InboxLine, RelayLine, RelayQuestion } from '../../hooks/acp/wire-relay.ts'
+import { translator } from './v1.mts'
 
 type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
@@ -32,7 +34,7 @@ const trace = (kind: 'prompt' | 'out' | 'inbox', data: unknown) => {
     appendFileSync(tracePath, `${JSON.stringify({ t: new Date().toISOString(), kind, data })}\n`, { mode: 0o600 })
   } catch {}
 }
-const out = (event: RelayLine | acp.SessionNotification) => {
+const out = (event: RelayLine | v2.UpdateSessionNotification) => {
   trace('out', event)
   process.stdout.write(`${JSON.stringify(event)}\n`)
 }
@@ -40,13 +42,17 @@ let agentPid: number | undefined
 let busy = false
 let sentPrompt = false
 let spokeIdle = false
-const fail = (message: string): never => {
-  out({ relay: 'error', message })
+const toV2 = translator()
+const end = (message: string): never => {
   process.stderr.write(`acp relay: ${message}\n`)
   try {
     if (agentPid !== undefined) process.kill(-agentPid, 'SIGTERM')
   } catch {}
   process.exit(1)
+}
+const fail = (message: string): never => {
+  out({ relay: 'error', message })
+  return end(message)
 }
 const reason = (error: unknown) => {
   const { message, data } = (error ?? {}) as { message?: unknown; data?: unknown }
@@ -62,6 +68,18 @@ const reason = (error: unknown) => {
           : ''
   const cause = words.length > 500 ? `${words.slice(0, 500)}…` : words
   return cause && !said.includes(cause) ? `${said}: ${cause}` : said
+}
+
+const JSON_RPC_INTERNAL_ERROR = -32603
+const failedPrompt = (sessionId: string, error: unknown): never => {
+  const message = reason(error)
+  const { code } = (error ?? {}) as { code?: unknown }
+  for (const notification of toV2.promptFailed(sessionId, { code: typeof code === 'number' ? code : JSON_RPC_INTERNAL_ERROR, message }))
+    out(notification)
+  return end(message)
+}
+const printEnded = (sessionId: string, response: acp.PromptResponse) => {
+  for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out(notification)
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -315,7 +333,7 @@ const result = await acp
   })
   .onNotification(acp.methods.client.session.update, (ctx) => {
     if (!busy && ctx.params.update.sessionUpdate === 'agent_message_chunk') spokeIdle = true
-    out({ ...ctx.params, update: savedUpdate(ctx.params.update) })
+    for (const notification of toV2.update({ ...ctx.params, update: savedUpdate(ctx.params.update) })) out(notification)
   })
   .connectWith(stream, async (ctx) => {
     const init = await ctx.request(acp.methods.agent.initialize, {
@@ -350,6 +368,7 @@ const result = await acp
         })
       : await ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] })
     const sessionId = resume ?? (opened as acp.NewSessionResponse).sessionId
+    toV2.sessionOpened(sessionId, opened)
     cancel = async () => {
       await ctx.notify(acp.methods.agent.session.cancel, { sessionId })
       await new Promise((resolve) => setTimeout(resolve, 500))
@@ -438,7 +457,6 @@ const result = await acp
     const queue = [prompt]
     let interrupt: string | undefined
     let last: acp.PromptResponse | undefined
-    const promptDone = (r: acp.PromptResponse) => out({ relay: 'prompt_done', stopReason: r.stopReason, usage: r.usage ?? null })
     const steering = new Set<Promise<void>>()
     const images = init.agentCapabilities?.promptCapabilities?.image === true
     const prompted = (text: string): acp.PromptRequest => ({
@@ -467,7 +485,7 @@ const result = await acp
       out({ relay: 'steered' })
       if (spokeIdle) {
         last = r
-        promptDone(r)
+        printEnded(sessionId, r)
       }
     }
     const steer = (text: string) => {
@@ -526,13 +544,16 @@ const result = await acp
       }
       const text = queue.shift() as string
       out({ relay: 'steered' })
+      for (const notification of toV2.promptStarted(sessionId)) out(notification)
       busy = true
       sentPrompt = true
       spokeIdle = false
-      const r = await ctx.request(acp.methods.agent.session.prompt, prompted(text)).catch((error: unknown) => fail(reason(error)))
+      const r = await ctx
+        .request(acp.methods.agent.session.prompt, prompted(text))
+        .catch((error: unknown) => failedPrompt(sessionId, error))
       busy = false
       last = r
-      promptDone(r)
+      printEnded(sessionId, r)
       if (interrupt !== undefined) {
         out({ relay: 'interrupted' })
         if (reopens) {
@@ -542,6 +563,7 @@ const result = await acp
           const reopened = await ctx
             .request(acp.methods.agent.session.resume, { sessionId, cwd, mcpServers: [] })
             .catch((error: unknown) => fail(`could not reopen the session after an interrupt: ${reason(error)}`))
+          toV2.sessionOpened(sessionId, reopened)
           await configure(reopened as { configOptions?: acp.SessionConfigOption[] | null }, false)
         }
         queue.unshift(interrupt)

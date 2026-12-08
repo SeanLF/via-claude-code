@@ -1420,8 +1420,8 @@ function nullish(input) {
 }
 function cleanRegex(source) {
   const start = source.startsWith("^") ? 1 : 0;
-  const end = source.endsWith("$") ? source.length - 1 : source.length;
-  return source.slice(start, end);
+  const end2 = source.endsWith("$") ? source.length - 1 : source.length;
+  return source.slice(start, end2);
 }
 function floatSafeRemainder(val, step) {
   const ratio = val / step;
@@ -3458,13 +3458,13 @@ var $ZodNumber = /* @__PURE__ */ $constructor("$ZodNumber", (inst, def) => {
     if (typeof input === "number" && !Number.isNaN(input) && Number.isFinite(input)) {
       return payload;
     }
-    const received = typeof input === "number" ? Number.isNaN(input) ? "NaN" : !Number.isFinite(input) ? String(input) : void 0 : void 0;
+    const received2 = typeof input === "number" ? Number.isNaN(input) ? "NaN" : !Number.isFinite(input) ? String(input) : void 0 : void 0;
     payload.issues.push({
       expected: "number",
       code: "invalid_type",
       input,
       inst,
-      ...received ? { received } : {}
+      ...received2 ? { received: received2 } : {}
     });
     return payload;
   };
@@ -4959,8 +4959,8 @@ var error = () => {
       case "invalid_type": {
         const expected = getTypeName(issue2.expected);
         const receivedType = parsedType(issue2.input);
-        const received = getTypeName(receivedType, issue2.input);
-        return `Invalid input: expected ${expected}, received ${received}`;
+        const received2 = getTypeName(receivedType, issue2.input);
+        return `Invalid input: expected ${expected}, received ${received2}`;
       }
       case "invalid_value":
         if (issue2.values.length === 1)
@@ -10563,6 +10563,218 @@ function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
 
+// relay/src/v1.mts
+var MESSAGE_NAME = {
+  user_message_chunk: "user_message",
+  agent_message_chunk: "agent_message",
+  agent_thought_chunk: "agent_thought"
+};
+var MODE_OPTION_ID = "mode";
+var MODE_OPTION_NAME = "Session Mode";
+var LEGACY_PLAN_ID = "plan-1";
+var DIFF_META_KEY = "via/v1Diff";
+var selectOptions = (options) => {
+  const grouped = (all) => all.some((one) => "group" in one);
+  if (!grouped(options)) return options;
+  return options.map(({ group, ...rest }) => ({ ...rest, groupId: group }));
+};
+var configOption = (option) => {
+  if (option.type === "boolean") {
+    const { id: id2, ...rest2 } = option;
+    return { ...rest2, configId: id2 };
+  }
+  const { id, options, ...rest } = option;
+  return { ...rest, configId: id, options: selectOptions(options) };
+};
+var modeOption = (modes) => ({
+  configId: MODE_OPTION_ID,
+  name: MODE_OPTION_NAME,
+  category: "mode",
+  type: "select",
+  currentValue: modes.currentModeId,
+  options: modes.availableModes.map(({ id, ...rest }) => ({ value: id, ...rest }))
+});
+var isModeOption = (option) => option.category === "mode" && option.type === "select";
+var withMode = (options, currentValue) => options.map((option) => isModeOption(option) && option.type === "select" ? { ...option, currentValue } : option);
+var toolCallContent = (content) => {
+  switch (content.type) {
+    case "content":
+    case "session":
+      return [content];
+    case "diff": {
+      const { path, oldText, newText, _meta } = content;
+      const meta2 = { ..._meta, [DIFF_META_KEY]: { oldText: oldText ?? null, newText } };
+      return [
+        {
+          type: "diff",
+          changes: [oldText == null ? { operation: "add", path, fileType: "text" } : { operation: "modify", path, fileType: "text" }],
+          _meta: meta2
+        }
+      ];
+    }
+    case "terminal":
+      return [];
+    default:
+      return content;
+  }
+};
+var received = (value) => value;
+var idleState = (stopReason, usage) => {
+  const extra = usage != null ? { usage } : {};
+  switch (stopReason) {
+    case "end_turn":
+      return { state: "idle", stopReason, ...extra };
+    case "max_tokens":
+      return { state: "idle", stopReason, ...extra };
+    case "max_turn_requests":
+      return { state: "idle", stopReason, ...extra };
+    case "refusal":
+      return { state: "idle", stopReason, ...extra };
+    case "cancelled":
+      return { state: "idle", stopReason, ...extra };
+    default:
+      return received({ state: "idle", stopReason, ...extra });
+  }
+};
+var ENDS = {
+  user_message_chunk: ["agent_message_chunk", "agent_thought_chunk"],
+  agent_message_chunk: ["user_message_chunk"],
+  agent_thought_chunk: ["user_message_chunk"]
+};
+var noneOpen = () => ({
+  user_message_chunk: null,
+  agent_message_chunk: null,
+  agent_thought_chunk: null
+});
+var closeMessages = (session) => {
+  Object.assign(session.open, noneOpen());
+};
+function translator() {
+  const sessions = /* @__PURE__ */ new Map();
+  const sessionOf = (sessionId) => {
+    const known = sessions.get(sessionId);
+    if (known) return known;
+    const made = {
+      options: null,
+      open: noneOpen(),
+      counts: { user_message_chunk: 0, agent_message_chunk: 0, agent_thought_chunk: 0 }
+    };
+    sessions.set(sessionId, made);
+    return made;
+  };
+  const messageId = (session, kind, supplied) => {
+    for (const other of ENDS[kind]) session.open[other] = null;
+    if (supplied != null) {
+      session.open[kind] = null;
+      return supplied;
+    }
+    const open2 = session.open[kind];
+    if (open2 != null) return open2;
+    session.counts[kind] += 1;
+    const id = `${MESSAGE_NAME[kind]}-${session.counts[kind]}`;
+    session.open[kind] = id;
+    return id;
+  };
+  const toolCallUpdate = (u) => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId: u.toolCallId,
+    ...u.name != null && { name: u.name },
+    ...u.title != null && { title: u.title },
+    ...u.kind != null && { kind: u.kind },
+    ...u.status != null && { status: u.status },
+    ...u.content != null && { content: u.content.flatMap(toolCallContent) },
+    ...u.locations != null && { locations: u.locations },
+    ...u.rawInput != null && { rawInput: u.rawInput },
+    ...u.rawOutput != null && { rawOutput: u.rawOutput }
+  });
+  const translate = (n, session) => {
+    const u = n.update;
+    const say = (update, report) => [
+      { ...n, update, ...report != null && { _meta: { ...n._meta, ...report } } }
+    ];
+    switch (u.sessionUpdate) {
+      case "user_message_chunk":
+      case "agent_message_chunk":
+      case "agent_thought_chunk":
+        return say({ ...u, messageId: messageId(session, u.sessionUpdate, u.messageId) });
+      case "tool_call":
+      case "tool_call_update":
+        closeMessages(session);
+        return say(toolCallUpdate(u), u._meta);
+      case "plan":
+        return say({
+          sessionUpdate: "plan_update",
+          plan: { type: "items", planId: LEGACY_PLAN_ID, entries: u.entries },
+          ...u._meta != null && { _meta: u._meta }
+        });
+      case "available_commands_update":
+        return say({
+          ...u,
+          availableCommands: u.availableCommands.map(({ input, ...command }) => ({
+            type: "command",
+            ...command,
+            ...input != null && { input: { type: "text", ...input } }
+          }))
+        });
+      case "config_option_update": {
+        session.options = u.configOptions.map(configOption);
+        return say({ ...u, configOptions: session.options });
+      }
+      case "current_mode_update": {
+        if (!session.options?.some(isModeOption)) return [];
+        session.options = withMode(session.options, u.currentModeId);
+        return say({ sessionUpdate: "config_option_update", configOptions: session.options, ...u._meta != null && { _meta: u._meta } });
+      }
+      case "subagent_update": {
+        const { state, ...rest } = u;
+        const child = state != null ? received(state) : null;
+        return [
+          ...say({ ...rest, ...child && { state: child } }),
+          ...child ? [{ sessionId: u.sessionId, update: { sessionUpdate: "state_update", ...child } }] : []
+        ];
+      }
+      case "cursor_update":
+        return say(received(u));
+      case "plan_update":
+      case "plan_removed":
+      case "session_info_update":
+      case "usage_update":
+      case "notice":
+      case "compaction_update":
+      case "compaction_summary_chunk":
+      case "session_message":
+      case "session_message_chunk":
+      case "prompt_suggestions_update":
+        return say(u);
+      default:
+        return u;
+    }
+  };
+  return {
+    sessionOpened(sessionId, opened) {
+      const session = sessionOf(sessionId);
+      const listed = (opened.configOptions ?? []).map(configOption);
+      const withModes = opened.modes && !listed.some(isModeOption) ? [...listed, modeOption(opened.modes)] : listed;
+      session.options = withModes.length > 0 ? withModes : null;
+    },
+    update(n) {
+      return translate(n, sessionOf(n.sessionId));
+    },
+    promptStarted(sessionId) {
+      closeMessages(sessionOf(sessionId));
+      return [{ sessionId, update: { sessionUpdate: "state_update", state: "running" } }];
+    },
+    promptFailed(sessionId, error2) {
+      closeMessages(sessionOf(sessionId));
+      return [{ sessionId, update: { sessionUpdate: "state_update", state: "idle", stopReason: "error", error: error2 } }];
+    },
+    promptEnded(sessionId, stopReason, usage) {
+      closeMessages(sessionOf(sessionId));
+      return [{ sessionId, update: { sessionUpdate: "state_update", ...idleState(stopReason, usage) } }];
+    }
+  };
+}
+
 // relay/src/relay.mts
 var tracePath = process.env.RELAY_TRACE;
 if (tracePath) {
@@ -10588,8 +10800,8 @@ var agentPid;
 var busy = false;
 var sentPrompt = false;
 var spokeIdle = false;
-var fail = (message) => {
-  out({ relay: "error", message });
+var toV2 = translator();
+var end = (message) => {
   process.stderr.write(`acp relay: ${message}
 `);
   try {
@@ -10598,6 +10810,10 @@ var fail = (message) => {
   }
   process.exit(1);
 };
+var fail = (message) => {
+  out({ relay: "error", message });
+  return end(message);
+};
 var reason = (error2) => {
   const { message, data } = error2 ?? {};
   const said = String(message ?? error2);
@@ -10605,6 +10821,17 @@ var reason = (error2) => {
   const words = typeof data === "string" ? data : typeof record2?.details === "string" ? record2.details : typeof record2?.message === "string" ? record2.message : "";
   const cause = words.length > 500 ? `${words.slice(0, 500)}\u2026` : words;
   return cause && !said.includes(cause) ? `${said}: ${cause}` : said;
+};
+var JSON_RPC_INTERNAL_ERROR = -32603;
+var failedPrompt = (sessionId, error2) => {
+  const message = reason(error2);
+  const { code } = error2 ?? {};
+  for (const notification of toV2.promptFailed(sessionId, { code: typeof code === "number" ? code : JSON_RPC_INTERNAL_ERROR, message }))
+    out(notification);
+  return end(message);
+};
+var printEnded = (sessionId, response) => {
+  for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out(notification);
 };
 var IMAGE_TYPES = {
   png: "image/png",
@@ -10835,7 +11062,7 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
   });
 }).onNotification(methods.client.session.update, (ctx) => {
   if (!busy && ctx.params.update.sessionUpdate === "agent_message_chunk") spokeIdle = true;
-  out({ ...ctx.params, update: savedUpdate(ctx.params.update) });
+  for (const notification of toV2.update({ ...ctx.params, update: savedUpdate(ctx.params.update) })) out(notification);
 }).connectWith(stream, async (ctx) => {
   const init = await ctx.request(methods.agent.initialize, {
     protocolVersion: PROTOCOL_VERSION,
@@ -10865,6 +11092,7 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
     return process.exit(1);
   }) : await ctx.request(methods.agent.session.new, { cwd, mcpServers: [] });
   const sessionId = resume ?? opened.sessionId;
+  toV2.sessionOpened(sessionId, opened);
   cancel = async () => {
     await ctx.notify(methods.agent.session.cancel, { sessionId });
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -10943,7 +11171,6 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
   const queue = [prompt];
   let interrupt;
   let last;
-  const promptDone = (r) => out({ relay: "prompt_done", stopReason: r.stopReason, usage: r.usage ?? null });
   const steering = /* @__PURE__ */ new Set();
   const images = init.agentCapabilities?.promptCapabilities?.image === true;
   const prompted = (text) => ({
@@ -10971,7 +11198,7 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
     out({ relay: "steered" });
     if (spokeIdle) {
       last = r;
-      promptDone(r);
+      printEnded(sessionId, r);
     }
   };
   const steer = (text) => {
@@ -10987,9 +11214,9 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
     setInterval(() => {
       if (!existsSync(inbox)) return;
       const text = readFileSync(inbox, "utf8");
-      const end = text.lastIndexOf("\n");
-      if (end < offset) return;
-      for (const raw of text.slice(offset, end).split("\n")) {
+      const end2 = text.lastIndexOf("\n");
+      if (end2 < offset) return;
+      for (const raw of text.slice(offset, end2).split("\n")) {
         lines += 1;
         if (!raw.trim()) continue;
         const read = inboxLine(raw);
@@ -11023,7 +11250,7 @@ ${text2}`;
           void ctx.notify(methods.agent.session.cancel, { sessionId });
         }
       }
-      offset = end + 1;
+      offset = end2 + 1;
     }, 300).unref();
   while (queue.length > 0 || steering.size > 0) {
     if (queue.length === 0) {
@@ -11032,18 +11259,20 @@ ${text2}`;
     }
     const text = queue.shift();
     out({ relay: "steered" });
+    for (const notification of toV2.promptStarted(sessionId)) out(notification);
     busy = true;
     sentPrompt = true;
     spokeIdle = false;
-    const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => fail(reason(error2)));
+    const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => failedPrompt(sessionId, error2));
     busy = false;
     last = r;
-    promptDone(r);
+    printEnded(sessionId, r);
     if (interrupt !== void 0) {
       out({ relay: "interrupted" });
       if (reopens) {
         await ctx.request(methods.agent.session.close, { sessionId }).catch((error2) => fail(`could not stop the interrupted step: ${reason(error2)}`));
         const reopened = await ctx.request(methods.agent.session.resume, { sessionId, cwd, mcpServers: [] }).catch((error2) => fail(`could not reopen the session after an interrupt: ${reason(error2)}`));
+        toV2.sessionOpened(sessionId, reopened);
         await configure(reopened, false);
       }
       queue.unshift(interrupt);

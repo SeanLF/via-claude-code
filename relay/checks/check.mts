@@ -5,6 +5,7 @@ import { backstop } from '../test/support/backstop.mts'
 import {
   alive,
   created,
+  idles,
   type Printed,
   type RelayOptions,
   relayEventsNamed,
@@ -13,6 +14,7 @@ import {
   sessionOf,
   sleeping,
   startRelay,
+  stopReasons,
 } from '../test/support/relay-run.mts'
 import { args, inherited, summary, workdir } from './support.mts'
 
@@ -105,13 +107,7 @@ console.log('== 4 stop')
   cancel()
   keep('stop', run)
   if (!late) console.log(`  relay gone, exit ${status}`)
-  console.log(
-    `  prompt: ${
-      relayEventsNamed(run.events, 'prompt_done')
-        .map((e) => e.stopReason)
-        .join(', ') || 'never ended'
-    }`,
-  )
+  console.log(`  prompt: ${stopReasons(run.events).join(', ') || 'never ended'}`)
   orphan(pid)
 }
 
@@ -134,6 +130,6 @@ console.log('== 6 steer')
   console.log(`  exit ${status}`)
   summary(run.events)
   const count = (name: RelayKind) => relayEventsNamed(run.events, name).length
-  console.log(`  prompts: ${count('prompt_done')}, steered: ${count('steered')}`)
+  console.log(`  prompts: ${idles(run.events).length}, steered: ${count('steered')}`)
   orphan(pid)
 }

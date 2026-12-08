@@ -101,7 +101,7 @@ const idleState = (stopReason: v1.StopReason, usage: v1.Usage | null | undefined
     case 'cancelled':
       return { state: 'idle', stopReason, ...extra }
     default:
-      return stopReason satisfies never
+      return received<v2.StateUpdate>({ state: 'idle', stopReason, ...extra })
   }
 }
 

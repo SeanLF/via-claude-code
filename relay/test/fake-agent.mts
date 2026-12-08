@@ -23,6 +23,7 @@ const ALL_OPTIONS: acp.SessionConfigOption[] = [
 ]
 const OPTIONS = process.env.FAKE_OPTIONS === 'plain' ? ALL_OPTIONS.filter((o) => o.category !== 'model_config') : ALL_OPTIONS
 let release: (() => void) | undefined
+const CANCELLED_USAGE: acp.Usage = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
 let prompts = 0
 const STOPS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'] as const satisfies readonly acp.StopReason[]
 await acp
@@ -103,7 +104,23 @@ await acp
       await new Promise<void>((resolve) => {
         release = resolve
       })
-      return { stopReason: 'cancelled' }
+      return { stopReason: 'cancelled', usage: CANCELLED_USAGE }
+    }
+    if (process.env.FAKE_SUBAGENT === '1') {
+      const say = (update: acp.SessionUpdate) => ctx.client.notify(acp.methods.client.session.update, { sessionId: 's1', update })
+      await say({ sessionUpdate: 'subagent_update', sessionId: 'c1', title: 'Reviewer', state: { state: 'running' } })
+      await say({ sessionUpdate: 'subagent_update', sessionId: 'c1', state: { state: 'idle', stopReason: 'end_turn' } })
+      return { stopReason: 'end_turn' }
+    }
+    if (process.env.FAKE_V1 === '1') {
+      const say = (update: acp.SessionUpdate) => ctx.client.notify(acp.methods.client.session.update, { sessionId: 's1', update })
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'one ' } })
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'two' } })
+      await say({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'Read a.ts', kind: 'read', status: 'pending' })
+      await say({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed' })
+      await say({ sessionUpdate: 'plan', entries: [{ content: 'Read it', priority: 'high', status: 'pending' }] })
+      await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'three' } })
+      return { stopReason: 'end_turn' }
     }
     if (process.env.FAKE_IMAGE === 'message') {
       const image = { type: 'image' as const, mimeType: 'image/png', data: PNG }
@@ -181,6 +198,7 @@ await acp
       sessionId: 's1',
       update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
     })
+    if (process.env.FAKE_STOP === 'future') return { stopReason: 'future' } as unknown as acp.PromptResponse
     const stopReason = STOPS.find((stop) => stop === (process.env.FAKE_STOP || 'end_turn'))
     if (stopReason === undefined) throw new Error(`FAKE_STOP must be one of ${STOPS.join(', ')}`)
     return { stopReason }
