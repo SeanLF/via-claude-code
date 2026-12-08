@@ -334,17 +334,17 @@ var Connection = class {
     if (typeof requestHandlerOrStream === "function") {
       const requestHandler = requestHandlerOrStream;
       const notificationHandler = notificationHandlerOrHandlers;
-      const stream3 = streamOrOptions;
-      this.initialize(stream3, [
+      const stream2 = streamOrOptions;
+      this.initialize(stream2, [
         ...options?.handlers ?? [],
         this.legacyHandler(requestHandler, notificationHandler)
       ], options);
       return;
     }
-    const stream2 = requestHandlerOrStream;
+    const stream = requestHandlerOrStream;
     const handlers = notificationHandlerOrHandlers;
     const connectionOptions = streamOrOptions;
-    this.initialize(stream2, [...connectionOptions?.handlers ?? [], ...handlers], connectionOptions);
+    this.initialize(stream, [...connectionOptions?.handlers ?? [], ...handlers], connectionOptions);
   }
   /**
    * Creates a builder for configuring a handler-based connection.
@@ -530,8 +530,8 @@ var Connection = class {
     void this.receiveReader?.cancel(closeError).catch(() => {
     });
   }
-  initialize(stream2, handlers, options) {
-    this.stream = stream2;
+  initialize(stream, handlers, options) {
+    this.stream = stream;
     this.staticHandlers = handlers;
     this.fallbackHandlers = [...options?.fallbackHandlers ?? []];
     this.closedPromise = new Promise((resolve) => {
@@ -829,8 +829,8 @@ var ConnectionBuilder = class {
   /**
    * Connects the configured handlers to a stream.
    */
-  connect(stream2, options) {
-    return new Connection(stream2, this.handlers, {
+  connect(stream, options) {
+    return new Connection(stream, this.handlers, {
       ...options,
       fallbackHandlers: [
         ...options?.fallbackHandlers ?? [],
@@ -841,8 +841,8 @@ var ConnectionBuilder = class {
   /**
    * Connects to a stream for the lifetime of `op`, then closes the connection.
    */
-  connectWith(stream2, op, options) {
-    return this.connect(stream2, options).runUntil(op);
+  connectWith(stream, op, options) {
+    return this.connect(stream, options).runUntil(op);
   }
 };
 var RequestError = class _RequestError extends Error {
@@ -1241,53 +1241,6 @@ function ndJsonStream(output, input, options = {}) {
   });
   return { readable, writable };
 }
-
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
-var AGENT_METHODS = {
-  initialize: "initialize",
-  authenticate: "authenticate",
-  providers_list: "providers/list",
-  providers_set: "providers/set",
-  providers_disable: "providers/disable",
-  session_new: "session/new",
-  session_load: "session/load",
-  session_set_mode: "session/set_mode",
-  session_set_config_option: "session/set_config_option",
-  session_prompt: "session/prompt",
-  session_cancel: "session/cancel",
-  mcp_message: "mcp/message",
-  session_list: "session/list",
-  session_delete: "session/delete",
-  session_fork: "session/fork",
-  session_archive: "session/archive",
-  session_unarchive: "session/unarchive",
-  session_status: "session/status",
-  session_options: "session/options",
-  session_set_title: "session/set_title",
-  session_resume: "session/resume",
-  session_close: "session/close",
-  logout: "logout",
-  auth_status: "auth/status"
-};
-var CLIENT_METHODS = {
-  session_request_permission: "session/request_permission",
-  session_update: "session/update",
-  fs_write_text_file: "fs/write_text_file",
-  fs_read_text_file: "fs/read_text_file",
-  terminal_create: "terminal/create",
-  terminal_output: "terminal/output",
-  terminal_release: "terminal/release",
-  terminal_wait_for_exit: "terminal/wait_for_exit",
-  terminal_kill: "terminal/kill",
-  mcp_message: "mcp/message",
-  elicitation_create: "elicitation/create",
-  elicitation_complete: "elicitation/complete",
-  auth_status_update: "auth/status_update"
-};
-var PROTOCOL_METHODS = {
-  cancel_request: "$/cancel_request"
-};
-var PROTOCOL_VERSION = 1;
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 var util_exports = {};
@@ -7656,6 +7609,31 @@ function preprocess(fn, schema) {
   });
 }
 
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+var iso_exports = {};
+__export(iso_exports, {
+  ZodISODate: () => ZodISODate,
+  ZodISODateTime: () => ZodISODateTime,
+  ZodISODuration: () => ZodISODuration,
+  ZodISOTime: () => ZodISOTime,
+  date: () => date2,
+  datetime: () => datetime2,
+  duration: () => duration2,
+  time: () => time2
+});
+function datetime2(params) {
+  return _isoDateTime(ZodISODateTime, params);
+}
+function date2(params) {
+  return _isoDate(ZodISODate, params);
+}
+function time2(params) {
+  return _isoTime(ZodISOTime, params);
+}
+function duration2(params) {
+  return _isoDuration(ZodISODuration, params);
+}
+
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
 var skippedItem = /* @__PURE__ */ Symbol("skippedItem");
 function defaultOnError(schema, fallback) {
@@ -7741,6 +7719,32 @@ function wideInt() {
     error: "Invalid input: expected int, received number"
   });
 }
+function forbidKeys(schema, keys) {
+  return unknown().transform((value, context) => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const record2 = value;
+      const present = keys.filter((key) => Object.hasOwn(record2, key) && record2[key] !== void 0);
+      if (present.length > 0) {
+        for (const key of present) {
+          context.addIssue({
+            code: "custom",
+            path: [key],
+            message: `\`${key}\` is not allowed here`
+          });
+        }
+        return NEVER;
+      }
+    }
+    const result2 = schema.safeParse(value);
+    if (!result2.success) {
+      for (const issue2 of result2.error.issues) {
+        context.addIssue({ ...issue2, input: value });
+      }
+      return NEVER;
+    }
+    return result2.data;
+  });
+}
 function untaggedFallback(schema, key, rule) {
   return unknown().transform((value, context) => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -7778,27 +7782,43 @@ function requireCompanionKey(schema, key, companion) {
     });
   });
 }
+function exactlyOneByRequiredKeys(options, requiredKeys) {
+  if (options.length !== requiredKeys.length) {
+    throw new Error("exactlyOneByRequiredKeys: options/keys length mismatch");
+  }
+  const expected = requiredKeys.map((keys) => keys.map((key) => `\`${key}\``).join(" + ")).join(" or ");
+  return unknown().transform((value, context) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      context.addIssue({
+        code: "invalid_type",
+        expected: "object",
+        input: value
+      });
+      return NEVER;
+    }
+    const record2 = value;
+    const candidates = requiredKeys.flatMap((keys, index) => keys.every((key) => Object.hasOwn(record2, key) && record2[key] !== void 0) ? [index] : []);
+    if (candidates.length !== 1) {
+      context.addIssue({
+        code: "custom",
+        message: `Expected exactly one of ${expected}, found ${candidates.length}`
+      });
+      return NEVER;
+    }
+    const result2 = options[candidates[0]].safeParse(value);
+    if (!result2.success) {
+      for (const issue2 of result2.error.issues) {
+        context.addIssue({ ...issue2, input: value });
+      }
+      return NEVER;
+    }
+    return result2.data;
+  });
+}
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
-var zRequestId = union([wideInt(), string2()]).nullable();
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/zod.gen.js
+var zRequestId = union([wideInt(), string2()]);
 var zSessionId = string2();
-var zWriteTextFileRequest = object({
-  sessionId: zSessionId,
-  path: string2(),
-  content: string2(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zReadTextFileRequest = object({
-  sessionId: zSessionId,
-  path: string2(),
-  line: int().gte(0).max(4294967295, {
-    error: "Invalid value: Expected uint32 to be <= 4294967295"
-  }).nullish(),
-  limit: int().gte(0).max(4294967295, {
-    error: "Invalid value: Expected uint32 to be <= 4294967295"
-  }).nullish(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
 var zToolCallId = string2();
 var zToolKind = union([
   literal("read"),
@@ -7810,59 +7830,81 @@ var zToolKind = union([
   literal("think"),
   literal("fetch"),
   literal("switch_mode"),
-  literal("other")
+  literal("other"),
+  string2()
 ]);
 var zToolCallStatus = union([
   literal("pending"),
   literal("in_progress"),
+  literal("paused"),
   literal("completed"),
-  literal("failed")
+  literal("failed"),
+  literal("cancelled"),
+  string2()
 ]);
-var zRole = union([literal("assistant"), literal("user")]);
+var zRole = union([
+  literal("assistant"),
+  literal("user"),
+  string2()
+]);
 var zAnnotations = object({
   audience: defaultOnError(vecSkipError(zRole).nullish(), () => void 0),
   lastModified: defaultOnError(string2().nullish(), () => void 0),
-  priority: defaultOnError(number2().nullish(), () => void 0),
+  priority: defaultOnError(number2().gte(0).lte(1).nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zTextContent = object({
-  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   text: string2(),
+  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zMediaType = string2();
 var zImageContent = object({
-  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   data: string2(),
-  mimeType: string2(),
-  uri: defaultOnError(string2().nullish(), () => void 0),
+  mimeType: zMediaType,
+  uri: defaultOnError(url().nullish(), () => void 0),
+  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAudioContent = object({
-  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   data: string2(),
-  mimeType: string2(),
+  mimeType: zMediaType,
+  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zIconTheme = union([
+  literal("light"),
+  literal("dark"),
+  string2()
+]);
+var zIcon = object({
+  src: url(),
+  mimeType: defaultOnError(zMediaType.nullish(), () => void 0),
+  sizes: defaultOnError(vecSkipError(string2()).nullish(), () => void 0),
+  theme: defaultOnError(zIconTheme.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zResourceLink = object({
-  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
-  description: defaultOnError(string2().nullish(), () => void 0),
-  mimeType: defaultOnError(string2().nullish(), () => void 0),
   name: string2(),
-  size: defaultOnError(wideInt().nullish(), () => void 0),
+  uri: url(),
   title: defaultOnError(string2().nullish(), () => void 0),
-  uri: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  icons: defaultOnError(vecSkipError(zIcon).nullish(), () => void 0),
+  mimeType: defaultOnError(zMediaType.nullish(), () => void 0),
+  size: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zTextResourceContents = object({
-  mimeType: defaultOnError(string2().nullish(), () => void 0),
   text: string2(),
-  uri: string2(),
+  uri: url(),
+  mimeType: defaultOnError(zMediaType.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zBlobResourceContents = object({
   blob: string2(),
-  mimeType: defaultOnError(string2().nullish(), () => void 0),
-  uri: string2(),
+  uri: url(),
+  mimeType: defaultOnError(zMediaType.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zEmbeddedResourceResource = union([
@@ -7870,11 +7912,15 @@ var zEmbeddedResourceResource = union([
   zBlobResourceContents
 ]);
 var zEmbeddedResource = object({
-  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   resource: zEmbeddedResourceResource,
+  annotations: defaultOnError(zAnnotations.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zContentBlock = union([
+var zSkillReference = object({
+  name: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zContentBlock = preserveCustomPayload(union([
   zTextContent.and(object({
     type: literal("text")
   })),
@@ -7889,16 +7935,66 @@ var zContentBlock = union([
   })),
   zEmbeddedResource.and(object({
     type: literal("resource")
-  }))
-]);
+  })),
+  zSkillReference.and(object({
+    type: literal("skill")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["audio", "image", "resource", "resource_link", "skill", "text"])
+]), "type", ["audio", "image", "resource", "resource_link", "skill", "text"]);
 var zContent = object({
   content: zContentBlock,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zDiffFileType = union([
+  literal("text"),
+  literal("binary"),
+  literal("directory"),
+  literal("symlink"),
+  string2()
+]);
+var zAbsolutePath = string2();
+var zDiffPathChange = object({
+  path: zAbsolutePath
+});
+var zDiffPathPairChange = object({
+  oldPath: zAbsolutePath,
+  path: zAbsolutePath
+});
+var zDiffChange = preserveCustomPayload(intersection(union([
+  zDiffPathChange.and(object({
+    operation: literal("add")
+  })),
+  zDiffPathChange.and(object({
+    operation: literal("delete")
+  })),
+  zDiffPathChange.and(object({
+    operation: literal("modify")
+  })),
+  zDiffPathPairChange.and(object({
+    operation: literal("move")
+  })),
+  zDiffPathPairChange.and(object({
+    operation: literal("copy")
+  })),
+  excludeKnownTags(object({
+    operation: string2()
+  }), "operation", ["add", "copy", "delete", "modify", "move"])
+]), object({
+  fileType: defaultOnError(zDiffFileType.nullish(), () => void 0),
+  mimeType: defaultOnError(zMediaType.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+})), "operation", ["add", "copy", "delete", "modify", "move"]);
+var zDiffPatchFormat = union([literal("git_patch"), string2()]);
+var zDiffPatch = object({
+  format: zDiffPatchFormat,
+  text: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zDiff = object({
-  path: string2(),
-  oldText: defaultOnError(string2().nullish(), () => void 0),
-  newText: string2(),
+  changes: vecSkipError(zDiffChange),
+  patch: defaultOnError(zDiffPatch.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zTerminalId = string2();
@@ -7910,7 +8006,7 @@ var zSessionReference = object({
   sessionId: zSessionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zToolCallContent = union([
+var zToolCallContent = preserveCustomPayload(union([
   zContent.and(object({
     type: literal("content")
   })),
@@ -7922,33 +8018,67 @@ var zToolCallContent = union([
   })),
   zSessionReference.and(object({
     type: literal("session")
-  }))
-]);
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["content", "diff", "session", "terminal"])
+]), "type", ["content", "diff", "session", "terminal"]);
 var zToolCallLocation = object({
-  path: string2(),
-  line: defaultOnError(int().gte(0).max(4294967295, {
+  path: zAbsolutePath,
+  line: defaultOnError(int().gte(1).max(4294967295, {
     error: "Invalid value: Expected uint32 to be <= 4294967295"
   }).nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zToolCallCancelCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCallCapabilities = object({
+  cancel: defaultOnError(zToolCallCancelCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zToolCallUpdate = object({
   toolCallId: zToolCallId,
+  name: defaultOnError(string2().nullish(), () => void 0),
+  title: defaultOnError(string2().nullish(), () => void 0),
   kind: defaultOnError(zToolKind.nullish(), () => void 0),
   status: defaultOnError(zToolCallStatus.nullish(), () => void 0),
-  title: defaultOnError(string2().nullish(), () => void 0),
-  name: defaultOnError(string2().nullish(), () => void 0),
   content: defaultOnError(vecSkipError(zToolCallContent).nullish(), () => void 0),
   locations: defaultOnError(vecSkipError(zToolCallLocation).nullish(), () => void 0),
   rawInput: defaultOnError(unknown().optional(), () => void 0),
   rawOutput: defaultOnError(unknown().optional(), () => void 0),
+  capabilities: defaultOnError(zToolCallCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zToolCallPermissionSubject = object({
+  toolCall: zToolCallUpdate,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCommandPermissionSubject = object({
+  command: string2(),
+  cwd: zAbsolutePath,
+  toolCallId: defaultOnError(zToolCallId.nullish(), () => void 0),
+  terminalId: defaultOnError(zTerminalId.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zRequestPermissionSubject = preserveCustomPayload(union([
+  zToolCallPermissionSubject.and(object({
+    type: literal("tool_call")
+  })),
+  zCommandPermissionSubject.and(object({
+    type: literal("command")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["command", "tool_call"])
+]), "type", ["command", "tool_call"]);
 var zPermissionOptionId = string2();
 var zPermissionOptionKind = union([
   literal("allow_once"),
   literal("allow_always"),
   literal("reject_once"),
-  literal("reject_always")
+  literal("reject_always"),
+  string2()
 ]);
 var zPermissionOption = object({
   optionId: zPermissionOptionId,
@@ -7958,57 +8088,26 @@ var zPermissionOption = object({
 });
 var zRequestPermissionRequest = object({
   sessionId: zSessionId,
-  toolCall: zToolCallUpdate,
-  options: array(zPermissionOption),
+  title: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  subject: zRequestPermissionSubject.nullish(),
+  options: array(zPermissionOption).min(1),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zEnvVariable = object({
-  name: string2(),
-  value: string2(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zCreateTerminalRequest = object({
-  sessionId: zSessionId,
-  command: string2(),
-  args: defaultOnNull(array(string2()), () => []).optional(),
-  env: defaultOnNull(array(zEnvVariable), () => []).optional(),
-  cwd: string2().nullish(),
-  outputByteLimit: wideInt().gte(0).nullish(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zTerminalOutputRequest = object({
-  sessionId: zSessionId,
-  terminalId: zTerminalId,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zReleaseTerminalRequest = object({
-  sessionId: zSessionId,
-  terminalId: zTerminalId,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zWaitForTerminalExitRequest = object({
-  sessionId: zSessionId,
-  terminalId: zTerminalId,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zKillTerminalRequest = object({
-  sessionId: zSessionId,
-  terminalId: zTerminalId,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zElicitationSessionScope = object({
+var zElicitationSessionScope = forbidKeys(object({
   sessionId: zSessionId,
   toolCallId: defaultOnError(zToolCallId.nullish(), () => void 0)
-});
-var zElicitationRequestScope = object({
+}), ["requestId"]);
+var zElicitationRequestScope = forbidKeys(object({
   requestId: zRequestId
-});
+}), ["sessionId", "toolCallId"]);
 var zElicitationSchemaType = literal("object");
 var zStringFormat = union([
   literal("email"),
   literal("uri"),
   literal("date"),
-  literal("date-time")
+  literal("date-time"),
+  string2()
 ]);
 var zEnumOption = object({
   const: string2(),
@@ -8025,11 +8124,10 @@ var zStringPropertySchema = object({
   maxLength: int().gte(0).max(4294967295, {
     error: "Invalid value: Expected uint32 to be <= 4294967295"
   }).nullish(),
-  pattern: string2().nullish(),
   format: zStringFormat.nullish(),
   default: defaultOnError(string2().nullish(), () => void 0),
-  enum: array(string2()).nullish(),
-  oneOf: array(zEnumOption).nullish(),
+  enum: array(string2()).min(1).nullish(),
+  oneOf: array(zEnumOption).min(1).nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zNumberPropertySchema = object({
@@ -8055,13 +8153,13 @@ var zBooleanPropertySchema = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zStringMultiSelectItems = object({
-  enum: array(string2()),
+  enum: array(string2()).min(1),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zTitledMultiSelectItems = object({
-  anyOf: array(zEnumOption),
+var zTitledMultiSelectItems = forbidKeys(object({
+  anyOf: array(zEnumOption).min(1),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
+}), ["type"]);
 var zMultiSelectItems = preserveCustomPayload(union([
   zStringMultiSelectItems.and(object({
     type: literal("string")
@@ -8101,18 +8199,18 @@ var zElicitationPropertySchema = preserveCustomPayload(union([
   }), "type", ["array", "boolean", "integer", "number", "string"])
 ]), "type", ["array", "boolean", "integer", "number", "string"]);
 var zElicitationSchema = object({
-  type: defaultOnError(zElicitationSchemaType.optional().default("object"), () => "object"),
+  type: zElicitationSchemaType,
   title: defaultOnError(string2().nullish(), () => void 0),
-  properties: record(string2(), zElicitationPropertySchema).optional().default({}),
+  properties: record(string2(), zElicitationPropertySchema),
   required: array(string2()).nullish(),
   description: defaultOnError(string2().nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zElicitationFormMode = intersection(union([zElicitationSessionScope, zElicitationRequestScope]), object({
+var zElicitationFormMode = intersection(exactlyOneByRequiredKeys([zElicitationSessionScope, zElicitationRequestScope], [["sessionId"], ["requestId"]]), object({
   requestedSchema: zElicitationSchema
 }));
 var zElicitationId = string2();
-var zElicitationUrlMode = intersection(union([zElicitationSessionScope, zElicitationRequestScope]), object({
+var zElicitationUrlMode = intersection(exactlyOneByRequiredKeys([zElicitationSessionScope, zElicitationRequestScope], [["sessionId"], ["requestId"]]), object({
   elicitationId: zElicitationId,
   url: url()
 }));
@@ -8123,7 +8221,7 @@ var zCreateElicitationRequest = preserveCustomPayload(intersection(union([
   zElicitationUrlMode.and(object({
     mode: literal("url")
   })),
-  excludeKnownTags(intersection(union([zElicitationSessionScope, zElicitationRequestScope]), object({
+  excludeKnownTags(intersection(exactlyOneByRequiredKeys([zElicitationSessionScope, zElicitationRequestScope], [["sessionId"], ["requestId"]]), object({
     mode: string2()
   })), "mode", ["form", "url"])
 ]), object({
@@ -8146,33 +8244,55 @@ var zAgentRequest = object({
   id: zRequestId,
   method: string2(),
   params: union([
-    zWriteTextFileRequest,
-    zReadTextFileRequest,
     zRequestPermissionRequest,
-    zCreateTerminalRequest,
-    zTerminalOutputRequest,
-    zReleaseTerminalRequest,
-    zWaitForTerminalExitRequest,
-    zKillTerminalRequest,
     zCreateElicitationRequest,
     zMessageMcpRequest,
     zExtRequest
   ]).nullish()
 });
 var zProtocolVersion = int().gte(0).lte(65535);
+var zImplementation = object({
+  name: string2(),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  version: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptImageCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptAudioCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptEmbeddedContextCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSkillInlineCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSkillCapabilities = object({
+  inline: defaultOnError(zPromptSkillInlineCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zPromptCapabilities = object({
-  image: defaultOnError(boolean2().optional().default(false), () => false),
-  audio: defaultOnError(boolean2().optional().default(false), () => false),
-  embeddedContext: defaultOnError(boolean2().optional().default(false), () => false),
+  image: defaultOnError(zPromptImageCapabilities.nullish(), () => void 0),
+  audio: defaultOnError(zPromptAudioCapabilities.nullish(), () => void 0),
+  embeddedContext: defaultOnError(zPromptEmbeddedContextCapabilities.nullish(), () => void 0),
+  skill: defaultOnError(zPromptSkillCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpStdioCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpHttpCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpAcpCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zMcpCapabilities = object({
-  http: defaultOnError(boolean2().optional().default(false), () => false),
-  sse: defaultOnError(boolean2().optional().default(false), () => false),
-  acp: defaultOnError(boolean2().optional().default(false), () => false),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSessionListCapabilities = object({
+  stdio: defaultOnError(zMcpStdioCapabilities.nullish(), () => void 0),
+  http: defaultOnError(zMcpHttpCapabilities.nullish(), () => void 0),
+  acp: defaultOnError(zMcpAcpCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionDeleteCapabilities = object({
@@ -8207,14 +8327,9 @@ var zSessionOptionsCapabilities = object({
 var zSessionTitleCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionResumeCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSessionCloseCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
 var zSessionCapabilities = object({
-  list: defaultOnError(zSessionListCapabilities.nullish(), () => void 0),
+  prompt: defaultOnError(zPromptCapabilities.nullish(), () => void 0),
+  mcp: defaultOnError(zMcpCapabilities.nullish(), () => void 0),
   delete: defaultOnError(zSessionDeleteCapabilities.nullish(), () => void 0),
   additionalDirectories: defaultOnError(zSessionAdditionalDirectoriesCapabilities.nullish(), () => void 0),
   systemPrompt: defaultOnError(zSessionSystemPromptCapabilities.nullish(), () => void 0),
@@ -8223,112 +8338,65 @@ var zSessionCapabilities = object({
   status: defaultOnError(zSessionStatusCapabilities.nullish(), () => void 0),
   options: defaultOnError(zSessionOptionsCapabilities.nullish(), () => void 0),
   title: defaultOnError(zSessionTitleCapabilities.nullish(), () => void 0),
-  resume: defaultOnError(zSessionResumeCapabilities.nullish(), () => void 0),
-  close: defaultOnError(zSessionCloseCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthStatusCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zLogoutCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
 var zAgentAuthCapabilities = object({
   status: defaultOnError(zAuthStatusCapabilities.nullish(), () => void 0),
-  logout: defaultOnError(zLogoutCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zProvidersCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAgentCapabilities = object({
-  loadSession: defaultOnError(boolean2().optional().default(false), () => false),
-  promptCapabilities: defaultOnError(zPromptCapabilities.optional().default({
-    image: false,
-    audio: false,
-    embeddedContext: false
-  }), () => ({
-    image: false,
-    audio: false,
-    embeddedContext: false
-  })),
-  mcpCapabilities: defaultOnError(zMcpCapabilities.optional().default({
-    http: false,
-    sse: false,
-    acp: false
-  }), () => ({
-    http: false,
-    sse: false,
-    acp: false
-  })),
-  sessionCapabilities: defaultOnError(zSessionCapabilities.optional().default({}), () => ({})),
-  auth: defaultOnError(zAgentAuthCapabilities.optional().default({}), () => ({})),
+  session: defaultOnError(zSessionCapabilities.nullish(), () => void 0),
+  auth: defaultOnError(zAgentAuthCapabilities.nullish(), () => void 0),
   providers: defaultOnError(zProvidersCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthMethodId = string2();
+var zEnvVariable = object({
+  name: string2(),
+  value: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zAuthMethodTerminal = object({
-  id: zAuthMethodId,
+  methodId: zAuthMethodId,
   name: string2(),
   description: defaultOnError(string2().nullish(), () => void 0),
   args: defaultOnNull(array(string2()), () => []).optional(),
-  env: defaultOnNull(record(string2(), string2()), () => ({})).optional(),
+  env: defaultOnNull(array(zEnvVariable), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthMethodAgent = object({
-  id: zAuthMethodId,
+  methodId: zAuthMethodId,
   name: string2(),
   description: defaultOnError(string2().nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zAuthMethod = union([
+var zAuthMethod = preserveCustomPayload(union([
   zAuthMethodTerminal.and(object({
     type: literal("terminal")
   })),
-  zAuthMethodAgent
-]);
-var zImplementation = object({
-  name: string2(),
-  title: defaultOnError(string2().nullish(), () => void 0),
-  version: string2(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
+  zAuthMethodAgent.and(object({
+    type: literal("agent")
+  })),
+  excludeKnownTags(object({
+    type: string2(),
+    methodId: zAuthMethodId,
+    name: string2()
+  }), "type", ["agent", "terminal"])
+]), "type", ["agent", "terminal"]);
 var zInitializeResponse = object({
   protocolVersion: zProtocolVersion,
-  agentCapabilities: defaultOnError(zAgentCapabilities.optional().default({
-    loadSession: false,
-    promptCapabilities: {
-      image: false,
-      audio: false,
-      embeddedContext: false
-    },
-    mcpCapabilities: {
-      http: false,
-      sse: false,
-      acp: false
-    },
-    sessionCapabilities: {},
-    auth: {}
-  }), () => ({
-    loadSession: false,
-    promptCapabilities: {
-      image: false,
-      audio: false,
-      embeddedContext: false
-    },
-    mcpCapabilities: {
-      http: false,
-      sse: false,
-      acp: false
-    },
-    sessionCapabilities: {},
-    auth: {}
-  })),
-  authMethods: defaultOnError(vecSkipError(zAuthMethod).optional().default([]), () => []),
-  agentInfo: defaultOnError(zImplementation.nullish(), () => void 0),
+  info: zImplementation,
+  capabilities: defaultOnError(zAgentCapabilities.optional().default({}), () => ({})),
+  authMethods: defaultOnError(vecSkipError(zAuthMethod).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zAuthenticateResponse = object({
+var zLoginAuthResponse = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zProviderId = string2();
@@ -8342,7 +8410,7 @@ var zLlmProtocol = union([
 ]);
 var zProviderCurrentConfig = object({
   apiType: zLlmProtocol,
-  baseUrl: string2(),
+  baseUrl: url(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zProviderInfo = object({
@@ -8362,7 +8430,7 @@ var zSetProviderResponse = object({
 var zDisableProviderResponse = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zLogoutResponse = object({
+var zLogoutAuthResponse = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthState = union([
@@ -8386,18 +8454,6 @@ var zAuthStatusResponse = object({
   accounts: defaultOnError(vecSkipError(zAuthAccount).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionModeId = string2();
-var zSessionMode = object({
-  id: zSessionModeId,
-  name: string2(),
-  description: defaultOnError(string2().nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSessionModeState = object({
-  currentModeId: zSessionModeId,
-  availableModes: requiredDefaultOnError(vecSkipError(zSessionMode), () => []),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
 var zSessionConfigId = string2();
 var zSessionConfigOptionCategory = union([
   literal("mode"),
@@ -8416,14 +8472,14 @@ var zSessionConfigSelectOption = object({
 });
 var zSessionConfigGroupId = string2();
 var zSessionConfigSelectGroup = object({
-  group: zSessionConfigGroupId,
+  groupId: zSessionConfigGroupId,
   name: string2(),
   options: requiredDefaultOnError(vecSkipError(zSessionConfigSelectOption), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionConfigSelectOptions = union([
-  array(zSessionConfigSelectOption),
-  array(zSessionConfigSelectGroup)
+  array(zSessionConfigSelectOption).min(1),
+  array(zSessionConfigSelectGroup).min(1)
 ]);
 var zSessionConfigSelect = object({
   currentValue: zSessionConfigValueId,
@@ -8432,43 +8488,79 @@ var zSessionConfigSelect = object({
 var zSessionConfigBoolean = object({
   currentValue: boolean2()
 });
-var zSessionConfigOption = intersection(union([
+var zSessionConfigOption = preserveCustomPayload(intersection(union([
   zSessionConfigSelect.and(object({
     type: literal("select")
   })),
   zSessionConfigBoolean.and(object({
     type: literal("boolean")
-  }))
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["boolean", "select"])
 ]), object({
-  id: zSessionConfigId,
+  configId: zSessionConfigId,
   name: string2(),
   description: defaultOnError(string2().nullish(), () => void 0),
   category: defaultOnError(zSessionConfigOptionCategory.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-}));
-var zNewSessionResponse = object({
-  sessionId: zSessionId,
-  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
-  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
+})), "type", ["boolean", "select"]);
+var zTextCommandInput = object({
+  hint: string2(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zLoadSessionResponse = object({
-  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
-  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
+var zAvailableCommandInput = preserveCustomPayload(union([
+  zTextCommandInput.and(object({
+    type: literal("text")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["text"])
+]), "type", ["text"]);
+var zCommand = object({
+  name: string2(),
+  description: string2(),
+  input: defaultOnError(zAvailableCommandInput.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSkill = object({
+  name: string2(),
+  description: string2(),
+  path: defaultOnError(zAbsolutePath.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAvailableCommand = preserveCustomPayload(union([
+  zCommand.and(object({
+    type: literal("command")
+  })),
+  zSkill.and(object({
+    type: literal("skill")
+  })),
+  excludeKnownTags(object({
+    type: string2(),
+    name: string2(),
+    description: string2()
+  }), "type", ["command", "skill"])
+]), "type", ["command", "skill"]);
+var zNewSessionResponse = object({
+  sessionId: zSessionId,
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).optional(), () => []),
+  availableCommands: defaultOnError(vecSkipError(zAvailableCommand).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionInfo = object({
   sessionId: zSessionId,
-  cwd: string2(),
-  additionalDirectories: defaultOnError(vecSkipError(string2()).optional(), () => []),
+  cwd: zAbsolutePath,
+  additionalDirectories: defaultOnNull(array(zAbsolutePath), () => []).optional(),
   title: defaultOnError(string2().nullish(), () => void 0),
-  updatedAt: defaultOnError(string2().nullish(), () => void 0),
+  updatedAt: defaultOnError(iso_exports.datetime({ offset: true }).nullish(), () => void 0),
   archived: defaultOnError(boolean2().nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zSessionListCursor = string2();
 var zListSessionsResponse = object({
   sessions: requiredDefaultOnError(vecSkipError(zSessionInfo), () => []),
-  nextCursor: defaultOnError(string2().nullish(), () => void 0),
+  nextCursor: zSessionListCursor.nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zDeleteSessionResponse = object({
@@ -8476,8 +8568,8 @@ var zDeleteSessionResponse = object({
 });
 var zForkSessionResponse = object({
   sessionId: zSessionId,
-  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
-  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).optional(), () => []),
+  availableCommands: defaultOnError(vecSkipError(zAvailableCommand).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zArchiveSessionResponse = object({
@@ -8491,56 +8583,36 @@ var zSessionStatus = union([
   literal("saved"),
   string2()
 ]);
-var zSessionStatusResponse = object({
-  status: zSessionStatus,
+var zBackgroundTerminal = object({
+  terminalId: zTerminalId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionOptionsResponse = object({
-  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
-  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
+var zBackgroundToolCall = object({
+  toolCallId: zToolCallId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSetSessionTitleResponse = object({
-  title: string2(),
+var zBackgroundSubagent = object({
+  sessionId: zSessionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zResumeSessionResponse = object({
-  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
-  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
+var zBackgroundWork = preserveCustomPayload(union([
+  zBackgroundTerminal.and(object({
+    type: literal("terminal")
+  })),
+  zBackgroundToolCall.and(object({
+    type: literal("tool_call")
+  })),
+  zBackgroundSubagent.and(object({
+    type: literal("subagent")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["subagent", "terminal", "tool_call"])
+]), "type", ["subagent", "terminal", "tool_call"]);
+var zRunningStateUpdate = object({
+  background: defaultOnError(array(zBackgroundWork).nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zCloseSessionResponse = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSetSessionModeResponse = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSetSessionConfigOptionResponse = object({
-  configOptions: requiredDefaultOnError(vecSkipError(zSessionConfigOption), () => []),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zStopReason = union([
-  literal("end_turn"),
-  literal("max_tokens"),
-  literal("max_turn_requests"),
-  literal("refusal"),
-  literal("cancelled")
-]);
-var zUsage = object({
-  totalTokens: wideInt().gte(0),
-  inputTokens: wideInt().gte(0),
-  outputTokens: wideInt().gte(0),
-  thoughtTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
-  cachedReadTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
-  cachedWriteTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zPromptResponse = object({
-  stopReason: zStopReason,
-  usage: defaultOnError(zUsage.nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zExtResponse = unknown();
 var zErrorCode = union([
   literal(-32700),
   literal(-32600),
@@ -8550,30 +8622,164 @@ var zErrorCode = union([
   literal(-32800),
   literal(-32e3),
   literal(-32002),
+  literal(-32022),
   int().min(-2147483648, {
     error: "Invalid value: Expected int32 to be >= -2147483648"
   }).max(2147483647, {
     error: "Invalid value: Expected int32 to be <= 2147483647"
   })
 ]);
+var zUnsupportedProtocolVersionErrorData = object({
+  requested: zProtocolVersion,
+  supported: array(zProtocolVersion),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionNotFoundErrorData = object({
+  sessionId: zSessionId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zErrorData = union([
+  zUnsupportedProtocolVersionErrorData,
+  zSessionNotFoundErrorData,
+  unknown()
+]);
 var zError = object({
   code: zErrorCode,
   message: string2(),
-  data: defaultOnError(unknown().optional(), () => void 0)
+  data: defaultOnError(zErrorData.nullish(), () => void 0)
 });
+var zErrorStopReason = object({
+  error: defaultOnError(zError.nullish(), () => void 0)
+});
+var zUsage = object({
+  totalTokens: wideInt().gte(0),
+  inputTokens: wideInt().gte(0),
+  outputTokens: wideInt().gte(0),
+  thoughtTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  cachedReadTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  cachedWriteTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zIdleStateUpdate = defaultOnErrorOptionalStringTag(preserveCustomPayload(intersection(union([
+  object({
+    stopReason: literal("end_turn")
+  }),
+  object({
+    stopReason: literal("max_tokens")
+  }),
+  object({
+    stopReason: literal("max_turn_requests")
+  }),
+  object({
+    stopReason: literal("refusal")
+  }),
+  object({
+    stopReason: literal("cancelled")
+  }),
+  zErrorStopReason.and(object({
+    stopReason: literal("error")
+  })),
+  excludeKnownTags(object({
+    stopReason: string2()
+  }), "stopReason", [
+    "cancelled",
+    "end_turn",
+    "error",
+    "max_tokens",
+    "max_turn_requests",
+    "refusal"
+  ]),
+  object({
+    stopReason: _null3().optional()
+  })
+]), object({
+  usage: defaultOnError(zUsage.nullish(), () => void 0),
+  background: defaultOnError(array(zBackgroundWork).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0),
+  stopReason: defaultOnError(string2().nullish(), () => void 0)
+})), "stopReason", [
+  "cancelled",
+  "end_turn",
+  "error",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal"
+]), "stopReason");
+var zRequiresActionStateUpdate = object({
+  background: defaultOnError(array(zBackgroundWork).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUnknownStateUpdate = object({
+  background: defaultOnError(array(zBackgroundWork).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zStateUpdate = preserveCustomPayload(union([
+  zRunningStateUpdate.and(object({
+    state: literal("running")
+  })),
+  zIdleStateUpdate.and(object({
+    state: literal("idle")
+  })),
+  zRequiresActionStateUpdate.and(object({
+    state: literal("requires_action")
+  })),
+  zUnknownStateUpdate.and(object({
+    state: literal("unknown")
+  })),
+  excludeKnownTags(object({
+    state: string2()
+  }), "state", ["idle", "requires_action", "running", "unknown"])
+]), "state", ["idle", "requires_action", "running", "unknown"]);
+var zSessionStatusResponse = object({
+  status: zSessionStatus,
+  state: defaultOnError(zStateUpdate.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionOptionsResponse = object({
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).optional(), () => []),
+  availableCommands: defaultOnError(vecSkipError(zAvailableCommand).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionTitleResponse = object({
+  title: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zResumeSessionResponse = object({
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption).optional(), () => []),
+  availableCommands: defaultOnError(vecSkipError(zAvailableCommand).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCloseSessionResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCancelToolCallResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCancelTerminalResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionConfigOptionResponse = object({
+  configOptions: vecSkipError(zSessionConfigOption),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMessageId = string2();
+var zPromptResponse = object({
+  messageId: zMessageId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zExtResponse = unknown();
 var zAgentResponse = union([
   object({
     id: zRequestId,
     result: union([
       zInitializeResponse,
-      zAuthenticateResponse,
+      zLoginAuthResponse,
       zListProvidersResponse,
       zSetProviderResponse,
       zDisableProviderResponse,
-      zLogoutResponse,
+      zLogoutAuthResponse,
       zAuthStatusResponse,
       zNewSessionResponse,
-      zLoadSessionResponse,
       zListSessionsResponse,
       zDeleteSessionResponse,
       zForkSessionResponse,
@@ -8584,44 +8790,92 @@ var zAgentResponse = union([
       zSetSessionTitleResponse,
       zResumeSessionResponse,
       zCloseSessionResponse,
-      zSetSessionModeResponse,
+      zCancelToolCallResponse,
+      zCancelTerminalResponse,
       zSetSessionConfigOptionResponse,
       zPromptResponse,
       zExtResponse
     ])
   }),
   object({
-    id: zRequestId,
+    id: union([wideInt(), string2()]).nullable(),
     error: zError
   })
 ]);
-var zMessageId = string2();
 var zContentChunk = object({
+  messageId: zMessageId,
   content: zContentBlock,
-  messageId: defaultOnError(zMessageId.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zToolCall = object({
+var zUserMessage = object({
+  messageId: zMessageId,
+  content: defaultOnError(vecSkipError(zContentBlock).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAgentMessage = object({
+  messageId: zMessageId,
+  content: defaultOnError(vecSkipError(zContentBlock).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAgentThought = object({
+  messageId: zMessageId,
+  content: defaultOnError(vecSkipError(zContentBlock).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCallContentChunk = object({
   toolCallId: zToolCallId,
-  title: string2(),
-  name: defaultOnError(string2().nullish(), () => void 0),
-  kind: defaultOnError(zToolKind.optional(), () => void 0),
-  status: defaultOnError(zToolCallStatus.optional(), () => void 0),
-  content: defaultOnError(vecSkipError(zToolCallContent).optional(), () => []),
-  locations: defaultOnError(vecSkipError(zToolCallLocation).optional(), () => []),
-  rawInput: defaultOnError(unknown().optional(), () => void 0),
-  rawOutput: defaultOnError(unknown().optional(), () => void 0),
+  content: zToolCallContent,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zTerminalOutput = object({
+  data: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalExitStatus = object({
+  exitCode: defaultOnError(wideInt().nullish(), () => void 0),
+  signal: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalSize = object({
+  cols: int().gte(1).lte(65535),
+  rows: int().gte(1).lte(65535),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalCancelCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalCapabilities = object({
+  cancel: defaultOnError(zTerminalCancelCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalUpdate = object({
+  terminalId: zTerminalId,
+  command: defaultOnError(string2().nullish(), () => void 0),
+  cwd: defaultOnError(zAbsolutePath.nullish(), () => void 0),
+  output: defaultOnError(zTerminalOutput.nullish(), () => void 0),
+  exitStatus: defaultOnError(zTerminalExitStatus.nullish(), () => void 0),
+  size: defaultOnError(zTerminalSize.nullish(), () => void 0),
+  capabilities: defaultOnError(zTerminalCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalOutputChunk = object({
+  terminalId: zTerminalId,
+  data: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanId = string2();
 var zPlanEntryPriority = union([
   literal("high"),
   literal("medium"),
-  literal("low")
+  literal("low"),
+  string2()
 ]);
 var zPlanEntryStatus = union([
   literal("pending"),
   literal("in_progress"),
-  literal("completed")
+  literal("completed"),
+  literal("cancelled"),
+  string2()
 ]);
 var zPlanEntry = object({
   content: string2(),
@@ -8629,30 +8883,29 @@ var zPlanEntry = object({
   status: zPlanEntryStatus,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zPlan = object({
-  entries: requiredDefaultOnError(vecSkipError(zPlanEntry), () => []),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zPlanId = string2();
 var zPlanItems = object({
   planId: zPlanId,
-  entries: requiredDefaultOnError(vecSkipError(zPlanEntry), () => []),
+  entries: vecSkipError(zPlanEntry),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zPlanMarkdown = object({
   planId: zPlanId,
   content: string2(),
-  path: defaultOnError(string2().nullish(), () => void 0),
+  path: defaultOnError(zAbsolutePath.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zPlanUpdateContent = union([
+var zPlanUpdateContent = preserveCustomPayload(union([
   zPlanItems.and(object({
     type: literal("items")
   })),
   zPlanMarkdown.and(object({
     type: literal("markdown")
-  }))
-]);
+  })),
+  excludeKnownTags(object({
+    type: string2(),
+    planId: zPlanId
+  }), "type", ["items", "markdown"])
+]), "type", ["items", "markdown"]);
 var zPlanUpdate = object({
   plan: zPlanUpdateContent,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -8661,32 +8914,17 @@ var zPlanRemoved = object({
   planId: zPlanId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zUnstructuredCommandInput = object({
-  hint: string2(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zAvailableCommandInput = zUnstructuredCommandInput;
-var zAvailableCommand = object({
-  name: string2(),
-  description: string2(),
-  input: defaultOnError(zAvailableCommandInput.nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
 var zAvailableCommandsUpdate = object({
-  availableCommands: requiredDefaultOnError(vecSkipError(zAvailableCommand), () => []),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zCurrentModeUpdate = object({
-  currentModeId: zSessionModeId,
+  availableCommands: vecSkipError(zAvailableCommand),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zConfigOptionUpdate = object({
-  configOptions: requiredDefaultOnError(vecSkipError(zSessionConfigOption), () => []),
+  configOptions: vecSkipError(zSessionConfigOption),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionInfoUpdate = object({
   title: defaultOnError(string2().nullish(), () => void 0),
-  updatedAt: defaultOnError(string2().nullish(), () => void 0),
+  updatedAt: defaultOnError(iso_exports.datetime({ offset: true }).nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zCost = object({
@@ -8722,7 +8960,7 @@ var zCompactionStatus = union([
 ]);
 var zCompactionUpdate = object({
   compactionId: zCompactionId,
-  status: zCompactionStatus,
+  status: defaultOnError(zCompactionStatus.nullish(), () => void 0),
   summary: defaultOnError(vecSkipError(zContentBlock).nullish(), () => void 0),
   error: defaultOnError(string2().nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -8730,6 +8968,9 @@ var zCompactionUpdate = object({
 var zCompactionSummaryChunk = object({
   compactionId: zCompactionId,
   content: zContentBlock,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReplayComplete = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zPromptSuggestion = object({
@@ -8818,87 +9059,14 @@ var zSubagentSessionCapabilities = object({
   cancel: defaultOnError(zSessionCancelCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zRunningStateUpdate = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zErrorStopReason = object({
-  error: defaultOnError(zError.nullish(), () => void 0)
-});
-var zIdleStateUpdate = defaultOnErrorOptionalStringTag(preserveCustomPayload(intersection(union([
-  object({
-    stopReason: literal("end_turn")
-  }),
-  object({
-    stopReason: literal("max_tokens")
-  }),
-  object({
-    stopReason: literal("max_turn_requests")
-  }),
-  object({
-    stopReason: literal("refusal")
-  }),
-  object({
-    stopReason: literal("cancelled")
-  }),
-  zErrorStopReason.and(object({
-    stopReason: literal("error")
-  })),
-  excludeKnownTags(object({
-    stopReason: string2()
-  }), "stopReason", [
-    "cancelled",
-    "end_turn",
-    "error",
-    "max_tokens",
-    "max_turn_requests",
-    "refusal"
-  ]),
-  object({
-    stopReason: _null3().optional()
-  })
-]), object({
-  usage: defaultOnError(zUsage.nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0),
-  stopReason: defaultOnError(string2().nullish(), () => void 0)
-})), "stopReason", [
-  "cancelled",
-  "end_turn",
-  "error",
-  "max_tokens",
-  "max_turn_requests",
-  "refusal"
-]), "stopReason");
-var zRequiresActionStateUpdate = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zUnknownStateUpdate = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zStateUpdate = preserveCustomPayload(union([
-  zRunningStateUpdate.and(object({
-    state: literal("running")
-  })),
-  zIdleStateUpdate.and(object({
-    state: literal("idle")
-  })),
-  zRequiresActionStateUpdate.and(object({
-    state: literal("requires_action")
-  })),
-  zUnknownStateUpdate.and(object({
-    state: literal("unknown")
-  })),
-  excludeKnownTags(object({
-    state: string2()
-  }), "state", ["idle", "requires_action", "running", "unknown"])
-]), "state", ["idle", "requires_action", "running", "unknown"]);
 var zSubagentUpdate = object({
   sessionId: zSessionId,
   title: defaultOnError(string2().nullish(), () => void 0),
   description: defaultOnError(string2().nullish(), () => void 0),
   capabilities: defaultOnError(zSubagentSessionCapabilities.nullish(), () => void 0),
   state: defaultOnError(zStateUpdate.nullish(), () => void 0),
-  cwd: string2().nullish(),
-  additionalDirectories: array(string2()).nullish(),
+  cwd: zAbsolutePath.nullish(),
+  additionalDirectories: array(zAbsolutePath).nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionMessage = object({
@@ -8915,24 +9083,39 @@ var zSessionMessageChunk = object({
   content: zContentBlock,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionUpdate = union([
+var zSessionUpdate = preserveCustomPayload(union([
   zContentChunk.and(object({
     sessionUpdate: literal("user_message_chunk")
+  })),
+  zUserMessage.and(object({
+    sessionUpdate: literal("user_message")
   })),
   zContentChunk.and(object({
     sessionUpdate: literal("agent_message_chunk")
   })),
+  zAgentMessage.and(object({
+    sessionUpdate: literal("agent_message")
+  })),
   zContentChunk.and(object({
     sessionUpdate: literal("agent_thought_chunk")
   })),
-  zToolCall.and(object({
-    sessionUpdate: literal("tool_call")
+  zAgentThought.and(object({
+    sessionUpdate: literal("agent_thought")
+  })),
+  zStateUpdate.and(object({
+    sessionUpdate: literal("state_update")
+  })),
+  zToolCallContentChunk.and(object({
+    sessionUpdate: literal("tool_call_content_chunk")
   })),
   zToolCallUpdate.and(object({
     sessionUpdate: literal("tool_call_update")
   })),
-  zPlan.and(object({
-    sessionUpdate: literal("plan")
+  zTerminalUpdate.and(object({
+    sessionUpdate: literal("terminal_update")
+  })),
+  zTerminalOutputChunk.and(object({
+    sessionUpdate: literal("terminal_output_chunk")
   })),
   zPlanUpdate.and(object({
     sessionUpdate: literal("plan_update")
@@ -8942,9 +9125,6 @@ var zSessionUpdate = union([
   })),
   zAvailableCommandsUpdate.and(object({
     sessionUpdate: literal("available_commands_update")
-  })),
-  zCurrentModeUpdate.and(object({
-    sessionUpdate: literal("current_mode_update")
   })),
   zConfigOptionUpdate.and(object({
     sessionUpdate: literal("config_option_update")
@@ -8964,6 +9144,9 @@ var zSessionUpdate = union([
   zCompactionSummaryChunk.and(object({
     sessionUpdate: literal("compaction_summary_chunk")
   })),
+  zReplayComplete.and(object({
+    sessionUpdate: literal("replay_complete")
+  })),
   zPromptSuggestionsUpdate.and(object({
     sessionUpdate: literal("prompt_suggestions_update")
   })),
@@ -8978,9 +9161,66 @@ var zSessionUpdate = union([
   })),
   zSessionMessageChunk.and(object({
     sessionUpdate: literal("session_message_chunk")
-  }))
+  })),
+  excludeKnownTags(object({
+    sessionUpdate: string2()
+  }), "sessionUpdate", [
+    "agent_message",
+    "agent_message_chunk",
+    "agent_thought",
+    "agent_thought_chunk",
+    "available_commands_update",
+    "compaction_summary_chunk",
+    "compaction_update",
+    "config_option_update",
+    "cursor_update",
+    "notice",
+    "plan_removed",
+    "plan_update",
+    "prompt_suggestions_update",
+    "replay_complete",
+    "session_info_update",
+    "session_message",
+    "session_message_chunk",
+    "state_update",
+    "subagent_update",
+    "terminal_output_chunk",
+    "terminal_update",
+    "tool_call_content_chunk",
+    "tool_call_update",
+    "usage_update",
+    "user_message",
+    "user_message_chunk"
+  ])
+]), "sessionUpdate", [
+  "agent_message",
+  "agent_message_chunk",
+  "agent_thought",
+  "agent_thought_chunk",
+  "available_commands_update",
+  "compaction_summary_chunk",
+  "compaction_update",
+  "config_option_update",
+  "cursor_update",
+  "notice",
+  "plan_removed",
+  "plan_update",
+  "prompt_suggestions_update",
+  "replay_complete",
+  "session_info_update",
+  "session_message",
+  "session_message_chunk",
+  "state_update",
+  "subagent_update",
+  "terminal_output_chunk",
+  "terminal_update",
+  "tool_call_content_chunk",
+  "tool_call_update",
+  "usage_update",
+  "user_message",
+  "user_message_chunk"
 ]);
-var zSessionNotification = object({
+var zUpdateSessionNotification = object({
   sessionId: zSessionId,
   update: zSessionUpdate,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -8998,26 +9238,30 @@ var zExtNotification = unknown();
 var zAgentNotification = object({
   method: string2(),
   params: union([
-    zSessionNotification,
+    zUpdateSessionNotification,
     zCompleteElicitationNotification,
     zAuthStatusUpdateNotification,
     zExtNotification
   ]).nullish()
 });
-var zFileSystemCapabilities = object({
-  readTextFile: defaultOnError(boolean2().optional().default(false), () => false),
-  writeTextFile: defaultOnError(boolean2().optional().default(false), () => false),
+var zTerminalAuthCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zCompactionCapabilities = record(string2(), unknown());
-var zBooleanConfigOptionCapabilities = object({
+var zClientAuthCapabilities = object({
+  terminal: defaultOnError(zTerminalAuthCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionConfigOptionsCapabilities = object({
-  boolean: defaultOnError(zBooleanConfigOptionCapabilities.nullish(), () => void 0),
+var zElicitationFormCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zNoticeCapabilities = record(string2(), unknown());
+var zElicitationUrlCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationCapabilities = object({
+  form: defaultOnError(zElicitationFormCapabilities.nullish(), () => void 0),
+  url: defaultOnError(zElicitationUrlCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zPromptSuggestionsImageCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9033,61 +9277,31 @@ var zPromptSuggestionsCapabilities = object({
   embeddedContext: defaultOnError(zPromptSuggestionsEmbeddedContextCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSessionCursorsCapabilities = record(string2(), unknown());
+var zCommandsSkillCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCommandsCapabilities = object({
+  skill: defaultOnError(zCommandsSkillCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zClientSessionCapabilities = object({
-  compaction: defaultOnError(zCompactionCapabilities.nullish(), () => void 0),
-  configOptions: defaultOnError(zSessionConfigOptionsCapabilities.nullish(), () => void 0),
-  notices: defaultOnError(zNoticeCapabilities.nullish(), () => void 0),
   promptSuggestions: defaultOnError(zPromptSuggestionsCapabilities.nullish(), () => void 0),
-  cursors: defaultOnError(zSessionCursorsCapabilities.nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zSubagentCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zPlanCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zAuthCapabilities = object({
-  terminal: defaultOnError(boolean2().optional().default(false), () => false),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zElicitationFormCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zElicitationUrlCapabilities = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zElicitationCapabilities = object({
-  form: defaultOnError(zElicitationFormCapabilities.nullish(), () => void 0),
-  url: defaultOnError(zElicitationUrlCapabilities.nullish(), () => void 0),
+  commands: defaultOnError(zCommandsCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zClientCapabilities = object({
-  fs: defaultOnError(zFileSystemCapabilities.optional().default({ readTextFile: false, writeTextFile: false }), () => ({ readTextFile: false, writeTextFile: false })),
-  terminal: defaultOnError(boolean2().optional().default(false), () => false),
-  session: defaultOnError(zClientSessionCapabilities.nullish(), () => void 0),
-  subagents: defaultOnError(zSubagentCapabilities.nullish(), () => void 0),
-  plan: defaultOnError(zPlanCapabilities.nullish(), () => void 0),
-  auth: defaultOnError(zAuthCapabilities.optional().default({ terminal: false }), () => ({ terminal: false })),
+  auth: defaultOnError(zClientAuthCapabilities.nullish(), () => void 0),
   elicitation: defaultOnError(zElicitationCapabilities.nullish(), () => void 0),
+  session: defaultOnError(zClientSessionCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zInitializeRequest = object({
   protocolVersion: zProtocolVersion,
-  clientCapabilities: defaultOnError(zClientCapabilities.optional().default({
-    fs: { readTextFile: false, writeTextFile: false },
-    terminal: false,
-    auth: { terminal: false }
-  }), () => ({
-    fs: { readTextFile: false, writeTextFile: false },
-    terminal: false,
-    auth: { terminal: false }
-  })),
-  clientInfo: defaultOnError(zImplementation.nullish(), () => void 0),
+  info: zImplementation,
+  capabilities: defaultOnError(zClientCapabilities.optional().default({}), () => ({})),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zAuthenticateRequest = object({
+var zLoginAuthRequest = object({
   methodId: zAuthMethodId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9097,7 +9311,7 @@ var zListProvidersRequest = object({
 var zSetProviderRequest = object({
   providerId: zProviderId,
   apiType: zLlmProtocol,
-  baseUrl: string2(),
+  baseUrl: url(),
   headers: record(string2(), string2()).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9105,7 +9319,7 @@ var zDisableProviderRequest = object({
   providerId: zProviderId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zLogoutRequest = object({
+var zLogoutAuthRequest = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthStatusRequest = object({
@@ -9118,14 +9332,8 @@ var zHttpHeader = object({
 });
 var zMcpServerHttp = object({
   name: string2(),
-  url: string2(),
-  headers: defaultOnNull(array(zHttpHeader), () => []),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zMcpServerSse = object({
-  name: string2(),
-  url: string2(),
-  headers: defaultOnNull(array(zHttpHeader), () => []),
+  url: url(),
+  headers: defaultOnNull(array(zHttpHeader), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zMcpServerAcp = object({
@@ -9135,23 +9343,25 @@ var zMcpServerAcp = object({
 });
 var zMcpServerStdio = object({
   name: string2(),
-  command: string2(),
-  args: defaultOnNull(array(string2()), () => []),
-  env: defaultOnNull(array(zEnvVariable), () => []),
+  command: zAbsolutePath,
+  args: defaultOnNull(array(string2()), () => []).optional(),
+  env: defaultOnNull(array(zEnvVariable), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zMcpServer = union([
+var zMcpServer = preserveCustomPayload(union([
   zMcpServerHttp.and(object({
     type: literal("http")
-  })),
-  zMcpServerSse.and(object({
-    type: literal("sse")
   })),
   zMcpServerAcp.and(object({
     type: literal("acp")
   })),
-  untaggedFallback(zMcpServerStdio, "type", { allowed: ["stdio"] })
-]);
+  zMcpServerStdio.and(object({
+    type: literal("stdio")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["acp", "http", "stdio"])
+]), "type", ["acp", "http", "stdio"]);
 var zSystemPromptMode = union([
   literal("append"),
   literal("override"),
@@ -9159,34 +9369,30 @@ var zSystemPromptMode = union([
 ]);
 var zSystemPrompt = object({
   mode: zSystemPromptMode,
-  content: array(zContentBlock),
+  content: array(zContentBlock).min(1),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zInitialSessionConfigOption = intersection(union([
+var zInitialSessionConfigOption = preserveCustomPayload(intersection(union([
+  object({
+    type: literal("id"),
+    value: zSessionConfigValueId
+  }),
   object({
     type: literal("boolean"),
     value: boolean2()
   }),
-  untaggedFallback(object({
-    value: zSessionConfigValueId
-  }), "type", { reserved: ["boolean"] })
+  excludeKnownTags(object({
+    type: string2(),
+    value: unknown()
+  }), "type", ["boolean", "id"])
 ]), object({
   configId: zSessionConfigId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-}));
+})), "type", ["boolean", "id"]);
 var zNewSessionRequest = object({
-  cwd: string2(),
-  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
-  mcpServers: defaultOnNull(array(zMcpServer), () => []),
-  systemPrompt: zSystemPrompt.nullish(),
-  configOptions: defaultOnNull(array(zInitialSessionConfigOption), () => []).optional(),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zLoadSessionRequest = object({
-  mcpServers: defaultOnNull(array(zMcpServer), () => []),
-  cwd: string2(),
-  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
-  sessionId: zSessionId,
+  cwd: zAbsolutePath,
+  additionalDirectories: defaultOnNull(array(zAbsolutePath), () => []).optional(),
+  mcpServers: defaultOnNull(array(zMcpServer), () => []).optional(),
   systemPrompt: zSystemPrompt.nullish(),
   configOptions: defaultOnNull(array(zInitialSessionConfigOption), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -9198,8 +9404,8 @@ var zSessionArchiveFilter = union([
   string2()
 ]);
 var zListSessionsRequest = object({
-  cwd: string2().nullish(),
-  cursor: string2().nullish(),
+  cwd: zAbsolutePath.nullish(),
+  cursor: zSessionListCursor.nullish(),
   archived: zSessionArchiveFilter.nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9210,8 +9416,8 @@ var zDeleteSessionRequest = object({
 var zForkSessionRequest = object({
   sessionId: zSessionId,
   cursorId: zCursorId.nullish(),
-  cwd: string2(),
-  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  cwd: zAbsolutePath,
+  additionalDirectories: defaultOnNull(array(zAbsolutePath), () => []).optional(),
   mcpServers: defaultOnNull(array(zMcpServer), () => []).optional(),
   systemPrompt: zSystemPrompt.nullish(),
   configOptions: defaultOnNull(array(zInitialSessionConfigOption), () => []).optional(),
@@ -9230,8 +9436,8 @@ var zSessionStatusRequest = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionOptionsRequest = object({
-  cwd: string2(),
-  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  cwd: zAbsolutePath,
+  additionalDirectories: defaultOnNull(array(zAbsolutePath), () => []).optional(),
   sessionId: zSessionId.nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9240,11 +9446,23 @@ var zSetSessionTitleRequest = object({
   title: string2(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zReplayFromStart = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReplayFrom = preserveCustomPayload(union([
+  zReplayFromStart.and(object({
+    type: literal("start")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["start"])
+]), "type", ["start"]);
 var zResumeSessionRequest = object({
   sessionId: zSessionId,
-  cwd: string2(),
-  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  cwd: zAbsolutePath,
+  additionalDirectories: defaultOnNull(array(zAbsolutePath), () => []).optional(),
   mcpServers: defaultOnNull(array(zMcpServer), () => []).optional(),
+  replayFrom: zReplayFrom.nullish(),
   systemPrompt: zSystemPrompt.nullish(),
   configOptions: defaultOnNull(array(zInitialSessionConfigOption), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -9253,27 +9471,39 @@ var zCloseSessionRequest = object({
   sessionId: zSessionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSetSessionModeRequest = object({
+var zCancelToolCallRequest = object({
   sessionId: zSessionId,
-  modeId: zSessionModeId,
+  toolCallId: zToolCallId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zSetSessionConfigOptionRequest = intersection(union([
+var zCancelTerminalRequest = object({
+  sessionId: zSessionId,
+  terminalId: zTerminalId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionConfigOptionRequest = preserveCustomPayload(intersection(union([
+  object({
+    type: literal("id"),
+    value: zSessionConfigValueId
+  }),
   object({
     type: literal("boolean"),
     value: boolean2()
   }),
-  untaggedFallback(object({
-    value: zSessionConfigValueId
-  }), "type", { reserved: ["boolean"] })
+  excludeKnownTags(object({
+    type: string2(),
+    value: unknown()
+  }), "type", ["boolean", "id"])
 ]), object({
   sessionId: zSessionId,
   configId: zSessionConfigId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-}));
+})), "type", ["boolean", "id"]);
+var zIdempotencyKey = string2().min(1).max(255);
 var zPromptRequest = object({
   sessionId: zSessionId,
-  prompt: array(zContentBlock),
+  prompt: array(zContentBlock).min(1),
+  idempotencyKey: zIdempotencyKey.nullish(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zClientRequest = object({
@@ -9281,14 +9511,13 @@ var zClientRequest = object({
   method: string2(),
   params: union([
     zInitializeRequest,
-    zAuthenticateRequest,
+    zLoginAuthRequest,
     zListProvidersRequest,
     zSetProviderRequest,
     zDisableProviderRequest,
-    zLogoutRequest,
+    zLogoutAuthRequest,
     zAuthStatusRequest,
     zNewSessionRequest,
-    zLoadSessionRequest,
     zListSessionsRequest,
     zDeleteSessionRequest,
     zForkSessionRequest,
@@ -9299,63 +9528,33 @@ var zClientRequest = object({
     zSetSessionTitleRequest,
     zResumeSessionRequest,
     zCloseSessionRequest,
-    zSetSessionModeRequest,
+    zCancelToolCallRequest,
+    zCancelTerminalRequest,
     zSetSessionConfigOptionRequest,
     zPromptRequest,
     zExtRequest
   ]).nullish()
 });
-var zWriteTextFileResponse = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zReadTextFileResponse = object({
-  content: string2(),
+var zCancelledPermissionOutcome = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSelectedPermissionOutcome = object({
   optionId: zPermissionOptionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zRequestPermissionOutcome = union([
-  object({
+var zRequestPermissionOutcome = preserveCustomPayload(union([
+  zCancelledPermissionOutcome.and(object({
     outcome: literal("cancelled")
-  }),
+  })),
   zSelectedPermissionOutcome.and(object({
     outcome: literal("selected")
-  }))
-]);
+  })),
+  excludeKnownTags(object({
+    outcome: string2()
+  }), "outcome", ["cancelled", "selected"])
+]), "outcome", ["cancelled", "selected"]);
 var zRequestPermissionResponse = object({
   outcome: zRequestPermissionOutcome,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zCreateTerminalResponse = object({
-  terminalId: zTerminalId,
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zTerminalExitStatus = object({
-  exitCode: defaultOnError(int().gte(0).max(4294967295, {
-    error: "Invalid value: Expected uint32 to be <= 4294967295"
-  }).nullish(), () => void 0),
-  signal: defaultOnError(string2().nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zTerminalOutputResponse = object({
-  output: string2(),
-  truncated: boolean2(),
-  exitStatus: defaultOnError(zTerminalExitStatus.nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zReleaseTerminalResponse = object({
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zWaitForTerminalExitResponse = object({
-  exitCode: defaultOnError(int().gte(0).max(4294967295, {
-    error: "Invalid value: Expected uint32 to be <= 4294967295"
-  }).nullish(), () => void 0),
-  signal: defaultOnError(string2().nullish(), () => void 0),
-  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
-});
-var zKillTerminalResponse = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zElicitationContentValue = union([
@@ -9363,7 +9562,8 @@ var zElicitationContentValue = union([
   wideInt(),
   number2(),
   boolean2(),
-  array(string2())
+  array(string2()),
+  unknown()
 ]);
 var zElicitationAcceptAction = object({
   content: record(string2(), zElicitationContentValue).nullish()
@@ -9407,25 +9607,18 @@ var zClientResponse = union([
   object({
     id: zRequestId,
     result: union([
-      zWriteTextFileResponse,
-      zReadTextFileResponse,
       zRequestPermissionResponse,
-      zCreateTerminalResponse,
-      zTerminalOutputResponse,
-      zReleaseTerminalResponse,
-      zWaitForTerminalExitResponse,
-      zKillTerminalResponse,
       zCreateElicitationResponse,
       zMessageMcpResponse,
       zExtResponse
     ])
   }),
   object({
-    id: zRequestId,
+    id: union([wideInt(), string2()]).nullable(),
     error: zError
   })
 ]);
-var zCancelNotification = object({
+var zCancelSessionNotification = object({
   sessionId: zSessionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -9438,7 +9631,11 @@ var zMessageMcpNotification = object({
 });
 var zClientNotification = object({
   method: string2(),
-  params: union([zCancelNotification, zMessageMcpNotification, zExtNotification]).nullish()
+  params: union([
+    zCancelSessionNotification,
+    zMessageMcpNotification,
+    zExtNotification
+  ]).nullish()
 });
 var zCancelRequestNotification = object({
   requestId: zRequestId,
@@ -9463,7 +9660,7 @@ var zProxyResponse = union([
     result: union([zInitializeProxyResponse, zProxySuccessorResponse])
   }),
   object({
-    id: zRequestId,
+    id: union([wideInt(), string2()]).nullable(),
     error: zError
   })
 ]);
@@ -9476,6 +9673,384 @@ var zProxyNotification = object({
   method: string2(),
   params: zProxySuccessorNotification.nullish()
 });
+
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/guards.gen.js
+function tagOf(value, key) {
+  return typeof value === "object" && value !== null ? value[key] : void 0;
+}
+var zGuardRequestPermissionSubjectToolCall = zToolCallPermissionSubject.and(object({ type: literal("tool_call") }));
+var zGuardRequestPermissionSubjectCommand = zCommandPermissionSubject.and(object({
+  toolCallId: zToolCallId.nullish(),
+  terminalId: zTerminalId.nullish()
+})).and(object({ type: literal("command") }));
+var zGuardToolCallContentContent = zContent.and(object({ type: literal("content") }));
+var zGuardToolCallContentDiff = zDiff.and(object({ patch: zDiffPatch.nullish() })).and(object({ type: literal("diff") }));
+var zGuardToolCallContentTerminal = zTerminal.and(object({ type: literal("terminal") }));
+var zGuardToolCallContentSession = zSessionReference.and(object({ type: literal("session") }));
+var zGuardContentBlockText = zTextContent.and(object({ annotations: zAnnotations.nullish() })).and(object({ type: literal("text") }));
+var zGuardContentBlockImage = zImageContent.and(object({ annotations: zAnnotations.nullish() })).and(object({ type: literal("image") }));
+var zGuardContentBlockAudio = zAudioContent.and(object({ annotations: zAnnotations.nullish() })).and(object({ type: literal("audio") }));
+var zGuardContentBlockResourceLink = zResourceLink.and(object({
+  mimeType: zMediaType.nullish(),
+  annotations: zAnnotations.nullish()
+})).and(object({ type: literal("resource_link") }));
+var zGuardContentBlockResource = zEmbeddedResource.and(object({ annotations: zAnnotations.nullish() })).and(object({ type: literal("resource") }));
+var zGuardContentBlockSkill = zSkillReference.and(object({ type: literal("skill") }));
+var zGuardDiffChangeAdd = zDiffPathChange.and(object({ operation: literal("add") }));
+var zGuardDiffChangeDelete = zDiffPathChange.and(object({ operation: literal("delete") }));
+var zGuardDiffChangeModify = zDiffPathChange.and(object({ operation: literal("modify") }));
+var zGuardDiffChangeMove = zDiffPathPairChange.and(object({ operation: literal("move") }));
+var zGuardDiffChangeCopy = zDiffPathPairChange.and(object({ operation: literal("copy") }));
+var zGuardCreateElicitationRequestForm = zElicitationFormMode.and(object({ mode: literal("form") })).and(object({ message: string2() }));
+var zGuardCreateElicitationRequestUrl = zElicitationUrlMode.and(object({ mode: literal("url") })).and(object({ message: string2() }));
+var zGuardCreateElicitationRequestCustom = exactlyOneByRequiredKeys([zElicitationSessionScope, zElicitationRequestScope], [["sessionId"], ["requestId"]]).and(object({ message: string2() }));
+var zGuardElicitationPropertySchemaString = zStringPropertySchema.and(object({ type: literal("string") }));
+var zGuardElicitationPropertySchemaNumber = zNumberPropertySchema.and(object({ type: literal("number") }));
+var zGuardElicitationPropertySchemaInteger = zIntegerPropertySchema.and(object({ type: literal("integer") }));
+var zGuardElicitationPropertySchemaBoolean = zBooleanPropertySchema.and(object({ type: literal("boolean") }));
+var zGuardElicitationPropertySchemaArray = zMultiSelectPropertySchema.and(object({ type: literal("array") }));
+var zGuardMultiSelectItemsString = zStringMultiSelectItems.and(object({ type: literal("string") }));
+var zGuardAuthMethodTerminal = zAuthMethodTerminal.and(object({ type: literal("terminal") }));
+var zGuardAuthMethodAgent = zAuthMethodAgent.and(object({ type: literal("agent") }));
+var zGuardAuthMethodCustom = object({
+  methodId: zAuthMethodId,
+  name: string2()
+});
+var zGuardSessionConfigOptionSelect = zSessionConfigSelect.and(object({ type: literal("select") })).and(object({ configId: zSessionConfigId, name: string2() }));
+var zGuardSessionConfigOptionBoolean = zSessionConfigBoolean.and(object({ type: literal("boolean") })).and(object({ configId: zSessionConfigId, name: string2() }));
+var zGuardSessionConfigOptionCustom = object({
+  configId: zSessionConfigId,
+  name: string2()
+});
+var zGuardAvailableCommandCommand = zCommand.and(object({ input: zAvailableCommandInput.nullish() })).and(object({ type: literal("command") }));
+var zGuardAvailableCommandSkill = zSkill.and(object({ path: zAbsolutePath.nullish() })).and(object({ type: literal("skill") }));
+var zGuardAvailableCommandCustom = object({
+  name: string2(),
+  description: string2()
+});
+var zGuardAvailableCommandInputText = zTextCommandInput.and(object({ type: literal("text") }));
+var zGuardStateUpdateRunning = zRunningStateUpdate.and(object({ state: literal("running") }));
+var zGuardStateUpdateIdle = zIdleStateUpdate.and(object({ usage: zUsage.nullish() })).and(object({ state: literal("idle") }));
+var zGuardStateUpdateRequiresAction = zRequiresActionStateUpdate.and(object({ state: literal("requires_action") }));
+var zGuardStateUpdateUnknown = zUnknownStateUpdate.and(object({ state: literal("unknown") }));
+var zGuardBackgroundWorkTerminal = zBackgroundTerminal.and(object({ type: literal("terminal") }));
+var zGuardBackgroundWorkToolCall = zBackgroundToolCall.and(object({ type: literal("tool_call") }));
+var zGuardBackgroundWorkSubagent = zBackgroundSubagent.and(object({ type: literal("subagent") }));
+var zGuardIdleStateUpdateEndTurn = object({
+  stopReason: literal("end_turn")
+});
+var zGuardIdleStateUpdateMaxTokens = object({
+  stopReason: literal("max_tokens")
+});
+var zGuardIdleStateUpdateMaxTurnRequests = object({
+  stopReason: literal("max_turn_requests")
+});
+var zGuardIdleStateUpdateRefusal = object({
+  stopReason: literal("refusal")
+});
+var zGuardIdleStateUpdateCancelled = object({
+  stopReason: literal("cancelled")
+});
+var zGuardIdleStateUpdateError = zErrorStopReason.and(object({ error: zError.nullish() })).and(object({ stopReason: literal("error") }));
+var zGuardIdleStateUpdateNone = object({ stopReason: _null3().optional() });
+var zGuardSessionUpdateUserMessageChunk = zContentChunk.and(object({ sessionUpdate: literal("user_message_chunk") }));
+var zGuardSessionUpdateUserMessage = zUserMessage.and(object({ sessionUpdate: literal("user_message") }));
+var zGuardSessionUpdateAgentMessageChunk = zContentChunk.and(object({ sessionUpdate: literal("agent_message_chunk") }));
+var zGuardSessionUpdateAgentMessage = zAgentMessage.and(object({ sessionUpdate: literal("agent_message") }));
+var zGuardSessionUpdateAgentThoughtChunk = zContentChunk.and(object({ sessionUpdate: literal("agent_thought_chunk") }));
+var zGuardSessionUpdateAgentThought = zAgentThought.and(object({ sessionUpdate: literal("agent_thought") }));
+var zGuardSessionUpdateStateUpdate = zStateUpdate.and(object({ sessionUpdate: literal("state_update") }));
+var zGuardSessionUpdateToolCallContentChunk = zToolCallContentChunk.and(object({ sessionUpdate: literal("tool_call_content_chunk") }));
+var zGuardSessionUpdateToolCallUpdate = zToolCallUpdate.and(object({
+  kind: zToolKind.nullish(),
+  status: zToolCallStatus.nullish(),
+  capabilities: zToolCallCapabilities.nullish()
+})).and(object({ sessionUpdate: literal("tool_call_update") }));
+var zGuardSessionUpdateTerminalUpdate = zTerminalUpdate.and(object({
+  cwd: zAbsolutePath.nullish(),
+  output: zTerminalOutput.nullish(),
+  exitStatus: zTerminalExitStatus.nullish(),
+  size: zTerminalSize.nullish(),
+  capabilities: zTerminalCapabilities.nullish()
+})).and(object({ sessionUpdate: literal("terminal_update") }));
+var zGuardSessionUpdateTerminalOutputChunk = zTerminalOutputChunk.and(object({ sessionUpdate: literal("terminal_output_chunk") }));
+var zGuardSessionUpdatePlanUpdate = zPlanUpdate.and(object({ sessionUpdate: literal("plan_update") }));
+var zGuardSessionUpdatePlanRemoved = zPlanRemoved.and(object({ sessionUpdate: literal("plan_removed") }));
+var zGuardSessionUpdateAvailableCommandsUpdate = zAvailableCommandsUpdate.and(object({ sessionUpdate: literal("available_commands_update") }));
+var zGuardSessionUpdateConfigOptionUpdate = zConfigOptionUpdate.and(object({ sessionUpdate: literal("config_option_update") }));
+var zGuardSessionUpdateSessionInfoUpdate = zSessionInfoUpdate.and(object({ sessionUpdate: literal("session_info_update") }));
+var zGuardSessionUpdateUsageUpdate = zUsageUpdate.and(object({ cost: zCost.nullish() })).and(object({ sessionUpdate: literal("usage_update") }));
+var zGuardSessionUpdateNotice = zNotice.and(object({ sessionUpdate: literal("notice") }));
+var zGuardSessionUpdateCompactionUpdate = zCompactionUpdate.and(object({ status: zCompactionStatus.nullish() })).and(object({ sessionUpdate: literal("compaction_update") }));
+var zGuardSessionUpdateCompactionSummaryChunk = zCompactionSummaryChunk.and(object({ sessionUpdate: literal("compaction_summary_chunk") }));
+var zGuardSessionUpdateReplayComplete = zReplayComplete.and(object({ sessionUpdate: literal("replay_complete") }));
+var zGuardSessionUpdatePromptSuggestionsUpdate = zPromptSuggestionsUpdate.and(object({ sessionUpdate: literal("prompt_suggestions_update") }));
+var zGuardSessionUpdateCursorUpdate = zCursorUpdate.and(object({ capabilities: zCursorCapabilities.nullish() })).and(object({ sessionUpdate: literal("cursor_update") }));
+var zGuardSessionUpdateSubagentUpdate = zSubagentUpdate.and(object({
+  capabilities: zSubagentSessionCapabilities.nullish(),
+  state: zStateUpdate.nullish()
+})).and(object({ sessionUpdate: literal("subagent_update") }));
+var zGuardSessionUpdateSessionMessage = zSessionMessage.and(object({
+  senderSessionId: zSessionId.nullish(),
+  recipientSessionId: zSessionId.nullish(),
+  senderMessageId: zMessageId.nullish(),
+  recipientMessageId: zMessageId.nullish()
+})).and(object({ sessionUpdate: literal("session_message") }));
+var zGuardSessionUpdateSessionMessageChunk = zSessionMessageChunk.and(object({ sessionUpdate: literal("session_message_chunk") }));
+var zGuardPlanUpdateContentItems = zPlanItems.and(object({ type: literal("items") }));
+var zGuardPlanUpdateContentMarkdown = zPlanMarkdown.and(object({ path: zAbsolutePath.nullish() })).and(object({ type: literal("markdown") }));
+var zGuardPlanUpdateContentCustom = object({ planId: zPlanId });
+var zGuardCursorAnchorUserMessage = zCursorMessageAnchor.and(object({ type: literal("user_message") }));
+var zGuardCursorAnchorAgentMessage = zCursorMessageAnchor.and(object({ type: literal("agent_message") }));
+var zGuardCursorAnchorAgentThought = zCursorMessageAnchor.and(object({ type: literal("agent_thought") }));
+var zGuardCursorAnchorSessionMessage = zCursorMessageAnchor.and(object({ type: literal("session_message") }));
+var zGuardCursorAnchorToolCall = zCursorToolCallAnchor.and(object({ type: literal("tool_call") }));
+var zGuardCursorAnchorCompaction = zCursorCompactionAnchor.and(object({ type: literal("compaction") }));
+var zGuardMcpServerHttp = zMcpServerHttp.and(object({ type: literal("http") }));
+var zGuardMcpServerAcp = zMcpServerAcp.and(object({ type: literal("acp") }));
+var zGuardMcpServerStdio = zMcpServerStdio.and(object({ type: literal("stdio") }));
+var zGuardInitialSessionConfigOptionId = object({ type: literal("id") }).and(object({ value: zSessionConfigValueId })).and(object({ configId: zSessionConfigId }));
+var zGuardInitialSessionConfigOptionBoolean = object({ type: literal("boolean") }).and(object({ value: boolean2() })).and(object({ configId: zSessionConfigId }));
+var zGuardInitialSessionConfigOptionCustom = object({ value: unknown() }).and(object({ configId: zSessionConfigId }));
+var zGuardReplayFromStart = zReplayFromStart.and(object({ type: literal("start") }));
+var zGuardSetSessionConfigOptionRequestId = object({ type: literal("id") }).and(object({ value: zSessionConfigValueId })).and(object({
+  sessionId: zSessionId,
+  configId: zSessionConfigId
+}));
+var zGuardSetSessionConfigOptionRequestBoolean = object({ type: literal("boolean") }).and(object({ value: boolean2() })).and(object({
+  sessionId: zSessionId,
+  configId: zSessionConfigId
+}));
+var zGuardSetSessionConfigOptionRequestCustom = object({ value: unknown() }).and(object({
+  sessionId: zSessionId,
+  configId: zSessionConfigId
+}));
+var zGuardRequestPermissionOutcomeCancelled = zCancelledPermissionOutcome.and(object({ outcome: literal("cancelled") }));
+var zGuardRequestPermissionOutcomeSelected = zSelectedPermissionOutcome.and(object({ outcome: literal("selected") }));
+var zGuardCreateElicitationResponseAccept = zElicitationAcceptAction.and(object({ action: literal("accept") }));
+var zGuardCreateElicitationResponseDecline = object({
+  action: literal("decline")
+});
+var zGuardCreateElicitationResponseCancel = object({
+  action: literal("cancel")
+});
+var ToolCallContent = {
+  /** Narrow to the `content` variant, validating its payload. */
+  isContent(value) {
+    return tagOf(value, "type") === "content" && zGuardToolCallContentContent.safeParse(value).success;
+  },
+  /** Narrow to the `diff` variant, validating its payload. */
+  isDiff(value) {
+    return tagOf(value, "type") === "diff" && zGuardToolCallContentDiff.safeParse(value).success;
+  },
+  /** Narrow to the `terminal` variant, validating its payload. */
+  isTerminal(value) {
+    return tagOf(value, "type") === "terminal" && zGuardToolCallContentTerminal.safeParse(value).success;
+  },
+  /** Narrow to the `session` variant, validating its payload. */
+  isSession(value) {
+    return tagOf(value, "type") === "session" && zGuardToolCallContentSession.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `type` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "type");
+    return typeof tag === "string" && !["content", "diff", "session", "terminal"].includes(tag);
+  }
+};
+var ContentBlock = {
+  /** Narrow to the `text` variant, validating its payload. */
+  isText(value) {
+    return tagOf(value, "type") === "text" && zGuardContentBlockText.safeParse(value).success;
+  },
+  /** Narrow to the `image` variant, validating its payload. */
+  isImage(value) {
+    return tagOf(value, "type") === "image" && zGuardContentBlockImage.safeParse(value).success;
+  },
+  /** Narrow to the `audio` variant, validating its payload. */
+  isAudio(value) {
+    return tagOf(value, "type") === "audio" && zGuardContentBlockAudio.safeParse(value).success;
+  },
+  /** Narrow to the `resource_link` variant, validating its payload. */
+  isResourceLink(value) {
+    return tagOf(value, "type") === "resource_link" && zGuardContentBlockResourceLink.safeParse(value).success;
+  },
+  /** Narrow to the `resource` variant, validating its payload. */
+  isResource(value) {
+    return tagOf(value, "type") === "resource" && zGuardContentBlockResource.safeParse(value).success;
+  },
+  /** Narrow to the `skill` variant, validating its payload. */
+  isSkill(value) {
+    return tagOf(value, "type") === "skill" && zGuardContentBlockSkill.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `type` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "type");
+    return typeof tag === "string" && ![
+      "audio",
+      "image",
+      "resource",
+      "resource_link",
+      "skill",
+      "text"
+    ].includes(tag);
+  }
+};
+var SessionUpdate = {
+  /** Narrow to the `user_message_chunk` variant, validating its payload. */
+  isUserMessageChunk(value) {
+    return tagOf(value, "sessionUpdate") === "user_message_chunk" && zGuardSessionUpdateUserMessageChunk.safeParse(value).success;
+  },
+  /** Narrow to the `user_message` variant, validating its payload. */
+  isUserMessage(value) {
+    return tagOf(value, "sessionUpdate") === "user_message" && zGuardSessionUpdateUserMessage.safeParse(value).success;
+  },
+  /** Narrow to the `agent_message_chunk` variant, validating its payload. */
+  isAgentMessageChunk(value) {
+    return tagOf(value, "sessionUpdate") === "agent_message_chunk" && zGuardSessionUpdateAgentMessageChunk.safeParse(value).success;
+  },
+  /** Narrow to the `agent_message` variant, validating its payload. */
+  isAgentMessage(value) {
+    return tagOf(value, "sessionUpdate") === "agent_message" && zGuardSessionUpdateAgentMessage.safeParse(value).success;
+  },
+  /** Narrow to the `agent_thought_chunk` variant, validating its payload. */
+  isAgentThoughtChunk(value) {
+    return tagOf(value, "sessionUpdate") === "agent_thought_chunk" && zGuardSessionUpdateAgentThoughtChunk.safeParse(value).success;
+  },
+  /** Narrow to the `agent_thought` variant, validating its payload. */
+  isAgentThought(value) {
+    return tagOf(value, "sessionUpdate") === "agent_thought" && zGuardSessionUpdateAgentThought.safeParse(value).success;
+  },
+  /** Narrow to the `state_update` variant, validating its payload. */
+  isStateUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "state_update" && zGuardSessionUpdateStateUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `tool_call_content_chunk` variant, validating its payload. */
+  isToolCallContentChunk(value) {
+    return tagOf(value, "sessionUpdate") === "tool_call_content_chunk" && zGuardSessionUpdateToolCallContentChunk.safeParse(value).success;
+  },
+  /** Narrow to the `tool_call_update` variant, validating its payload. */
+  isToolCallUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "tool_call_update" && zGuardSessionUpdateToolCallUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `terminal_update` variant, validating its payload. */
+  isTerminalUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "terminal_update" && zGuardSessionUpdateTerminalUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `terminal_output_chunk` variant, validating its payload. */
+  isTerminalOutputChunk(value) {
+    return tagOf(value, "sessionUpdate") === "terminal_output_chunk" && zGuardSessionUpdateTerminalOutputChunk.safeParse(value).success;
+  },
+  /** Narrow to the `plan_update` variant, validating its payload. */
+  isPlanUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "plan_update" && zGuardSessionUpdatePlanUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `plan_removed` variant, validating its payload. */
+  isPlanRemoved(value) {
+    return tagOf(value, "sessionUpdate") === "plan_removed" && zGuardSessionUpdatePlanRemoved.safeParse(value).success;
+  },
+  /** Narrow to the `available_commands_update` variant, validating its payload. */
+  isAvailableCommandsUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "available_commands_update" && zGuardSessionUpdateAvailableCommandsUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `config_option_update` variant, validating its payload. */
+  isConfigOptionUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "config_option_update" && zGuardSessionUpdateConfigOptionUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `session_info_update` variant, validating its payload. */
+  isSessionInfoUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "session_info_update" && zGuardSessionUpdateSessionInfoUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `usage_update` variant, validating its payload. */
+  isUsageUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "usage_update" && zGuardSessionUpdateUsageUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `notice` variant, validating its payload. */
+  isNotice(value) {
+    return tagOf(value, "sessionUpdate") === "notice" && zGuardSessionUpdateNotice.safeParse(value).success;
+  },
+  /** Narrow to the `compaction_update` variant, validating its payload. */
+  isCompactionUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "compaction_update" && zGuardSessionUpdateCompactionUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `compaction_summary_chunk` variant, validating its payload. */
+  isCompactionSummaryChunk(value) {
+    return tagOf(value, "sessionUpdate") === "compaction_summary_chunk" && zGuardSessionUpdateCompactionSummaryChunk.safeParse(value).success;
+  },
+  /** Narrow to the `replay_complete` variant, validating its payload. */
+  isReplayComplete(value) {
+    return tagOf(value, "sessionUpdate") === "replay_complete" && zGuardSessionUpdateReplayComplete.safeParse(value).success;
+  },
+  /** Narrow to the `prompt_suggestions_update` variant, validating its payload. */
+  isPromptSuggestionsUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "prompt_suggestions_update" && zGuardSessionUpdatePromptSuggestionsUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `cursor_update` variant, validating its payload. */
+  isCursorUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "cursor_update" && zGuardSessionUpdateCursorUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `subagent_update` variant, validating its payload. */
+  isSubagentUpdate(value) {
+    return tagOf(value, "sessionUpdate") === "subagent_update" && zGuardSessionUpdateSubagentUpdate.safeParse(value).success;
+  },
+  /** Narrow to the `session_message` variant, validating its payload. */
+  isSessionMessage(value) {
+    return tagOf(value, "sessionUpdate") === "session_message" && zGuardSessionUpdateSessionMessage.safeParse(value).success;
+  },
+  /** Narrow to the `session_message_chunk` variant, validating its payload. */
+  isSessionMessageChunk(value) {
+    return tagOf(value, "sessionUpdate") === "session_message_chunk" && zGuardSessionUpdateSessionMessageChunk.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `sessionUpdate` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "sessionUpdate");
+    return typeof tag === "string" && ![
+      "agent_message",
+      "agent_message_chunk",
+      "agent_thought",
+      "agent_thought_chunk",
+      "available_commands_update",
+      "compaction_summary_chunk",
+      "compaction_update",
+      "config_option_update",
+      "cursor_update",
+      "notice",
+      "plan_removed",
+      "plan_update",
+      "prompt_suggestions_update",
+      "replay_complete",
+      "session_info_update",
+      "session_message",
+      "session_message_chunk",
+      "state_update",
+      "subagent_update",
+      "terminal_output_chunk",
+      "terminal_update",
+      "tool_call_content_chunk",
+      "tool_call_update",
+      "usage_update",
+      "user_message",
+      "user_message_chunk"
+    ].includes(tag);
+  }
+};
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
 function parseParams(parser, params) {
@@ -9529,6 +10104,1751 @@ function registerAppNotification(builder, spec, context, handler) {
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
 var connectionContextOf = /* @__PURE__ */ Symbol("connectionContextOf");
+
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
+var zRequestId2 = union([wideInt(), string2()]).nullable();
+var zSessionId2 = string2();
+var zWriteTextFileRequest = object({
+  sessionId: zSessionId2,
+  path: string2(),
+  content: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReadTextFileRequest = object({
+  sessionId: zSessionId2,
+  path: string2(),
+  line: int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(),
+  limit: int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCallId2 = string2();
+var zToolKind2 = union([
+  literal("read"),
+  literal("edit"),
+  literal("delete"),
+  literal("move"),
+  literal("search"),
+  literal("execute"),
+  literal("think"),
+  literal("fetch"),
+  literal("switch_mode"),
+  literal("other")
+]);
+var zToolCallStatus2 = union([
+  literal("pending"),
+  literal("in_progress"),
+  literal("completed"),
+  literal("failed")
+]);
+var zRole2 = union([literal("assistant"), literal("user")]);
+var zAnnotations2 = object({
+  audience: defaultOnError(vecSkipError(zRole2).nullish(), () => void 0),
+  lastModified: defaultOnError(string2().nullish(), () => void 0),
+  priority: defaultOnError(number2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTextContent2 = object({
+  annotations: defaultOnError(zAnnotations2.nullish(), () => void 0),
+  text: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zImageContent2 = object({
+  annotations: defaultOnError(zAnnotations2.nullish(), () => void 0),
+  data: string2(),
+  mimeType: string2(),
+  uri: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAudioContent2 = object({
+  annotations: defaultOnError(zAnnotations2.nullish(), () => void 0),
+  data: string2(),
+  mimeType: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zResourceLink2 = object({
+  annotations: defaultOnError(zAnnotations2.nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  mimeType: defaultOnError(string2().nullish(), () => void 0),
+  name: string2(),
+  size: defaultOnError(wideInt().nullish(), () => void 0),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  uri: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTextResourceContents2 = object({
+  mimeType: defaultOnError(string2().nullish(), () => void 0),
+  text: string2(),
+  uri: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zBlobResourceContents2 = object({
+  blob: string2(),
+  mimeType: defaultOnError(string2().nullish(), () => void 0),
+  uri: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zEmbeddedResourceResource2 = union([
+  zTextResourceContents2,
+  zBlobResourceContents2
+]);
+var zEmbeddedResource2 = object({
+  annotations: defaultOnError(zAnnotations2.nullish(), () => void 0),
+  resource: zEmbeddedResourceResource2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zContentBlock2 = union([
+  zTextContent2.and(object({
+    type: literal("text")
+  })),
+  zImageContent2.and(object({
+    type: literal("image")
+  })),
+  zAudioContent2.and(object({
+    type: literal("audio")
+  })),
+  zResourceLink2.and(object({
+    type: literal("resource_link")
+  })),
+  zEmbeddedResource2.and(object({
+    type: literal("resource")
+  }))
+]);
+var zContent2 = object({
+  content: zContentBlock2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zDiff2 = object({
+  path: string2(),
+  oldText: defaultOnError(string2().nullish(), () => void 0),
+  newText: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalId2 = string2();
+var zTerminal2 = object({
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionReference2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCallContent2 = union([
+  zContent2.and(object({
+    type: literal("content")
+  })),
+  zDiff2.and(object({
+    type: literal("diff")
+  })),
+  zTerminal2.and(object({
+    type: literal("terminal")
+  })),
+  zSessionReference2.and(object({
+    type: literal("session")
+  }))
+]);
+var zToolCallLocation2 = object({
+  path: string2(),
+  line: defaultOnError(int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCallUpdate2 = object({
+  toolCallId: zToolCallId2,
+  kind: defaultOnError(zToolKind2.nullish(), () => void 0),
+  status: defaultOnError(zToolCallStatus2.nullish(), () => void 0),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  name: defaultOnError(string2().nullish(), () => void 0),
+  content: defaultOnError(vecSkipError(zToolCallContent2).nullish(), () => void 0),
+  locations: defaultOnError(vecSkipError(zToolCallLocation2).nullish(), () => void 0),
+  rawInput: defaultOnError(unknown().optional(), () => void 0),
+  rawOutput: defaultOnError(unknown().optional(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPermissionOptionId2 = string2();
+var zPermissionOptionKind2 = union([
+  literal("allow_once"),
+  literal("allow_always"),
+  literal("reject_once"),
+  literal("reject_always")
+]);
+var zPermissionOption2 = object({
+  optionId: zPermissionOptionId2,
+  name: string2(),
+  kind: zPermissionOptionKind2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zRequestPermissionRequest2 = object({
+  sessionId: zSessionId2,
+  toolCall: zToolCallUpdate2,
+  options: array(zPermissionOption2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zEnvVariable2 = object({
+  name: string2(),
+  value: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCreateTerminalRequest = object({
+  sessionId: zSessionId2,
+  command: string2(),
+  args: defaultOnNull(array(string2()), () => []).optional(),
+  env: defaultOnNull(array(zEnvVariable2), () => []).optional(),
+  cwd: string2().nullish(),
+  outputByteLimit: wideInt().gte(0).nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalOutputRequest = object({
+  sessionId: zSessionId2,
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReleaseTerminalRequest = object({
+  sessionId: zSessionId2,
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zWaitForTerminalExitRequest = object({
+  sessionId: zSessionId2,
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zKillTerminalRequest = object({
+  sessionId: zSessionId2,
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationSessionScope2 = object({
+  sessionId: zSessionId2,
+  toolCallId: defaultOnError(zToolCallId2.nullish(), () => void 0)
+});
+var zElicitationRequestScope2 = object({
+  requestId: zRequestId2
+});
+var zElicitationSchemaType2 = literal("object");
+var zStringFormat2 = union([
+  literal("email"),
+  literal("uri"),
+  literal("date"),
+  literal("date-time")
+]);
+var zEnumOption2 = object({
+  const: string2(),
+  title: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zStringPropertySchema2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  minLength: int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(),
+  maxLength: int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(),
+  pattern: string2().nullish(),
+  format: zStringFormat2.nullish(),
+  default: defaultOnError(string2().nullish(), () => void 0),
+  enum: array(string2()).nullish(),
+  oneOf: array(zEnumOption2).nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zNumberPropertySchema2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  minimum: number2().nullish(),
+  maximum: number2().nullish(),
+  default: defaultOnError(number2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zIntegerPropertySchema2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  minimum: wideInt().nullish(),
+  maximum: wideInt().nullish(),
+  default: defaultOnError(wideInt().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zBooleanPropertySchema2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  default: defaultOnError(boolean2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zStringMultiSelectItems2 = object({
+  enum: array(string2()),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTitledMultiSelectItems2 = object({
+  anyOf: array(zEnumOption2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMultiSelectItems2 = preserveCustomPayload(union([
+  zStringMultiSelectItems2.and(object({
+    type: literal("string")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["string"]),
+  zTitledMultiSelectItems2
+]), "type", ["string"]);
+var zMultiSelectPropertySchema2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  minItems: wideInt().gte(0).nullish(),
+  maxItems: wideInt().gte(0).nullish(),
+  items: zMultiSelectItems2,
+  default: defaultOnError(vecSkipError(string2()).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationPropertySchema2 = preserveCustomPayload(union([
+  zStringPropertySchema2.and(object({
+    type: literal("string")
+  })),
+  zNumberPropertySchema2.and(object({
+    type: literal("number")
+  })),
+  zIntegerPropertySchema2.and(object({
+    type: literal("integer")
+  })),
+  zBooleanPropertySchema2.and(object({
+    type: literal("boolean")
+  })),
+  zMultiSelectPropertySchema2.and(object({
+    type: literal("array")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", ["array", "boolean", "integer", "number", "string"])
+]), "type", ["array", "boolean", "integer", "number", "string"]);
+var zElicitationSchema2 = object({
+  type: defaultOnError(zElicitationSchemaType2.optional().default("object"), () => "object"),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  properties: record(string2(), zElicitationPropertySchema2).optional().default({}),
+  required: array(string2()).nullish(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationFormMode2 = intersection(union([zElicitationSessionScope2, zElicitationRequestScope2]), object({
+  requestedSchema: zElicitationSchema2
+}));
+var zElicitationId2 = string2();
+var zElicitationUrlMode2 = intersection(union([zElicitationSessionScope2, zElicitationRequestScope2]), object({
+  elicitationId: zElicitationId2,
+  url: url()
+}));
+var zCreateElicitationRequest2 = preserveCustomPayload(intersection(union([
+  zElicitationFormMode2.and(object({
+    mode: literal("form")
+  })),
+  zElicitationUrlMode2.and(object({
+    mode: literal("url")
+  })),
+  excludeKnownTags(intersection(union([zElicitationSessionScope2, zElicitationRequestScope2]), object({
+    mode: string2()
+  })), "mode", ["form", "url"])
+]), object({
+  message: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+})), "mode", ["form", "url"]);
+var zMcpServerAcpId2 = string2();
+var zMcpRequestId2 = string2();
+var zMessageMcpRequest2 = requireCompanionKey(object({
+  serverId: zMcpServerAcpId2,
+  requestId: zMcpRequestId2,
+  method: string2(),
+  params: record(string2(), unknown()).nullish(),
+  sessionId: zSessionId2.nullish(),
+  toolCallId: defaultOnError(zToolCallId2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+}), "toolCallId", "sessionId");
+var zExtRequest2 = unknown();
+var zAgentRequest2 = object({
+  id: zRequestId2,
+  method: string2(),
+  params: union([
+    zWriteTextFileRequest,
+    zReadTextFileRequest,
+    zRequestPermissionRequest2,
+    zCreateTerminalRequest,
+    zTerminalOutputRequest,
+    zReleaseTerminalRequest,
+    zWaitForTerminalExitRequest,
+    zKillTerminalRequest,
+    zCreateElicitationRequest2,
+    zMessageMcpRequest2,
+    zExtRequest2
+  ]).nullish()
+});
+var zProtocolVersion2 = int().gte(0).lte(65535);
+var zPromptCapabilities2 = object({
+  image: defaultOnError(boolean2().optional().default(false), () => false),
+  audio: defaultOnError(boolean2().optional().default(false), () => false),
+  embeddedContext: defaultOnError(boolean2().optional().default(false), () => false),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpCapabilities2 = object({
+  http: defaultOnError(boolean2().optional().default(false), () => false),
+  sse: defaultOnError(boolean2().optional().default(false), () => false),
+  acp: defaultOnError(boolean2().optional().default(false), () => false),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionListCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionDeleteCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionAdditionalDirectoriesCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionSystemPromptOverrideCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionSystemPromptModeCapabilities2 = object({
+  override: defaultOnError(zSessionSystemPromptOverrideCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionSystemPromptCapabilities2 = object({
+  mode: defaultOnError(zSessionSystemPromptModeCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionForkCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionArchiveCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionStatusCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionOptionsCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionTitleCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionResumeCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionCloseCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionCapabilities2 = object({
+  list: defaultOnError(zSessionListCapabilities.nullish(), () => void 0),
+  delete: defaultOnError(zSessionDeleteCapabilities2.nullish(), () => void 0),
+  additionalDirectories: defaultOnError(zSessionAdditionalDirectoriesCapabilities2.nullish(), () => void 0),
+  systemPrompt: defaultOnError(zSessionSystemPromptCapabilities2.nullish(), () => void 0),
+  fork: defaultOnError(zSessionForkCapabilities2.nullish(), () => void 0),
+  archive: defaultOnError(zSessionArchiveCapabilities2.nullish(), () => void 0),
+  status: defaultOnError(zSessionStatusCapabilities2.nullish(), () => void 0),
+  options: defaultOnError(zSessionOptionsCapabilities2.nullish(), () => void 0),
+  title: defaultOnError(zSessionTitleCapabilities2.nullish(), () => void 0),
+  resume: defaultOnError(zSessionResumeCapabilities.nullish(), () => void 0),
+  close: defaultOnError(zSessionCloseCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthStatusCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zLogoutCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAgentAuthCapabilities2 = object({
+  status: defaultOnError(zAuthStatusCapabilities2.nullish(), () => void 0),
+  logout: defaultOnError(zLogoutCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zProvidersCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAgentCapabilities2 = object({
+  loadSession: defaultOnError(boolean2().optional().default(false), () => false),
+  promptCapabilities: defaultOnError(zPromptCapabilities2.optional().default({
+    image: false,
+    audio: false,
+    embeddedContext: false
+  }), () => ({
+    image: false,
+    audio: false,
+    embeddedContext: false
+  })),
+  mcpCapabilities: defaultOnError(zMcpCapabilities2.optional().default({
+    http: false,
+    sse: false,
+    acp: false
+  }), () => ({
+    http: false,
+    sse: false,
+    acp: false
+  })),
+  sessionCapabilities: defaultOnError(zSessionCapabilities2.optional().default({}), () => ({})),
+  auth: defaultOnError(zAgentAuthCapabilities2.optional().default({}), () => ({})),
+  providers: defaultOnError(zProvidersCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthMethodId2 = string2();
+var zAuthMethodTerminal2 = object({
+  id: zAuthMethodId2,
+  name: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  args: defaultOnNull(array(string2()), () => []).optional(),
+  env: defaultOnNull(record(string2(), string2()), () => ({})).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthMethodAgent2 = object({
+  id: zAuthMethodId2,
+  name: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthMethod2 = union([
+  zAuthMethodTerminal2.and(object({
+    type: literal("terminal")
+  })),
+  zAuthMethodAgent2
+]);
+var zImplementation2 = object({
+  name: string2(),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  version: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zInitializeResponse2 = object({
+  protocolVersion: zProtocolVersion2,
+  agentCapabilities: defaultOnError(zAgentCapabilities2.optional().default({
+    loadSession: false,
+    promptCapabilities: {
+      image: false,
+      audio: false,
+      embeddedContext: false
+    },
+    mcpCapabilities: {
+      http: false,
+      sse: false,
+      acp: false
+    },
+    sessionCapabilities: {},
+    auth: {}
+  }), () => ({
+    loadSession: false,
+    promptCapabilities: {
+      image: false,
+      audio: false,
+      embeddedContext: false
+    },
+    mcpCapabilities: {
+      http: false,
+      sse: false,
+      acp: false
+    },
+    sessionCapabilities: {},
+    auth: {}
+  })),
+  authMethods: defaultOnError(vecSkipError(zAuthMethod2).optional().default([]), () => []),
+  agentInfo: defaultOnError(zImplementation2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthenticateResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zProviderId2 = string2();
+var zLlmProtocol2 = union([
+  literal("anthropic"),
+  literal("openai"),
+  literal("azure"),
+  literal("vertex"),
+  literal("bedrock"),
+  string2()
+]);
+var zProviderCurrentConfig2 = object({
+  apiType: zLlmProtocol2,
+  baseUrl: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zProviderInfo2 = object({
+  providerId: zProviderId2,
+  supported: requiredDefaultOnError(vecSkipError(zLlmProtocol2), () => []),
+  required: boolean2(),
+  current: zProviderCurrentConfig2.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zListProvidersResponse2 = object({
+  providers: array(zProviderInfo2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetProviderResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zDisableProviderResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zLogoutResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthState2 = union([
+  literal("authenticated"),
+  literal("unauthenticated"),
+  literal("not_required"),
+  literal("unknown"),
+  string2()
+]);
+var zAuthAccount2 = object({
+  label: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  active: defaultOnError(boolean2().nullish(), () => void 0),
+  name: defaultOnError(string2().nullish(), () => void 0),
+  email: defaultOnError(string2().nullish(), () => void 0),
+  organization: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthStatusResponse2 = object({
+  state: zAuthState2,
+  accounts: defaultOnError(vecSkipError(zAuthAccount2).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionModeId = string2();
+var zSessionMode = object({
+  id: zSessionModeId,
+  name: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionModeState = object({
+  currentModeId: zSessionModeId,
+  availableModes: requiredDefaultOnError(vecSkipError(zSessionMode), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionConfigId2 = string2();
+var zSessionConfigOptionCategory2 = union([
+  literal("mode"),
+  literal("model"),
+  literal("model_config"),
+  literal("speed"),
+  literal("thought_level"),
+  string2()
+]);
+var zSessionConfigValueId2 = string2();
+var zSessionConfigSelectOption2 = object({
+  value: zSessionConfigValueId2,
+  name: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionConfigGroupId2 = string2();
+var zSessionConfigSelectGroup2 = object({
+  group: zSessionConfigGroupId2,
+  name: string2(),
+  options: requiredDefaultOnError(vecSkipError(zSessionConfigSelectOption2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionConfigSelectOptions2 = union([
+  array(zSessionConfigSelectOption2),
+  array(zSessionConfigSelectGroup2)
+]);
+var zSessionConfigSelect2 = object({
+  currentValue: zSessionConfigValueId2,
+  options: zSessionConfigSelectOptions2
+});
+var zSessionConfigBoolean2 = object({
+  currentValue: boolean2()
+});
+var zSessionConfigOption2 = intersection(union([
+  zSessionConfigSelect2.and(object({
+    type: literal("select")
+  })),
+  zSessionConfigBoolean2.and(object({
+    type: literal("boolean")
+  }))
+]), object({
+  id: zSessionConfigId2,
+  name: string2(),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  category: defaultOnError(zSessionConfigOptionCategory2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+}));
+var zNewSessionResponse2 = object({
+  sessionId: zSessionId2,
+  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zLoadSessionResponse = object({
+  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionInfo2 = object({
+  sessionId: zSessionId2,
+  cwd: string2(),
+  additionalDirectories: defaultOnError(vecSkipError(string2()).optional(), () => []),
+  title: defaultOnError(string2().nullish(), () => void 0),
+  updatedAt: defaultOnError(string2().nullish(), () => void 0),
+  archived: defaultOnError(boolean2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zListSessionsResponse2 = object({
+  sessions: requiredDefaultOnError(vecSkipError(zSessionInfo2), () => []),
+  nextCursor: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zDeleteSessionResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zForkSessionResponse2 = object({
+  sessionId: zSessionId2,
+  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zArchiveSessionResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUnarchiveSessionResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionStatus2 = union([
+  literal("open"),
+  literal("saved"),
+  string2()
+]);
+var zSessionStatusResponse2 = object({
+  status: zSessionStatus2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionOptionsResponse2 = object({
+  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionTitleResponse2 = object({
+  title: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zResumeSessionResponse2 = object({
+  modes: defaultOnError(zSessionModeState.nullish(), () => void 0),
+  configOptions: defaultOnError(vecSkipError(zSessionConfigOption2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCloseSessionResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionModeResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionConfigOptionResponse2 = object({
+  configOptions: requiredDefaultOnError(vecSkipError(zSessionConfigOption2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zStopReason = union([
+  literal("end_turn"),
+  literal("max_tokens"),
+  literal("max_turn_requests"),
+  literal("refusal"),
+  literal("cancelled")
+]);
+var zUsage2 = object({
+  totalTokens: wideInt().gte(0),
+  inputTokens: wideInt().gte(0),
+  outputTokens: wideInt().gte(0),
+  thoughtTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  cachedReadTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  cachedWriteTokens: defaultOnError(wideInt().gte(0).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptResponse2 = object({
+  stopReason: zStopReason,
+  usage: defaultOnError(zUsage2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zExtResponse2 = unknown();
+var zErrorCode2 = union([
+  literal(-32700),
+  literal(-32600),
+  literal(-32601),
+  literal(-32602),
+  literal(-32603),
+  literal(-32800),
+  literal(-32e3),
+  literal(-32002),
+  int().min(-2147483648, {
+    error: "Invalid value: Expected int32 to be >= -2147483648"
+  }).max(2147483647, {
+    error: "Invalid value: Expected int32 to be <= 2147483647"
+  })
+]);
+var zError2 = object({
+  code: zErrorCode2,
+  message: string2(),
+  data: defaultOnError(unknown().optional(), () => void 0)
+});
+var zAgentResponse2 = union([
+  object({
+    id: zRequestId2,
+    result: union([
+      zInitializeResponse2,
+      zAuthenticateResponse,
+      zListProvidersResponse2,
+      zSetProviderResponse2,
+      zDisableProviderResponse2,
+      zLogoutResponse,
+      zAuthStatusResponse2,
+      zNewSessionResponse2,
+      zLoadSessionResponse,
+      zListSessionsResponse2,
+      zDeleteSessionResponse2,
+      zForkSessionResponse2,
+      zArchiveSessionResponse2,
+      zUnarchiveSessionResponse2,
+      zSessionStatusResponse2,
+      zSessionOptionsResponse2,
+      zSetSessionTitleResponse2,
+      zResumeSessionResponse2,
+      zCloseSessionResponse2,
+      zSetSessionModeResponse,
+      zSetSessionConfigOptionResponse2,
+      zPromptResponse2,
+      zExtResponse2
+    ])
+  }),
+  object({
+    id: zRequestId2,
+    error: zError2
+  })
+]);
+var zMessageId2 = string2();
+var zContentChunk2 = object({
+  content: zContentBlock2,
+  messageId: defaultOnError(zMessageId2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zToolCall = object({
+  toolCallId: zToolCallId2,
+  title: string2(),
+  name: defaultOnError(string2().nullish(), () => void 0),
+  kind: defaultOnError(zToolKind2.optional(), () => void 0),
+  status: defaultOnError(zToolCallStatus2.optional(), () => void 0),
+  content: defaultOnError(vecSkipError(zToolCallContent2).optional(), () => []),
+  locations: defaultOnError(vecSkipError(zToolCallLocation2).optional(), () => []),
+  rawInput: defaultOnError(unknown().optional(), () => void 0),
+  rawOutput: defaultOnError(unknown().optional(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanEntryPriority2 = union([
+  literal("high"),
+  literal("medium"),
+  literal("low")
+]);
+var zPlanEntryStatus2 = union([
+  literal("pending"),
+  literal("in_progress"),
+  literal("completed")
+]);
+var zPlanEntry2 = object({
+  content: string2(),
+  priority: zPlanEntryPriority2,
+  status: zPlanEntryStatus2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlan = object({
+  entries: requiredDefaultOnError(vecSkipError(zPlanEntry2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanId2 = string2();
+var zPlanItems2 = object({
+  planId: zPlanId2,
+  entries: requiredDefaultOnError(vecSkipError(zPlanEntry2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanMarkdown2 = object({
+  planId: zPlanId2,
+  content: string2(),
+  path: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanUpdateContent2 = union([
+  zPlanItems2.and(object({
+    type: literal("items")
+  })),
+  zPlanMarkdown2.and(object({
+    type: literal("markdown")
+  }))
+]);
+var zPlanUpdate2 = object({
+  plan: zPlanUpdateContent2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanRemoved2 = object({
+  planId: zPlanId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUnstructuredCommandInput = object({
+  hint: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAvailableCommandInput2 = zUnstructuredCommandInput;
+var zAvailableCommand2 = object({
+  name: string2(),
+  description: string2(),
+  input: defaultOnError(zAvailableCommandInput2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAvailableCommandsUpdate2 = object({
+  availableCommands: requiredDefaultOnError(vecSkipError(zAvailableCommand2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCurrentModeUpdate = object({
+  currentModeId: zSessionModeId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zConfigOptionUpdate2 = object({
+  configOptions: requiredDefaultOnError(vecSkipError(zSessionConfigOption2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionInfoUpdate2 = object({
+  title: defaultOnError(string2().nullish(), () => void 0),
+  updatedAt: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCost2 = object({
+  amount: number2(),
+  currency: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUsageUpdate2 = object({
+  used: wideInt().gte(0),
+  size: wideInt().gte(0),
+  cost: defaultOnError(zCost2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zNoticeSeverity2 = union([
+  literal("info"),
+  literal("warning"),
+  literal("error"),
+  string2()
+]);
+var zNotice2 = object({
+  severity: zNoticeSeverity2,
+  title: string2().min(1),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCompactionId2 = string2();
+var zCompactionStatus2 = union([
+  literal("in_progress"),
+  literal("completed"),
+  literal("failed"),
+  literal("cancelled"),
+  string2()
+]);
+var zCompactionUpdate2 = object({
+  compactionId: zCompactionId2,
+  status: zCompactionStatus2,
+  summary: defaultOnError(vecSkipError(zContentBlock2).nullish(), () => void 0),
+  error: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCompactionSummaryChunk2 = object({
+  compactionId: zCompactionId2,
+  content: zContentBlock2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSuggestion2 = object({
+  prompt: array(zContentBlock2).min(1),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSuggestionsUpdate2 = object({
+  suggestions: vecSkipError(zPromptSuggestion2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorId2 = string2();
+var zCursorForkCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorCapabilities2 = object({
+  fork: defaultOnError(zCursorForkCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorAnchorPosition2 = union([
+  literal("before"),
+  literal("after"),
+  string2()
+]);
+var zCursorMessageAnchor2 = object({
+  messageId: zMessageId2,
+  position: zCursorAnchorPosition2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorToolCallAnchor2 = object({
+  toolCallId: zToolCallId2,
+  position: zCursorAnchorPosition2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorCompactionAnchor2 = object({
+  compactionId: zCompactionId2,
+  position: zCursorAnchorPosition2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCursorAnchor2 = preserveCustomPayload(union([
+  zCursorMessageAnchor2.and(object({
+    type: literal("user_message")
+  })),
+  zCursorMessageAnchor2.and(object({
+    type: literal("agent_message")
+  })),
+  zCursorMessageAnchor2.and(object({
+    type: literal("agent_thought")
+  })),
+  zCursorMessageAnchor2.and(object({
+    type: literal("session_message")
+  })),
+  zCursorToolCallAnchor2.and(object({
+    type: literal("tool_call")
+  })),
+  zCursorCompactionAnchor2.and(object({
+    type: literal("compaction")
+  })),
+  excludeKnownTags(object({
+    type: string2()
+  }), "type", [
+    "agent_message",
+    "agent_thought",
+    "compaction",
+    "session_message",
+    "tool_call",
+    "user_message"
+  ])
+]), "type", [
+  "agent_message",
+  "agent_thought",
+  "compaction",
+  "session_message",
+  "tool_call",
+  "user_message"
+]);
+var zCursorUpdate2 = object({
+  cursorId: zCursorId2,
+  capabilities: defaultOnError(zCursorCapabilities2.nullish(), () => void 0),
+  anchor: zCursorAnchor2.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionCancelCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSubagentSessionCapabilities2 = object({
+  cancel: defaultOnError(zSessionCancelCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zRunningStateUpdate2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zErrorStopReason2 = object({
+  error: defaultOnError(zError2.nullish(), () => void 0)
+});
+var zIdleStateUpdate2 = defaultOnErrorOptionalStringTag(preserveCustomPayload(intersection(union([
+  object({
+    stopReason: literal("end_turn")
+  }),
+  object({
+    stopReason: literal("max_tokens")
+  }),
+  object({
+    stopReason: literal("max_turn_requests")
+  }),
+  object({
+    stopReason: literal("refusal")
+  }),
+  object({
+    stopReason: literal("cancelled")
+  }),
+  zErrorStopReason2.and(object({
+    stopReason: literal("error")
+  })),
+  excludeKnownTags(object({
+    stopReason: string2()
+  }), "stopReason", [
+    "cancelled",
+    "end_turn",
+    "error",
+    "max_tokens",
+    "max_turn_requests",
+    "refusal"
+  ]),
+  object({
+    stopReason: _null3().optional()
+  })
+]), object({
+  usage: defaultOnError(zUsage2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0),
+  stopReason: defaultOnError(string2().nullish(), () => void 0)
+})), "stopReason", [
+  "cancelled",
+  "end_turn",
+  "error",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal"
+]), "stopReason");
+var zRequiresActionStateUpdate2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUnknownStateUpdate2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zStateUpdate2 = preserveCustomPayload(union([
+  zRunningStateUpdate2.and(object({
+    state: literal("running")
+  })),
+  zIdleStateUpdate2.and(object({
+    state: literal("idle")
+  })),
+  zRequiresActionStateUpdate2.and(object({
+    state: literal("requires_action")
+  })),
+  zUnknownStateUpdate2.and(object({
+    state: literal("unknown")
+  })),
+  excludeKnownTags(object({
+    state: string2()
+  }), "state", ["idle", "requires_action", "running", "unknown"])
+]), "state", ["idle", "requires_action", "running", "unknown"]);
+var zSubagentUpdate2 = object({
+  sessionId: zSessionId2,
+  title: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  capabilities: defaultOnError(zSubagentSessionCapabilities2.nullish(), () => void 0),
+  state: defaultOnError(zStateUpdate2.nullish(), () => void 0),
+  cwd: string2().nullish(),
+  additionalDirectories: array(string2()).nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionMessage2 = object({
+  messageId: zMessageId2,
+  senderSessionId: defaultOnError(zSessionId2.nullish(), () => void 0),
+  recipientSessionId: defaultOnError(zSessionId2.nullish(), () => void 0),
+  senderMessageId: defaultOnError(zMessageId2.nullish(), () => void 0),
+  recipientMessageId: defaultOnError(zMessageId2.nullish(), () => void 0),
+  content: defaultOnError(vecSkipError(zContentBlock2).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionMessageChunk2 = object({
+  messageId: zMessageId2,
+  content: zContentBlock2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionUpdate2 = union([
+  zContentChunk2.and(object({
+    sessionUpdate: literal("user_message_chunk")
+  })),
+  zContentChunk2.and(object({
+    sessionUpdate: literal("agent_message_chunk")
+  })),
+  zContentChunk2.and(object({
+    sessionUpdate: literal("agent_thought_chunk")
+  })),
+  zToolCall.and(object({
+    sessionUpdate: literal("tool_call")
+  })),
+  zToolCallUpdate2.and(object({
+    sessionUpdate: literal("tool_call_update")
+  })),
+  zPlan.and(object({
+    sessionUpdate: literal("plan")
+  })),
+  zPlanUpdate2.and(object({
+    sessionUpdate: literal("plan_update")
+  })),
+  zPlanRemoved2.and(object({
+    sessionUpdate: literal("plan_removed")
+  })),
+  zAvailableCommandsUpdate2.and(object({
+    sessionUpdate: literal("available_commands_update")
+  })),
+  zCurrentModeUpdate.and(object({
+    sessionUpdate: literal("current_mode_update")
+  })),
+  zConfigOptionUpdate2.and(object({
+    sessionUpdate: literal("config_option_update")
+  })),
+  zSessionInfoUpdate2.and(object({
+    sessionUpdate: literal("session_info_update")
+  })),
+  zUsageUpdate2.and(object({
+    sessionUpdate: literal("usage_update")
+  })),
+  zNotice2.and(object({
+    sessionUpdate: literal("notice")
+  })),
+  zCompactionUpdate2.and(object({
+    sessionUpdate: literal("compaction_update")
+  })),
+  zCompactionSummaryChunk2.and(object({
+    sessionUpdate: literal("compaction_summary_chunk")
+  })),
+  zPromptSuggestionsUpdate2.and(object({
+    sessionUpdate: literal("prompt_suggestions_update")
+  })),
+  zCursorUpdate2.and(object({
+    sessionUpdate: literal("cursor_update")
+  })),
+  zSubagentUpdate2.and(object({
+    sessionUpdate: literal("subagent_update")
+  })),
+  zSessionMessage2.and(object({
+    sessionUpdate: literal("session_message")
+  })),
+  zSessionMessageChunk2.and(object({
+    sessionUpdate: literal("session_message_chunk")
+  }))
+]);
+var zSessionNotification = object({
+  sessionId: zSessionId2,
+  update: zSessionUpdate2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCompleteElicitationNotification2 = object({
+  elicitationId: zElicitationId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthStatusUpdateNotification2 = object({
+  state: zAuthState2,
+  accounts: defaultOnError(vecSkipError(zAuthAccount2).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zExtNotification2 = unknown();
+var zAgentNotification2 = object({
+  method: string2(),
+  params: union([
+    zSessionNotification,
+    zCompleteElicitationNotification2,
+    zAuthStatusUpdateNotification2,
+    zExtNotification2
+  ]).nullish()
+});
+var zFileSystemCapabilities = object({
+  readTextFile: defaultOnError(boolean2().optional().default(false), () => false),
+  writeTextFile: defaultOnError(boolean2().optional().default(false), () => false),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCompactionCapabilities = record(string2(), unknown());
+var zBooleanConfigOptionCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionConfigOptionsCapabilities = object({
+  boolean: defaultOnError(zBooleanConfigOptionCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zNoticeCapabilities = record(string2(), unknown());
+var zPromptSuggestionsImageCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSuggestionsAudioCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSuggestionsEmbeddedContextCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPromptSuggestionsCapabilities2 = object({
+  image: defaultOnError(zPromptSuggestionsImageCapabilities2.nullish(), () => void 0),
+  audio: defaultOnError(zPromptSuggestionsAudioCapabilities2.nullish(), () => void 0),
+  embeddedContext: defaultOnError(zPromptSuggestionsEmbeddedContextCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionCursorsCapabilities = record(string2(), unknown());
+var zClientSessionCapabilities2 = object({
+  compaction: defaultOnError(zCompactionCapabilities.nullish(), () => void 0),
+  configOptions: defaultOnError(zSessionConfigOptionsCapabilities.nullish(), () => void 0),
+  notices: defaultOnError(zNoticeCapabilities.nullish(), () => void 0),
+  promptSuggestions: defaultOnError(zPromptSuggestionsCapabilities2.nullish(), () => void 0),
+  cursors: defaultOnError(zSessionCursorsCapabilities.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSubagentCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zPlanCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthCapabilities = object({
+  terminal: defaultOnError(boolean2().optional().default(false), () => false),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationFormCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationUrlCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationCapabilities2 = object({
+  form: defaultOnError(zElicitationFormCapabilities2.nullish(), () => void 0),
+  url: defaultOnError(zElicitationUrlCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zClientCapabilities2 = object({
+  fs: defaultOnError(zFileSystemCapabilities.optional().default({ readTextFile: false, writeTextFile: false }), () => ({ readTextFile: false, writeTextFile: false })),
+  terminal: defaultOnError(boolean2().optional().default(false), () => false),
+  session: defaultOnError(zClientSessionCapabilities2.nullish(), () => void 0),
+  subagents: defaultOnError(zSubagentCapabilities.nullish(), () => void 0),
+  plan: defaultOnError(zPlanCapabilities.nullish(), () => void 0),
+  auth: defaultOnError(zAuthCapabilities.optional().default({ terminal: false }), () => ({ terminal: false })),
+  elicitation: defaultOnError(zElicitationCapabilities2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zInitializeRequest2 = object({
+  protocolVersion: zProtocolVersion2,
+  clientCapabilities: defaultOnError(zClientCapabilities2.optional().default({
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+    auth: { terminal: false }
+  }), () => ({
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+    auth: { terminal: false }
+  })),
+  clientInfo: defaultOnError(zImplementation2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthenticateRequest = object({
+  methodId: zAuthMethodId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zListProvidersRequest2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetProviderRequest2 = object({
+  providerId: zProviderId2,
+  apiType: zLlmProtocol2,
+  baseUrl: string2(),
+  headers: record(string2(), string2()).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zDisableProviderRequest2 = object({
+  providerId: zProviderId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zLogoutRequest = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zAuthStatusRequest2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zHttpHeader2 = object({
+  name: string2(),
+  value: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpServerHttp2 = object({
+  name: string2(),
+  url: string2(),
+  headers: defaultOnNull(array(zHttpHeader2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpServerSse = object({
+  name: string2(),
+  url: string2(),
+  headers: defaultOnNull(array(zHttpHeader2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpServerAcp2 = object({
+  name: string2(),
+  serverId: zMcpServerAcpId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpServerStdio2 = object({
+  name: string2(),
+  command: string2(),
+  args: defaultOnNull(array(string2()), () => []),
+  env: defaultOnNull(array(zEnvVariable2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMcpServer2 = union([
+  zMcpServerHttp2.and(object({
+    type: literal("http")
+  })),
+  zMcpServerSse.and(object({
+    type: literal("sse")
+  })),
+  zMcpServerAcp2.and(object({
+    type: literal("acp")
+  })),
+  untaggedFallback(zMcpServerStdio2, "type", { allowed: ["stdio"] })
+]);
+var zSystemPromptMode2 = union([
+  literal("append"),
+  literal("override"),
+  string2()
+]);
+var zSystemPrompt2 = object({
+  mode: zSystemPromptMode2,
+  content: array(zContentBlock2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zInitialSessionConfigOption2 = intersection(union([
+  object({
+    type: literal("boolean"),
+    value: boolean2()
+  }),
+  untaggedFallback(object({
+    value: zSessionConfigValueId2
+  }), "type", { reserved: ["boolean"] })
+]), object({
+  configId: zSessionConfigId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+}));
+var zNewSessionRequest2 = object({
+  cwd: string2(),
+  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  mcpServers: defaultOnNull(array(zMcpServer2), () => []),
+  systemPrompt: zSystemPrompt2.nullish(),
+  configOptions: defaultOnNull(array(zInitialSessionConfigOption2), () => []).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zLoadSessionRequest = object({
+  mcpServers: defaultOnNull(array(zMcpServer2), () => []),
+  cwd: string2(),
+  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  sessionId: zSessionId2,
+  systemPrompt: zSystemPrompt2.nullish(),
+  configOptions: defaultOnNull(array(zInitialSessionConfigOption2), () => []).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionArchiveFilter2 = union([
+  literal("exclude"),
+  literal("include"),
+  literal("only"),
+  string2()
+]);
+var zListSessionsRequest2 = object({
+  cwd: string2().nullish(),
+  cursor: string2().nullish(),
+  archived: zSessionArchiveFilter2.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zDeleteSessionRequest2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zForkSessionRequest2 = object({
+  sessionId: zSessionId2,
+  cursorId: zCursorId2.nullish(),
+  cwd: string2(),
+  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  mcpServers: defaultOnNull(array(zMcpServer2), () => []).optional(),
+  systemPrompt: zSystemPrompt2.nullish(),
+  configOptions: defaultOnNull(array(zInitialSessionConfigOption2), () => []).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zArchiveSessionRequest2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zUnarchiveSessionRequest2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionStatusRequest2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionOptionsRequest2 = object({
+  cwd: string2(),
+  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  sessionId: zSessionId2.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionTitleRequest2 = object({
+  sessionId: zSessionId2,
+  title: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zResumeSessionRequest2 = object({
+  sessionId: zSessionId2,
+  cwd: string2(),
+  additionalDirectories: defaultOnNull(array(string2()), () => []).optional(),
+  mcpServers: defaultOnNull(array(zMcpServer2), () => []).optional(),
+  systemPrompt: zSystemPrompt2.nullish(),
+  configOptions: defaultOnNull(array(zInitialSessionConfigOption2), () => []).optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCloseSessionRequest2 = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionModeRequest = object({
+  sessionId: zSessionId2,
+  modeId: zSessionModeId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSetSessionConfigOptionRequest2 = intersection(union([
+  object({
+    type: literal("boolean"),
+    value: boolean2()
+  }),
+  untaggedFallback(object({
+    value: zSessionConfigValueId2
+  }), "type", { reserved: ["boolean"] })
+]), object({
+  sessionId: zSessionId2,
+  configId: zSessionConfigId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+}));
+var zPromptRequest2 = object({
+  sessionId: zSessionId2,
+  prompt: array(zContentBlock2),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zClientRequest2 = object({
+  id: zRequestId2,
+  method: string2(),
+  params: union([
+    zInitializeRequest2,
+    zAuthenticateRequest,
+    zListProvidersRequest2,
+    zSetProviderRequest2,
+    zDisableProviderRequest2,
+    zLogoutRequest,
+    zAuthStatusRequest2,
+    zNewSessionRequest2,
+    zLoadSessionRequest,
+    zListSessionsRequest2,
+    zDeleteSessionRequest2,
+    zForkSessionRequest2,
+    zArchiveSessionRequest2,
+    zUnarchiveSessionRequest2,
+    zSessionStatusRequest2,
+    zSessionOptionsRequest2,
+    zSetSessionTitleRequest2,
+    zResumeSessionRequest2,
+    zCloseSessionRequest2,
+    zSetSessionModeRequest,
+    zSetSessionConfigOptionRequest2,
+    zPromptRequest2,
+    zExtRequest2
+  ]).nullish()
+});
+var zWriteTextFileResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReadTextFileResponse = object({
+  content: string2(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSelectedPermissionOutcome2 = object({
+  optionId: zPermissionOptionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zRequestPermissionOutcome2 = union([
+  object({
+    outcome: literal("cancelled")
+  }),
+  zSelectedPermissionOutcome2.and(object({
+    outcome: literal("selected")
+  }))
+]);
+var zRequestPermissionResponse2 = object({
+  outcome: zRequestPermissionOutcome2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zCreateTerminalResponse = object({
+  terminalId: zTerminalId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalExitStatus2 = object({
+  exitCode: defaultOnError(int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(), () => void 0),
+  signal: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zTerminalOutputResponse = object({
+  output: string2(),
+  truncated: boolean2(),
+  exitStatus: defaultOnError(zTerminalExitStatus2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zReleaseTerminalResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zWaitForTerminalExitResponse = object({
+  exitCode: defaultOnError(int().gte(0).max(4294967295, {
+    error: "Invalid value: Expected uint32 to be <= 4294967295"
+  }).nullish(), () => void 0),
+  signal: defaultOnError(string2().nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zKillTerminalResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zElicitationContentValue2 = union([
+  string2(),
+  wideInt(),
+  number2(),
+  boolean2(),
+  array(string2())
+]);
+var zElicitationAcceptAction2 = object({
+  content: record(string2(), zElicitationContentValue2).nullish()
+});
+var zCreateElicitationResponse2 = preserveCustomPayload(intersection(union([
+  zElicitationAcceptAction2.and(object({
+    action: literal("accept")
+  })),
+  object({
+    action: literal("decline")
+  }),
+  object({
+    action: literal("cancel")
+  }),
+  excludeKnownTags(object({
+    action: string2()
+  }), "action", ["accept", "cancel", "decline"])
+]), object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+})), "action", ["accept", "cancel", "decline"]);
+var zMcpError2 = looseObject({
+  code: int().min(-2147483648, {
+    error: "Invalid value: Expected int32 to be >= -2147483648"
+  }).max(2147483647, {
+    error: "Invalid value: Expected int32 to be <= 2147483647"
+  }),
+  message: string2(),
+  data: unknown().optional()
+});
+var zMessageMcpResponse2 = union([
+  object({
+    result: unknown(),
+    _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+  }),
+  object({
+    error: zMcpError2,
+    _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+  })
+]);
+var zClientResponse2 = union([
+  object({
+    id: zRequestId2,
+    result: union([
+      zWriteTextFileResponse,
+      zReadTextFileResponse,
+      zRequestPermissionResponse2,
+      zCreateTerminalResponse,
+      zTerminalOutputResponse,
+      zReleaseTerminalResponse,
+      zWaitForTerminalExitResponse,
+      zKillTerminalResponse,
+      zCreateElicitationResponse2,
+      zMessageMcpResponse2,
+      zExtResponse2
+    ])
+  }),
+  object({
+    id: zRequestId2,
+    error: zError2
+  })
+]);
+var zCancelNotification = object({
+  sessionId: zSessionId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zMessageMcpNotification2 = object({
+  serverId: zMcpServerAcpId2,
+  requestId: zMcpRequestId2,
+  method: string2(),
+  params: record(string2(), unknown()).nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zClientNotification2 = object({
+  method: string2(),
+  params: union([zCancelNotification, zMessageMcpNotification2, zExtNotification2]).nullish()
+});
+var zCancelRequestNotification2 = object({
+  requestId: zRequestId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zInitializeProxyRequest2 = zInitializeRequest2;
+var zProxySuccessorRequest2 = object({
+  method: string2(),
+  params: unknown().optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zProxyRequest2 = object({
+  id: zRequestId2,
+  method: string2(),
+  params: union([zInitializeProxyRequest2, zProxySuccessorRequest2]).nullish()
+});
+var zInitializeProxyResponse2 = zInitializeResponse2;
+var zProxySuccessorResponse2 = unknown();
+var zProxyResponse2 = union([
+  object({
+    id: zRequestId2,
+    result: union([zInitializeProxyResponse2, zProxySuccessorResponse2])
+  }),
+  object({
+    id: zRequestId2,
+    error: zError2
+  })
+]);
+var zProxySuccessorNotification2 = object({
+  method: string2(),
+  params: unknown().optional(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zProxyNotification2 = object({
+  method: string2(),
+  params: zProxySuccessorNotification2.nullish()
+});
+
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
+var AGENT_METHODS = {
+  initialize: "initialize",
+  authenticate: "authenticate",
+  providers_list: "providers/list",
+  providers_set: "providers/set",
+  providers_disable: "providers/disable",
+  session_new: "session/new",
+  session_load: "session/load",
+  session_set_mode: "session/set_mode",
+  session_set_config_option: "session/set_config_option",
+  session_prompt: "session/prompt",
+  session_cancel: "session/cancel",
+  mcp_message: "mcp/message",
+  session_list: "session/list",
+  session_delete: "session/delete",
+  session_fork: "session/fork",
+  session_archive: "session/archive",
+  session_unarchive: "session/unarchive",
+  session_status: "session/status",
+  session_options: "session/options",
+  session_set_title: "session/set_title",
+  session_resume: "session/resume",
+  session_close: "session/close",
+  logout: "logout",
+  auth_status: "auth/status"
+};
+var CLIENT_METHODS = {
+  session_request_permission: "session/request_permission",
+  session_update: "session/update",
+  fs_write_text_file: "fs/write_text_file",
+  fs_read_text_file: "fs/read_text_file",
+  terminal_create: "terminal/create",
+  terminal_output: "terminal/output",
+  terminal_release: "terminal/release",
+  terminal_wait_for_exit: "terminal/wait_for_exit",
+  terminal_kill: "terminal/kill",
+  mcp_message: "mcp/message",
+  elicitation_create: "elicitation/create",
+  elicitation_complete: "elicitation/complete",
+  auth_status_update: "auth/status_update"
+};
+var PROTOCOL_METHODS = {
+  cancel_request: "$/cancel_request"
+};
+var PROTOCOL_VERSION = 1;
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
 var initializedConnections = /* @__PURE__ */ new WeakSet();
@@ -10018,35 +12338,35 @@ function specsByMethod(specs) {
   return byMethod;
 }
 var agentRequestSpecs = {
-  initialize: requestSpec(AGENT_METHODS.initialize, zInitializeRequest),
-  newSession: requestSpec(AGENT_METHODS.session_new, zNewSessionRequest),
+  initialize: requestSpec(AGENT_METHODS.initialize, zInitializeRequest2),
+  newSession: requestSpec(AGENT_METHODS.session_new, zNewSessionRequest2),
   loadSession: requestSpec(AGENT_METHODS.session_load, zLoadSessionRequest, emptyObjectResponse),
-  unstable_forkSession: requestSpec(AGENT_METHODS.session_fork, zForkSessionRequest),
-  listSessions: requestSpec(AGENT_METHODS.session_list, zListSessionsRequest),
-  deleteSession: requestSpec(AGENT_METHODS.session_delete, zDeleteSessionRequest, emptyObjectResponse),
-  unstable_archiveSession: requestSpec(AGENT_METHODS.session_archive, zArchiveSessionRequest, emptyObjectResponse),
-  unstable_unarchiveSession: requestSpec(AGENT_METHODS.session_unarchive, zUnarchiveSessionRequest, emptyObjectResponse),
-  unstable_sessionStatus: requestSpec(AGENT_METHODS.session_status, zSessionStatusRequest),
-  unstable_sessionOptions: requestSpec(AGENT_METHODS.session_options, zSessionOptionsRequest),
-  unstable_setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest),
-  resumeSession: requestSpec(AGENT_METHODS.session_resume, zResumeSessionRequest),
-  closeSession: requestSpec(AGENT_METHODS.session_close, zCloseSessionRequest, emptyObjectResponse),
+  unstable_forkSession: requestSpec(AGENT_METHODS.session_fork, zForkSessionRequest2),
+  listSessions: requestSpec(AGENT_METHODS.session_list, zListSessionsRequest2),
+  deleteSession: requestSpec(AGENT_METHODS.session_delete, zDeleteSessionRequest2, emptyObjectResponse),
+  unstable_archiveSession: requestSpec(AGENT_METHODS.session_archive, zArchiveSessionRequest2, emptyObjectResponse),
+  unstable_unarchiveSession: requestSpec(AGENT_METHODS.session_unarchive, zUnarchiveSessionRequest2, emptyObjectResponse),
+  unstable_sessionStatus: requestSpec(AGENT_METHODS.session_status, zSessionStatusRequest2),
+  unstable_sessionOptions: requestSpec(AGENT_METHODS.session_options, zSessionOptionsRequest2),
+  unstable_setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest2),
+  resumeSession: requestSpec(AGENT_METHODS.session_resume, zResumeSessionRequest2),
+  closeSession: requestSpec(AGENT_METHODS.session_close, zCloseSessionRequest2, emptyObjectResponse),
   setSessionMode: requestSpec(AGENT_METHODS.session_set_mode, zSetSessionModeRequest, emptyObjectResponse),
-  setSessionConfigOption: requestSpec(AGENT_METHODS.session_set_config_option, zSetSessionConfigOptionRequest),
+  setSessionConfigOption: requestSpec(AGENT_METHODS.session_set_config_option, zSetSessionConfigOptionRequest2),
   authenticate: requestSpec(AGENT_METHODS.authenticate, zAuthenticateRequest, emptyObjectResponse),
-  unstable_listProviders: requestSpec(AGENT_METHODS.providers_list, zListProvidersRequest),
-  unstable_setProvider: requestSpec(AGENT_METHODS.providers_set, zSetProviderRequest, emptyObjectResponse),
-  unstable_disableProvider: requestSpec(AGENT_METHODS.providers_disable, zDisableProviderRequest, emptyObjectResponse),
+  unstable_listProviders: requestSpec(AGENT_METHODS.providers_list, zListProvidersRequest2),
+  unstable_setProvider: requestSpec(AGENT_METHODS.providers_set, zSetProviderRequest2, emptyObjectResponse),
+  unstable_disableProvider: requestSpec(AGENT_METHODS.providers_disable, zDisableProviderRequest2, emptyObjectResponse),
   logout: requestSpec(AGENT_METHODS.logout, zLogoutRequest, emptyObjectResponse),
-  unstable_authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest, (response) => zAuthStatusResponse.parse(response)),
-  prompt: requestSpec(AGENT_METHODS.session_prompt, zPromptRequest)
+  unstable_authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest2, (response) => zAuthStatusResponse2.parse(response)),
+  prompt: requestSpec(AGENT_METHODS.session_prompt, zPromptRequest2)
 };
 var agentNotificationSpecs = {
   cancel: notificationSpec(AGENT_METHODS.session_cancel, zCancelNotification),
-  unstable_messageMcp: notificationSpec(AGENT_METHODS.mcp_message, zMessageMcpNotification)
+  unstable_messageMcp: notificationSpec(AGENT_METHODS.mcp_message, zMessageMcpNotification2)
 };
 var clientRequestSpecs = {
-  requestPermission: requestSpec(CLIENT_METHODS.session_request_permission, zRequestPermissionRequest),
+  requestPermission: requestSpec(CLIENT_METHODS.session_request_permission, zRequestPermissionRequest2),
   writeTextFile: requestSpec(CLIENT_METHODS.fs_write_text_file, zWriteTextFileRequest, emptyObjectResponse),
   readTextFile: requestSpec(CLIENT_METHODS.fs_read_text_file, zReadTextFileRequest),
   createTerminal: requestSpec(CLIENT_METHODS.terminal_create, zCreateTerminalRequest),
@@ -10054,13 +12374,13 @@ var clientRequestSpecs = {
   releaseTerminal: requestSpec(CLIENT_METHODS.terminal_release, zReleaseTerminalRequest, emptyObjectResponse),
   waitForTerminalExit: requestSpec(CLIENT_METHODS.terminal_wait_for_exit, zWaitForTerminalExitRequest),
   killTerminal: requestSpec(CLIENT_METHODS.terminal_kill, zKillTerminalRequest, emptyObjectResponse),
-  createElicitation: requestSpec(CLIENT_METHODS.elicitation_create, zCreateElicitationRequest),
-  unstable_messageMcp: requestSpec(CLIENT_METHODS.mcp_message, zMessageMcpRequest)
+  createElicitation: requestSpec(CLIENT_METHODS.elicitation_create, zCreateElicitationRequest2),
+  unstable_messageMcp: requestSpec(CLIENT_METHODS.mcp_message, zMessageMcpRequest2)
 };
 var clientNotificationSpecs = {
   sessionUpdate: notificationSpec(CLIENT_METHODS.session_update, zSessionNotification),
-  completeElicitation: notificationSpec(CLIENT_METHODS.elicitation_complete, zCompleteElicitationNotification),
-  unstable_authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification)
+  completeElicitation: notificationSpec(CLIENT_METHODS.elicitation_complete, zCompleteElicitationNotification2),
+  unstable_authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification2)
 };
 var agentRequestSpecsByMethod = specsByMethod(agentRequestSpecs);
 var agentNotificationSpecsByMethod = specsByMethod(agentNotificationSpecs);
@@ -10285,8 +12605,8 @@ var AgentApp = class {
     }
     return state;
   }
-  openStreamConnection(stream2) {
-    const rawConnection = this.builder.connect(stream2);
+  openStreamConnection(stream) {
+    const rawConnection = this.builder.connect(stream);
     return {
       rawConnection,
       connection: agentConnection(rawConnection, this.connectHandlers)
@@ -10406,8 +12726,8 @@ var ClientApp = class {
     }
     return state;
   }
-  openStreamConnection(stream2) {
-    const rawConnection = this.builder.connect(stream2);
+  openStreamConnection(stream) {
+    const rawConnection = this.builder.connect(stream);
     return {
       rawConnection,
       connection: clientConnection(rawConnection, this.connectHandlers)
@@ -10775,6 +13095,234 @@ function translator() {
   };
 }
 
+// relay/src/client-v1.mts
+var CAPABILITIES = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+  session: { compaction: {}, notices: {} },
+  subagents: {},
+  elicitation: { form: {}, url: {} },
+  _meta: { terminal_output_delta: true }
+};
+var JSON_RPC_INTERNAL_ERROR = -32603;
+var connectV1 = async (shell) => {
+  const { out: out2, fail: fail2, end: end2, reason: reason2, cwd: cwd2, prompt: prompt2, forget: forget2 } = shell;
+  let busy = false;
+  let sentPrompt = false;
+  let spokeIdle = false;
+  const toV2 = translator();
+  const failedPrompt = (sessionId, error2) => {
+    const message = reason2(error2);
+    const { code } = error2 ?? {};
+    for (const notification of toV2.promptFailed(sessionId, { code: typeof code === "number" ? code : JSON_RPC_INTERNAL_ERROR, message }))
+      out2(notification);
+    return end2(message);
+  };
+  const printEnded = (sessionId, response) => {
+    for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out2(notification);
+  };
+  const last = await client({ name: "via" }).onRequest(methods.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options)).onRequest(
+    methods.client.elicitation.create,
+    (ctx) => shell.elicit(ctx.params, ctx.signal)
+  ).onNotification(methods.client.session.update, (ctx) => {
+    if (!busy && ctx.params.update.sessionUpdate === "agent_message_chunk") spokeIdle = true;
+    for (const notification of toV2.update(ctx.params))
+      out2(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
+  }).connectWith(ndJsonStream2(shell.output, shell.input), async (ctx) => {
+    const init = await ctx.request(methods.agent.initialize, {
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: CAPABILITIES
+    });
+    if (forget2) {
+      const offered = init.agentCapabilities?.sessionCapabilities;
+      const how = offered?.archive ? "archived" : offered?.delete ? "deleted" : void 0;
+      if (how === void 0) return fail2("the agent offers no way to delete or archive a session");
+      const gone = await ctx.request(how === "archived" ? methods.agent.session.archive : methods.agent.session.delete, { sessionId: forget2 }).then(
+        () => false,
+        (error2) => {
+          if (error2?.code === -32002) return true;
+          return fail2(`could not ${how === "archived" ? "archive" : "delete"} the session: ${reason2(error2)}`);
+        }
+      );
+      out2({ relay: "forgotten", sessionId: forget2, how: gone ? "gone" : how });
+      return shell.stop(0);
+    }
+    const resume = process.env.RELAY_SESSION;
+    const opened = resume ? await ctx.request(methods.agent.session.load, { sessionId: resume, cwd: cwd2, mcpServers: [] }).catch((error2) => {
+      const message = reason2(error2);
+      const data = JSON.stringify(error2?.data ?? "");
+      const lost = error2?.code === -32002 || /not found/i.test(`${message} ${data}`);
+      if (!lost) return fail2(`could not resume the session: ${message}`);
+      out2({ relay: "session_lost", message });
+      return process.exit(1);
+    }) : await ctx.request(methods.agent.session.new, { cwd: cwd2, mcpServers: [] });
+    const sessionId = resume ?? opened.sessionId;
+    toV2.sessionOpened(sessionId, opened);
+    shell.onCancel(async () => {
+      await ctx.notify(methods.agent.session.cancel, { sessionId });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    const reopens = init.agentCapabilities?.sessionCapabilities?.close != null && init.agentCapabilities?.sessionCapabilities?.resume != null;
+    let close2 = async () => {
+    };
+    if (init.agentCapabilities?.sessionCapabilities?.close)
+      close2 = async () => {
+        await ctx.request(methods.agent.session.close, { sessionId }).catch(() => {
+        });
+      };
+    shell.onClose(() => close2());
+    const modeId = process.env.RELAY_AGENT_MODE;
+    let extra = {};
+    try {
+      extra = JSON.parse(process.env.RELAY_CONFIG || "{}");
+    } catch {
+      fail2("RELAY_CONFIG is not a JSON object");
+    }
+    const TUNING = ["model_config", "speed"];
+    const reserved = (o) => !TUNING.includes(String(o.category)) || o.id === "mode" || o.id === "model";
+    let options = {};
+    try {
+      options = JSON.parse(process.env.RELAY_OPTIONS || "{}");
+    } catch {
+      fail2("RELAY_OPTIONS is not a JSON object");
+    }
+    const configure = async (session, first) => {
+      if (modeId)
+        await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
+      let configOptions2 = session.configOptions ?? [];
+      const model = process.env.RELAY_MODEL;
+      if (model) {
+        const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId: "model", value: model }).catch((error2) => fail2(`the agent refused model ${model}: ${reason2(error2)}`));
+        configOptions2 = set.configOptions ?? configOptions2;
+      }
+      const running = configOptions2.find((o) => o.id === "model");
+      const forModel = running && "currentValue" in running && typeof running.currentValue === "string" ? ` for ${running.currentValue}` : "";
+      const setOption = async (configId, value) => {
+        if (typeof value !== "string") fail2(`${configId} must be a string`);
+        const option = configOptions2.find((o) => o.id === configId);
+        if (option === void 0) fail2(`the agent offers no ${configId} option${forModel}`);
+        if (option?.type === "select") {
+          const values = option.options.flatMap((o) => "options" in o ? o.options : [o]).map((o) => o.value);
+          if (!values.includes(value))
+            fail2(`the agent offers ${configId} ${values.join(", ")}${forModel}, not ${String(value)}`);
+        }
+        const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId, value }).catch((error2) => fail2(`the agent refused ${configId} ${String(value)}: ${reason2(error2)}`));
+        configOptions2 = set.configOptions ?? configOptions2;
+      };
+      const settable = () => configOptions2.filter((o) => !reserved(o)).map((o) => o.id);
+      for (const [configId, value] of Object.entries(options)) {
+        const option = configOptions2.find((o) => o.id === configId);
+        if (option && reserved(option))
+          fail2(
+            `${configId} is not an option a config line sets: only ones that tune the model, ${settable().length > 0 ? `such as ${settable().join(", ")}` : "and the agent offers none"}. config: ${configId}= drops it.`
+          );
+        if (option === void 0) {
+          const title2 = `the agent offers no ${configId} option${forModel}, so this run goes without it; it offers ${settable().join(", ") || "none"}. config: ${configId}= drops it.`;
+          if (first) out2({ sessionId, update: { sessionUpdate: "notice", severity: "warning", title: title2 } });
+          continue;
+        }
+        await setOption(configId, value);
+      }
+      for (const [configId, value] of Object.entries(extra)) await setOption(configId, value);
+      if (modeId && Object.keys(options).length > 0)
+        await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
+      return configOptions2;
+    };
+    const configOptions = await configure(opened, true);
+    out2({ relay: "session", sessionId, cwd: cwd2 });
+    const title = process.env.RELAY_TITLE?.trim();
+    if (!resume && title && init.agentCapabilities?.sessionCapabilities?.title)
+      await ctx.request(methods.agent.session.setTitle, { sessionId, title }).catch(() => {
+      });
+    const current = configOptions.find((o) => o.id === "model");
+    if (current && "currentValue" in current && typeof current.currentValue === "string")
+      out2({ relay: "model", name: current.currentValue });
+    const queue = [prompt2];
+    let interrupt;
+    let last2;
+    const steering = /* @__PURE__ */ new Set();
+    const images = init.agentCapabilities?.promptCapabilities?.image === true;
+    const prompted = (text) => ({
+      sessionId,
+      prompt: [{ type: "text", text }, ...images ? shell.attached(text) : []]
+    });
+    const refused = (text, error2) => {
+      process.stderr.write(`acp relay: steer refused, queued: ${reason2(error2)}
+`);
+      queue.push(text);
+    };
+    let extensionSteers = Promise.resolve();
+    const steerByExtension = (text) => extensionSteers = extensionSteers.then(async () => {
+      if (!busy || interrupt !== void 0) return void queue.push(text);
+      const r = await ctx.request("_session/steering", prompted(text)).catch((error2) => refused(text, error2));
+      if (r === void 0) return;
+      if (r.outcome === "injected") return void out2({ relay: "steered" });
+      if (r.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId }).catch(() => {
+      });
+      queue.push(text);
+    });
+    const steerByPrompt = async (text) => {
+      const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => refused(text, error2));
+      if (r === void 0 || r.stopReason === "cancelled") return;
+      out2({ relay: "steered" });
+      if (spokeIdle) {
+        last2 = r;
+        printEnded(sessionId, r);
+      }
+    };
+    const steer = (text) => {
+      const done = (process.env.RELAY_STEER === "steering" ? steerByExtension(text) : steerByPrompt(text)).finally(
+        () => steering.delete(done)
+      );
+      steering.add(done);
+    };
+    shell.listen({
+      steer: (text) => {
+        if (busy && interrupt === void 0 && process.env.RELAY_STEER) steer(text);
+        else queue.push(text);
+      },
+      interrupt: (text) => {
+        interrupt = interrupt === void 0 ? text : `${interrupt}
+
+${text}`;
+        void ctx.notify(methods.agent.session.cancel, { sessionId });
+      }
+    });
+    while (queue.length > 0 || steering.size > 0) {
+      if (queue.length === 0) {
+        await Promise.all(steering);
+        continue;
+      }
+      const text = queue.shift();
+      out2({ relay: "steered" });
+      for (const notification of toV2.promptStarted(sessionId)) out2(notification);
+      busy = true;
+      sentPrompt = true;
+      spokeIdle = false;
+      const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => failedPrompt(sessionId, error2));
+      busy = false;
+      last2 = r;
+      printEnded(sessionId, r);
+      if (interrupt !== void 0) {
+        out2({ relay: "interrupted" });
+        if (reopens) {
+          await ctx.request(methods.agent.session.close, { sessionId }).catch((error2) => fail2(`could not stop the interrupted step: ${reason2(error2)}`));
+          const reopened = await ctx.request(methods.agent.session.resume, { sessionId, cwd: cwd2, mcpServers: [] }).catch((error2) => fail2(`could not reopen the session after an interrupt: ${reason2(error2)}`));
+          toV2.sessionOpened(sessionId, reopened);
+          await configure(reopened, false);
+        }
+        queue.unshift(interrupt);
+        interrupt = void 0;
+      }
+    }
+    await Promise.race([close2(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+    close2 = async () => {
+    };
+    return last2;
+  });
+  return { stopReason: last?.stopReason ?? null };
+};
+
 // relay/src/relay.mts
 var tracePath = process.env.RELAY_TRACE;
 if (tracePath) {
@@ -10797,10 +13345,6 @@ var out = (event) => {
 `);
 };
 var agentPid;
-var busy = false;
-var sentPrompt = false;
-var spokeIdle = false;
-var toV2 = translator();
 var end = (message) => {
   process.stderr.write(`acp relay: ${message}
 `);
@@ -10821,17 +13365,6 @@ var reason = (error2) => {
   const words = typeof data === "string" ? data : typeof record2?.details === "string" ? record2.details : typeof record2?.message === "string" ? record2.message : "";
   const cause = words.length > 500 ? `${words.slice(0, 500)}\u2026` : words;
   return cause && !said.includes(cause) ? `${said}: ${cause}` : said;
-};
-var JSON_RPC_INTERNAL_ERROR = -32603;
-var failedPrompt = (sessionId, error2) => {
-  const message = reason(error2);
-  const { code } = error2 ?? {};
-  for (const notification of toV2.promptFailed(sessionId, { code: typeof code === "number" ? code : JSON_RPC_INTERNAL_ERROR, message }))
-    out(notification);
-  return end(message);
-};
-var printEnded = (sessionId, response) => {
-  for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out(notification);
 };
 var IMAGE_TYPES = {
   png: "image/png",
@@ -10880,14 +13413,6 @@ function readThroughOneOpenNoLinkNoPipe(path, maxBytes) {
     if (fd !== void 0) closeSync(fd);
   }
 }
-var CAPABILITIES = {
-  fs: { readTextFile: false, writeTextFile: false },
-  terminal: false,
-  session: { compaction: {}, notices: {} },
-  subagents: {},
-  elicitation: { form: {}, url: {} },
-  _meta: { terminal_output_delta: true }
-};
 var dash = process.argv.indexOf("--");
 var [bin, ...args] = dash < 0 ? [] : process.argv.slice(dash + 1);
 if (bin === void 0) fail("usage: relay.mjs -- <agent command...>");
@@ -10946,9 +13471,11 @@ var EXTENSIONS = {
 };
 var savedCount = 0;
 function saved(block) {
-  const bytes = block.type === "image" || block.type === "audio" ? block.data : block.type === "resource" && "blob" in block.resource ? block.resource.blob : "";
-  if (!files || !bytes || !sentPrompt) return block;
-  const mimeType = block.type === "resource" ? block.resource.mimeType : block.type === "image" || block.type === "audio" ? block.mimeType : void 0;
+  const media = ContentBlock.isImage(block) || ContentBlock.isAudio(block) ? block : void 0;
+  const resource = ContentBlock.isResource(block) && "blob" in block.resource ? { ...block, resource: block.resource } : void 0;
+  const bytes = media?.data ?? resource?.resource.blob ?? "";
+  if (!files || !bytes) return block;
+  const mimeType = media?.mimeType ?? resource?.resource.mimeType;
   const data = Buffer.from(bytes, "base64");
   const path = join(files, `${RUN}-${++savedCount}.${EXTENSIONS[mimeType ?? ""] ?? "bin"}`);
   let relay;
@@ -10959,26 +13486,16 @@ function saved(block) {
   } catch (error2) {
     relay = { notSaved: reason(error2), size: data.length };
   }
-  const _meta = { ...block._meta, relay };
-  if (block.type === "resource" && "blob" in block.resource) return { ...block, resource: { ...block.resource, blob: "" }, _meta };
-  return block.type === "image" || block.type === "audio" ? { ...block, data: "", _meta } : block;
+  if (resource) return { ...resource, resource: { ...resource.resource, blob: "" }, _meta: { ...resource._meta, relay } };
+  return media ? { ...media, data: "", _meta: { ...media._meta, relay } } : block;
 }
 function savedUpdate(update) {
-  switch (update.sessionUpdate) {
-    case "agent_message_chunk":
-    case "agent_thought_chunk":
-    case "user_message_chunk":
-      return { ...update, content: saved(update.content) };
-    case "tool_call":
-    case "tool_call_update":
-      return update.content ? { ...update, content: update.content.map((c) => c.type === "content" ? { ...c, content: saved(c.content) } : c) } : update;
-    case "session_message":
-      return update.content ? { ...update, content: update.content.map(saved) } : update;
-    case "session_message_chunk":
-      return { ...update, content: saved(update.content) };
-    default:
-      return update;
-  }
+  if (SessionUpdate.isAgentMessageChunk(update) || SessionUpdate.isAgentThoughtChunk(update) || SessionUpdate.isUserMessageChunk(update) || SessionUpdate.isSessionMessageChunk(update))
+    return { ...update, content: saved(update.content) };
+  if (SessionUpdate.isToolCallUpdate(update))
+    return update.content ? { ...update, content: update.content.map((c) => ToolCallContent.isContent(c) ? { ...c, content: saved(c.content) } : c) } : update;
+  if (SessionUpdate.isSessionMessage(update)) return update.content ? { ...update, content: update.content.map(saved) } : update;
+  return update;
 }
 var closeQuestion = (id) => {
   const answerIt = questions.get(id);
@@ -11026,187 +13543,7 @@ var choose = (options, kind) => {
   const option = options.find((o) => o.kind === kind);
   return { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } };
 };
-var stream = ndJsonStream2(
-  Writable.toWeb(agent.stdin),
-  Readable.toWeb(agent.stdout)
-);
-var result = await client({ name: "via" }).onRequest(methods.client.session.requestPermission, (ctx) => {
-  const { toolCall, options } = ctx.params;
-  if (policy === "allow") return choose(options, "allow_once");
-  if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
-  const id = `${RUN}-${++asks}`;
-  const raw = toolCall.rawInput;
-  out({
-    relay: "ask",
-    id,
-    title: toolCall.title ?? "",
-    kind: toolCall.kind ?? "other",
-    ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
-    options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
-  });
-  return new Promise(
-    (resolve) => asked.set(
-      id,
-      (optionId) => resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } })
-    )
-  );
-}).onRequest(methods.client.elicitation.create, (ctx) => {
-  if (!process.env.RELAY_INBOX) return CANCEL;
-  if (ctx.params.mode === "url" && !web(ctx.params.url)) return CANCEL;
-  const id = `${RUN}-q${++asks}`;
-  out({ relay: "question", id, ...question(ctx.params) });
-  return new Promise((resolve) => {
-    questions.set(id, resolve);
-    if (ctx.signal.aborted) closeQuestion(id);
-    else ctx.signal.addEventListener("abort", () => closeQuestion(id), { once: true });
-  });
-}).onNotification(methods.client.session.update, (ctx) => {
-  if (!busy && ctx.params.update.sessionUpdate === "agent_message_chunk") spokeIdle = true;
-  for (const notification of toV2.update({ ...ctx.params, update: savedUpdate(ctx.params.update) })) out(notification);
-}).connectWith(stream, async (ctx) => {
-  const init = await ctx.request(methods.agent.initialize, {
-    protocolVersion: PROTOCOL_VERSION,
-    clientCapabilities: CAPABILITIES
-  });
-  if (forget) {
-    const offered = init.agentCapabilities?.sessionCapabilities;
-    const how = offered?.archive ? "archived" : offered?.delete ? "deleted" : void 0;
-    if (how === void 0) return fail("the agent offers no way to delete or archive a session");
-    const gone = await ctx.request(how === "archived" ? methods.agent.session.archive : methods.agent.session.delete, { sessionId: forget }).then(
-      () => false,
-      (error2) => {
-        if (error2?.code === -32002) return true;
-        return fail(`could not ${how === "archived" ? "archive" : "delete"} the session: ${reason(error2)}`);
-      }
-    );
-    out({ relay: "forgotten", sessionId: forget, how: gone ? "gone" : how });
-    return stop(0);
-  }
-  const resume = process.env.RELAY_SESSION;
-  const opened = resume ? await ctx.request(methods.agent.session.load, { sessionId: resume, cwd, mcpServers: [] }).catch((error2) => {
-    const message = reason(error2);
-    const data = JSON.stringify(error2?.data ?? "");
-    const lost = error2?.code === -32002 || /not found/i.test(`${message} ${data}`);
-    if (!lost) return fail(`could not resume the session: ${message}`);
-    out({ relay: "session_lost", message });
-    return process.exit(1);
-  }) : await ctx.request(methods.agent.session.new, { cwd, mcpServers: [] });
-  const sessionId = resume ?? opened.sessionId;
-  toV2.sessionOpened(sessionId, opened);
-  cancel = async () => {
-    await ctx.notify(methods.agent.session.cancel, { sessionId });
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  };
-  const reopens = init.agentCapabilities?.sessionCapabilities?.close != null && init.agentCapabilities?.sessionCapabilities?.resume != null;
-  if (init.agentCapabilities?.sessionCapabilities?.close)
-    close = async () => {
-      await ctx.request(methods.agent.session.close, { sessionId }).catch(() => {
-      });
-    };
-  const modeId = process.env.RELAY_AGENT_MODE;
-  let extra = {};
-  try {
-    extra = JSON.parse(process.env.RELAY_CONFIG || "{}");
-  } catch {
-    fail("RELAY_CONFIG is not a JSON object");
-  }
-  const TUNING = ["model_config", "speed"];
-  const reserved = (o) => !TUNING.includes(String(o.category)) || o.id === "mode" || o.id === "model";
-  let options = {};
-  try {
-    options = JSON.parse(process.env.RELAY_OPTIONS || "{}");
-  } catch {
-    fail("RELAY_OPTIONS is not a JSON object");
-  }
-  const configure = async (session, first) => {
-    if (modeId)
-      await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail(`the agent refused mode ${modeId}: ${reason(error2)}`));
-    let configOptions2 = session.configOptions ?? [];
-    const model = process.env.RELAY_MODEL;
-    if (model) {
-      const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId: "model", value: model }).catch((error2) => fail(`the agent refused model ${model}: ${reason(error2)}`));
-      configOptions2 = set.configOptions ?? configOptions2;
-    }
-    const running = configOptions2.find((o) => o.id === "model");
-    const forModel = running && "currentValue" in running && typeof running.currentValue === "string" ? ` for ${running.currentValue}` : "";
-    const setOption = async (configId, value) => {
-      if (typeof value !== "string") fail(`${configId} must be a string`);
-      const option = configOptions2.find((o) => o.id === configId);
-      if (option === void 0) fail(`the agent offers no ${configId} option${forModel}`);
-      if (option?.type === "select") {
-        const values = option.options.flatMap((o) => "options" in o ? o.options : [o]).map((o) => o.value);
-        if (!values.includes(value)) fail(`the agent offers ${configId} ${values.join(", ")}${forModel}, not ${String(value)}`);
-      }
-      const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId, value }).catch((error2) => fail(`the agent refused ${configId} ${String(value)}: ${reason(error2)}`));
-      configOptions2 = set.configOptions ?? configOptions2;
-    };
-    const settable = () => configOptions2.filter((o) => !reserved(o)).map((o) => o.id);
-    for (const [configId, value] of Object.entries(options)) {
-      const option = configOptions2.find((o) => o.id === configId);
-      if (option && reserved(option))
-        fail(
-          `${configId} is not an option a config line sets: only ones that tune the model, ${settable().length > 0 ? `such as ${settable().join(", ")}` : "and the agent offers none"}. config: ${configId}= drops it.`
-        );
-      if (option === void 0) {
-        const title2 = `the agent offers no ${configId} option${forModel}, so this run goes without it; it offers ${settable().join(", ") || "none"}. config: ${configId}= drops it.`;
-        if (first) out({ sessionId, update: { sessionUpdate: "notice", severity: "warning", title: title2 } });
-        continue;
-      }
-      await setOption(configId, value);
-    }
-    for (const [configId, value] of Object.entries(extra)) await setOption(configId, value);
-    if (modeId && Object.keys(options).length > 0)
-      await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail(`the agent refused mode ${modeId}: ${reason(error2)}`));
-    return configOptions2;
-  };
-  const configOptions = await configure(opened, true);
-  out({ relay: "session", sessionId, cwd });
-  const title = process.env.RELAY_TITLE?.trim();
-  if (!resume && title && init.agentCapabilities?.sessionCapabilities?.title)
-    await ctx.request(methods.agent.session.setTitle, { sessionId, title }).catch(() => {
-    });
-  const current = configOptions.find((o) => o.id === "model");
-  if (current && "currentValue" in current && typeof current.currentValue === "string")
-    out({ relay: "model", name: current.currentValue });
-  const queue = [prompt];
-  let interrupt;
-  let last;
-  const steering = /* @__PURE__ */ new Set();
-  const images = init.agentCapabilities?.promptCapabilities?.image === true;
-  const prompted = (text) => ({
-    sessionId,
-    prompt: [{ type: "text", text }, ...images ? attached(text) : []]
-  });
-  const refused = (text, error2) => {
-    process.stderr.write(`acp relay: steer refused, queued: ${reason(error2)}
-`);
-    queue.push(text);
-  };
-  let extensionSteers = Promise.resolve();
-  const steerByExtension = (text) => extensionSteers = extensionSteers.then(async () => {
-    if (!busy || interrupt !== void 0) return void queue.push(text);
-    const r = await ctx.request("_session/steering", prompted(text)).catch((error2) => refused(text, error2));
-    if (r === void 0) return;
-    if (r.outcome === "injected") return void out({ relay: "steered" });
-    if (r.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId }).catch(() => {
-    });
-    queue.push(text);
-  });
-  const steerByPrompt = async (text) => {
-    const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => refused(text, error2));
-    if (r === void 0 || r.stopReason === "cancelled") return;
-    out({ relay: "steered" });
-    if (spokeIdle) {
-      last = r;
-      printEnded(sessionId, r);
-    }
-  };
-  const steer = (text) => {
-    const done = (process.env.RELAY_STEER === "steering" ? steerByExtension(text) : steerByPrompt(text)).finally(
-      () => steering.delete(done)
-    );
-    steering.add(done);
-  };
+var listen = (handlers) => {
   let offset = 0;
   let lines = 0;
   const inbox = process.env.RELAY_INBOX;
@@ -11228,63 +13565,77 @@ var result = await client({ name: "via" }).onRequest(methods.client.session.requ
         }
         const value = read.line;
         trace("inbox", value);
-        if (typeof value === "string") {
-          if (busy && interrupt === void 0 && process.env.RELAY_STEER) steer(value);
-          else queue.push(value);
-        } else if ("question" in value) {
+        if (typeof value === "string") handlers.steer(value);
+        else if ("question" in value) {
           questions.get(value.question)?.(value.answer);
           questions.delete(value.question);
         } else if ("answer" in value) {
           asked.get(value.answer)?.(value.optionId);
           asked.delete(value.answer);
         } else {
-          const text2 = value.interrupt;
-          interrupt = interrupt === void 0 ? text2 : `${interrupt}
-
-${text2}`;
           for (const [id, answerIt] of asked) {
             answerIt(null);
             asked.delete(id);
           }
           for (const id of [...questions.keys()]) closeQuestion(id);
-          void ctx.notify(methods.agent.session.cancel, { sessionId });
+          handlers.interrupt(value.interrupt);
         }
       }
       offset = end2 + 1;
     }, 300).unref();
-  while (queue.length > 0 || steering.size > 0) {
-    if (queue.length === 0) {
-      await Promise.all(steering);
-      continue;
-    }
-    const text = queue.shift();
-    out({ relay: "steered" });
-    for (const notification of toV2.promptStarted(sessionId)) out(notification);
-    busy = true;
-    sentPrompt = true;
-    spokeIdle = false;
-    const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => failedPrompt(sessionId, error2));
-    busy = false;
-    last = r;
-    printEnded(sessionId, r);
-    if (interrupt !== void 0) {
-      out({ relay: "interrupted" });
-      if (reopens) {
-        await ctx.request(methods.agent.session.close, { sessionId }).catch((error2) => fail(`could not stop the interrupted step: ${reason(error2)}`));
-        const reopened = await ctx.request(methods.agent.session.resume, { sessionId, cwd, mcpServers: [] }).catch((error2) => fail(`could not reopen the session after an interrupt: ${reason(error2)}`));
-        toV2.sessionOpened(sessionId, reopened);
-        await configure(reopened, false);
-      }
-      queue.unshift(interrupt);
-      interrupt = void 0;
-    }
+};
+var ask = (call, options) => {
+  if (policy === "allow") return choose(options, "allow_once");
+  if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
+  const id = `${RUN}-${++asks}`;
+  const raw = call.rawInput;
+  out({
+    relay: "ask",
+    id,
+    title: call.title ?? "",
+    kind: call.kind ?? "other",
+    ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
+    options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
+  });
+  return new Promise(
+    (resolve) => asked.set(id, (optionId) => resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } }))
+  );
+};
+var elicit = (request, signal) => {
+  if (!process.env.RELAY_INBOX) return CANCEL;
+  if (request.mode === "url" && !web(request.url)) return CANCEL;
+  const id = `${RUN}-q${++asks}`;
+  out({ relay: "question", id, ...question(request) });
+  return new Promise((resolve) => {
+    questions.set(id, resolve);
+    if (signal.aborted) closeQuestion(id);
+    else signal.addEventListener("abort", () => closeQuestion(id), { once: true });
+  });
+};
+var result = await connectV1({
+  input: Readable.toWeb(agent.stdout),
+  output: Writable.toWeb(agent.stdin),
+  prompt,
+  cwd,
+  forget,
+  out,
+  fail,
+  end,
+  reason,
+  stop,
+  attached,
+  savedUpdate,
+  ask,
+  elicit,
+  listen,
+  onCancel: (next) => {
+    cancel = next;
+  },
+  onClose: (next) => {
+    close = next;
   }
-  await Promise.race([close(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
-  close = async () => {
-  };
-  return last;
 });
-out({ relay: "done", stopReason: result?.stopReason ?? null });
+out({ relay: "done", stopReason: result.stopReason });
 cancel = async () => {
 };
 await stop(0);
