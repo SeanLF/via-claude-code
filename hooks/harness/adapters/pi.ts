@@ -50,24 +50,123 @@ function titleOf(tool: string, args: Record<string, unknown>): string {
   }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-function outputOf(tool: string, args: Record<string, unknown>, result: unknown, failed: boolean, cwd: string): string {
+type Finished = {
+  readonly tool: string
+  readonly args: Record<string, unknown>
+  readonly result: unknown
+  readonly failed: boolean
+  readonly cwd: string
+}
+
+function editRows(patch: string, path: string): string | undefined {
+  const lines = patch.split('\n')
+  const first = lines.findIndex((l) => l.startsWith('@@'))
+  if (first < 0) return undefined
+  const changed = lines.slice(first).filter((l) => l.startsWith('-') || l.startsWith('+'))
+  return diffRows(
+    path,
+    changed.map((l) => `${l[0]} ${l.slice(1)}`),
+  )
+}
+
+function outputOf(done: Finished): string {
+  const { tool, args, result, failed, cwd } = done
   const r = isRecord(result) ? result : {}
   const path = relative(text(args.path), cwd)
   const patch = isRecord(r.details) ? text(r.details.patch) : ''
-  const lines = patch.split('\n')
-  const first = lines.findIndex((l) => l.startsWith('@@'))
-  if (tool === 'edit' && first >= 0) {
-    const hunks = lines.slice(first)
-    return diffRows(
-      path,
-      hunks.filter((l) => l.startsWith('-') || l.startsWith('+')).map((l) => `${l[0]} ${l.slice(1)}`),
-    )
-  }
+  const edited = tool === 'edit' ? editRows(patch, path) : undefined
+  if (edited !== undefined) return edited
   if (tool === 'write' && !failed && typeof args.content === 'string') return diffOf(path, '', args.content)
   const said = (Array.isArray(r.content) ? r.content : []).flatMap((c) => (isRecord(c) && c.type === 'text' ? [text(c.text)] : []))
   const output = said.join('\n').trim()
   return tool === 'bash' ? tail(output, 2000) : cap(output, 2000)
+}
+
+type PiHandlers = { [K in PiEvent['type']]: (e: Extract<PiEvent, { type: K }>) => Norm[] }
+
+const messageStart = (e: Extract<PiEvent, { type: 'message_start' }>): Norm[] =>
+  e.message?.role === 'assistant' ? [{ k: 'message' }, { k: 'model', name: `${e.message.provider}/${e.message.model}` }] : []
+
+function messageEnd(e: Extract<PiEvent, { type: 'message_end' }>): Norm[] {
+  if (e.message?.role === 'user') return [{ k: 'steered' }]
+  if (e.message?.role !== 'assistant') return []
+  const u = e.message.usage
+  const usage = { input: u?.input ?? 0, cacheRead: u?.cacheRead ?? 0, cacheWrite: u?.cacheWrite ?? 0, output: u?.output ?? 0 }
+  return e.message.stopReason === 'error'
+    ? [
+        { k: 'usage', usage },
+        { k: 'error', message: e.message.errorMessage ?? 'unknown error' },
+      ]
+    : [{ k: 'usage', usage }]
+}
+
+function messageUpdate(e: Extract<PiEvent, { type: 'message_update' }>): Norm[] {
+  const d = e.assistantMessageEvent
+  if (d?.type === 'text_delta' && typeof d.delta === 'string') return [{ k: 'text', t: d.delta }]
+  if (d?.type === 'thinking_delta' && typeof d.delta === 'string') return [{ k: 'thinking', t: d.delta }]
+  return []
+}
+
+function compactionEnd(e: Extract<PiEvent, { type: 'compaction_end' }>, id: string): Norm[] {
+  const r = e.result
+  const why = e.reason === 'threshold' ? undefined : e.reason
+  const output = r
+    ? compactionOutput({ before: r.tokensBefore, after: r.estimatedTokensAfter, why, summary: r.summary })
+    : e.errorMessage || (e.aborted ? 'Stopped.' : 'pi could not compact.')
+  return [{ k: 'called', id, output, failed: r === undefined }]
+}
+
+function toolCall(id: string, tool: string, given: Record<string, unknown>, cwd: string): Norm {
+  const path = text(given.path)
+  const absolute = path.startsWith('/') ? path : path && cwd ? `${cwd}/${path}` : ''
+  return {
+    k: 'call',
+    id,
+    kind: KINDS[tool] ?? 'other',
+    title: clip(relative(titleOf(tool, given), cwd)),
+    ...(absolute ? { path: absolute } : {}),
+  }
+}
+
+function piEvents() {
+  let cwd = ''
+  const args = new Map<string, Record<string, unknown>>()
+  let compactions = 0
+  const toolStart = (e: Extract<PiEvent, { type: 'tool_execution_start' }>): Norm[] => {
+    const given = isRecord(e.args) ? e.args : {}
+    const tool = text(e.toolName)
+    if (typeof e.toolCallId !== 'string') return [{ k: 'tool', t: `\n▸ ${clip(`${tool}: ${JSON.stringify(given)}`)}\n` }]
+    args.set(e.toolCallId, given)
+    return [toolCall(e.toolCallId, tool, given, cwd)]
+  }
+  const toolEnd = (e: Extract<PiEvent, { type: 'tool_execution_end' }>): Norm[] => {
+    if (typeof e.toolCallId !== 'string') return []
+    const given = args.get(e.toolCallId) ?? {}
+    args.delete(e.toolCallId)
+    const failed = e.isError === true
+    return [
+      { k: 'called', id: e.toolCallId, output: outputOf({ tool: text(e.toolName), args: given, result: e.result, failed, cwd }), failed },
+    ]
+  }
+  const handlers: PiHandlers = {
+    message_start: messageStart,
+    message_end: messageEnd,
+    message_update: messageUpdate,
+    tool_execution_start: toolStart,
+    tool_execution_end: toolEnd,
+    compaction_start: () => {
+      compactions += 1
+      return [{ k: 'call', id: `pi-compaction-${compactions}`, kind: 'compact', title: 'conversation' }]
+    },
+    compaction_end: (e) => compactionEnd(e, `pi-compaction-${compactions}`),
+  }
+  return (line: string): Norm[] => {
+    const raw = parse(line)
+    if (raw?.type === 'session' && typeof raw.cwd === 'string') cwd = raw.cwd.replace(/\/+$/, '')
+    if (raw === undefined || !Object.hasOwn(handlers, raw.type as string)) return []
+    const handle = handlers[(raw as PiEvent).type] as (e: PiEvent) => Norm[]
+    return handle(raw as PiEvent)
+  }
 }
 
 export const pi = {
@@ -120,79 +219,7 @@ export const pi = {
     env: { PI_INBOX: inbox ?? '' },
     input: prompt,
   }),
-  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
-  events: () => {
-    let cwd = ''
-    const args = new Map<string, Record<string, unknown>>()
-    let compactions = 0
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-    // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
-    return (line): Norm[] => {
-      const raw = parse(line)
-      if (raw?.type === 'session' && typeof raw.cwd === 'string') cwd = raw.cwd.replace(/\/+$/, '')
-      const e = raw as PiEvent | undefined
-      switch (e?.type) {
-        case 'message_start':
-          if (e.message?.role !== 'assistant') return []
-          return [{ k: 'message' }, { k: 'model', name: `${e.message.provider}/${e.message.model}` }]
-        case 'message_end': {
-          if (e.message?.role === 'user') return [{ k: 'steered' }]
-          if (e.message?.role !== 'assistant') return []
-          const u = e.message.usage
-          const usage = { input: u?.input ?? 0, cacheRead: u?.cacheRead ?? 0, cacheWrite: u?.cacheWrite ?? 0, output: u?.output ?? 0 }
-          return e.message.stopReason === 'error'
-            ? [
-                { k: 'usage', usage },
-                { k: 'error', message: e.message.errorMessage ?? 'unknown error' },
-              ]
-            : [{ k: 'usage', usage }]
-        }
-        case 'message_update': {
-          const d = e.assistantMessageEvent
-          if (d?.type === 'text_delta' && typeof d.delta === 'string') return [{ k: 'text', t: d.delta }]
-          if (d?.type === 'thinking_delta' && typeof d.delta === 'string') return [{ k: 'thinking', t: d.delta }]
-          return []
-        }
-        case 'tool_execution_start': {
-          const given = isRecord(e.args) ? e.args : {}
-          const tool = text(e.toolName)
-          if (typeof e.toolCallId !== 'string') return [{ k: 'tool', t: `\n▸ ${clip(`${tool}: ${JSON.stringify(given)}`)}\n` }]
-          args.set(e.toolCallId, given)
-          const path = text(given.path)
-          const absolute = path.startsWith('/') ? path : path && cwd ? `${cwd}/${path}` : ''
-          return [
-            {
-              k: 'call',
-              id: e.toolCallId,
-              kind: KINDS[tool] ?? 'other',
-              title: clip(relative(titleOf(tool, given), cwd)),
-              ...(absolute ? { path: absolute } : {}),
-            },
-          ]
-        }
-        case 'compaction_start':
-          compactions += 1
-          return [{ k: 'call', id: `pi-compaction-${compactions}`, kind: 'compact', title: 'conversation' }]
-        case 'compaction_end': {
-          const r = e.result
-          const why = e.reason === 'threshold' ? undefined : e.reason
-          const output = r
-            ? compactionOutput({ before: r.tokensBefore, after: r.estimatedTokensAfter, why, summary: r.summary })
-            : e.errorMessage || (e.aborted ? 'Stopped.' : 'pi could not compact.')
-          return [{ k: 'called', id: `pi-compaction-${compactions}`, output, failed: r === undefined }]
-        }
-        case 'tool_execution_end': {
-          if (typeof e.toolCallId !== 'string') return []
-          const given = args.get(e.toolCallId) ?? {}
-          args.delete(e.toolCallId)
-          const failed = e.isError === true
-          return [{ k: 'called', id: e.toolCallId, output: outputOf(text(e.toolName), given, e.result, failed, cwd), failed }]
-        }
-        default:
-          return []
-      }
-    }
-  },
+  events: piEvents,
   model: () => undefined,
   models: 'pi --list-models <search> finds patterns.',
 } as const satisfies Adapter

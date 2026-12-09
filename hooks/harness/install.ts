@@ -37,6 +37,42 @@ async function prune($: Engine, root: string, dir: string): Promise<void> {
   await $.process.run(['node', '-e', remove, ...old], { timeoutMs: 60_000 }).catch(() => undefined)
 }
 
+type Target = {
+  readonly install: { readonly package: string; readonly folder: string }
+  readonly latest: boolean
+  readonly root: string
+  readonly dir: string
+  readonly entry: string
+  readonly done: string
+  readonly pin: string
+}
+
+const FLAGS = ['--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']
+
+async function prepared($: Engine, t: Target): Promise<string[]> {
+  if (t.latest) {
+    await $.fs.write(`${t.dir}/package.json`, '{ "private": true }\n')
+    return ['npm', 'install', ...FLAGS, `${t.install.package}@latest`]
+  }
+  for (const file of PINNED) await $.fs.write(`${t.dir}/${file}`, await $.fs.read(`${$.plugin.root}/${t.install.folder}/${file}`))
+  return ['npm', 'ci', ...FLAGS]
+}
+
+async function installed($: Engine, t: Target): Promise<string> {
+  if (!t.latest && (await isFile($, t.done))) return t.entry
+  const argv = await prepared($, t)
+  const ran = await $.process
+    .run(argv, { cwd: t.dir, timeoutMs: 300_000 })
+    .catch((error: unknown) => ({ exitCode: -1, stderr: String(error) }))
+  if (ran.exitCode !== 0 && t.latest && (await isFile($, t.entry))) return t.entry
+  if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${ran.exitCode}`)
+  if (!t.latest) {
+    await $.fs.write(t.done, '')
+    void prune($, t.root, t.pin)
+  }
+  return t.entry
+}
+
 export async function relayReady(w: Installs, $: Engine, adapter: Adapter, latest: boolean): Promise<{ installed?: string } | string> {
   w.node ??= $.process.run(['node', '-p', "process.versions.node + ' ' + process.features.typescript"], { timeoutMs: 15_000 }).then(
     (r) => (r.exitCode === 0 ? r.stdout.trim() : undefined),
@@ -60,29 +96,7 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
   const done = `${dir}/${INSTALLED}`
   let installing = w.installs.get(dir)
   if (!installing) {
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-    installing = (async () => {
-      const flags = ['--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']
-      let argv: string[]
-      if (latest) {
-        await $.fs.write(`${dir}/package.json`, '{ "private": true }\n')
-        argv = ['npm', 'install', ...flags, `${install.package}@latest`]
-      } else {
-        if (await isFile($, done)) return entry
-        for (const file of PINNED) await $.fs.write(`${dir}/${file}`, await $.fs.read(`${$.plugin.root}/${install.folder}/${file}`))
-        argv = ['npm', 'ci', ...flags]
-      }
-      const ran = await $.process
-        .run(argv, { cwd: dir, timeoutMs: 300_000 })
-        .catch((error: unknown) => ({ exitCode: -1, stderr: String(error) }))
-      if (ran.exitCode !== 0 && latest && (await isFile($, entry))) return entry
-      if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${ran.exitCode}`)
-      if (!latest) {
-        await $.fs.write(done, '')
-        void prune($, root, pin)
-      }
-      return entry
-    })()
+    installing = installed($, { install, latest, root, dir, entry, done, pin })
     w.installs.set(dir, installing)
   }
   return installing.then(
