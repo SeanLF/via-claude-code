@@ -135,12 +135,20 @@ function arrange(
     if (e.text.includes('"answer"')) answered()
     return { value: undefined }
   })
+  const removedPaths = new Set<string>()
   on('process.run', (_, e) => {
-    const ran = (stdout: string, exitCode = 0) => ({
-      value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    const ran = (stdout: string, exitCode = 0, stderr = '') => ({
+      value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false },
     })
     if (e.argv[0] === 'node') {
       o.nodes?.push([...e.argv])
+      const script = e.argv[2] ?? ''
+      if (e.argv[1] === '-e' && script.includes('rmSync')) {
+        for (const path of e.argv.slice(3)) removedPaths.add(path)
+        return ran('')
+      }
+      if (e.argv[1] === '-e' && script.includes('renameSync') && o.unfinished && e.argv[4] === INSTALL && !removedPaths.has(INSTALL))
+        return ran('', 1, `EEXIST: file already exists, rename '${e.argv[3]}' -> '${e.argv[4]}'`)
       return ran(o.node ?? '26.12.1 strip\n')
     }
     if (e.argv[0] === 'npm') {
@@ -1184,9 +1192,12 @@ test('the first codex run installs the pinned codex-acp with npm ci, no scripts 
   arrange(on, spawns, undefined, { uninstalled: true, installs, writes })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(writes.map((w) => w.path)).toEqual(expect.arrayContaining([`${INSTALL}/package.json`, `${INSTALL}/package-lock.json`]))
-  expect(writes.find((w) => w.path === `${INSTALL}/package-lock.json`)?.text).toBe(LOCK)
-  expect(installs).toEqual([{ argv: ['npm', 'ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund'], cwd: INSTALL }])
+  expect(installs).toHaveLength(1)
+  const staged = installs[0]?.cwd ?? ''
+  expect(staged.startsWith(`${INSTALL}.staging-`)).toBe(true)
+  expect(writes.map((w) => w.path)).toEqual(expect.arrayContaining([`${staged}/package.json`, `${staged}/package-lock.json`]))
+  expect(writes.find((w) => w.path === `${staged}/package-lock.json`)?.text).toBe(LOCK)
+  expect(installs).toEqual([{ argv: ['npm', 'ci', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund'], cwd: staged }])
   expect(spawns[0]?.argv.at(-1)).toBe(ENTRY)
 })
 
@@ -1194,11 +1205,24 @@ test('an install npm ci never finished, its entry there but not its mark, is ins
   const spawns: Spawn[] = []
   const writes: Write[] = []
   const installs: { argv: string[]; cwd?: string }[] = []
-  arrange(on, spawns, undefined, { unfinished: true, installs, writes })
+  const nodes: string[][] = []
+  arrange(on, spawns, undefined, { unfinished: true, installs, writes, nodes })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(installs.map((i) => i.cwd)).toEqual([INSTALL])
-  expect(writes.filter((w) => w.path === MARK)).toEqual([{ path: MARK, text: '' }])
+  expect(installs).toHaveLength(1)
+  const staged = installs[0]?.cwd ?? ''
+  expect(staged.startsWith(`${INSTALL}.staging-`)).toBe(true)
+  expect(staged).not.toBe(INSTALL)
+  expect(writes.filter((w) => w.path === `${staged}/installed`)).toEqual([{ path: `${staged}/installed`, text: '' }])
+  const renames = nodes.filter((argv) => argv[2]?.includes('renameSync'))
+  expect(renames).toHaveLength(2)
+  for (const rename of renames) {
+    expect(rename[3]?.startsWith(`${INSTALL}.staging-`)).toBe(true)
+    expect(rename.slice(4)).toEqual([INSTALL])
+  }
+  const cleared = nodes.findIndex((argv) => argv[2]?.includes('rmSync') && argv.slice(3).includes(INSTALL))
+  expect(cleared).toBeGreaterThan(0)
+  expect(cleared).toBeLessThan(nodes.findIndex((argv, index) => index > cleared && argv[2]?.includes('renameSync')))
   expect(spawns[0]?.argv.at(-1)).toBe(ENTRY)
 })
 
@@ -1220,8 +1244,10 @@ test('a failed install writes no mark, so the next run tries again', async ($, o
   await runTurn($)
   await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'again' })
   await runTurn($, { ...STEP, turnId: 't2', messageCount: 2 })
-  expect(installs.map((i) => i.cwd)).toEqual([INSTALL, INSTALL])
-  expect(writes.some((w) => w.path === MARK)).toBe(false)
+  expect(installs).toHaveLength(2)
+  expect(new Set(installs.map((i) => i.cwd)).size).toBe(2)
+  for (const install of installs) expect(install.cwd?.startsWith(`${INSTALL}.staging-`)).toBe(true)
+  expect(writes.some((w) => w.path.endsWith('/installed'))).toBe(false)
 })
 
 test('a fresh install keeps the release before it and removes older codex-acp versions, and nothing else', async ($, on) => {
@@ -1238,7 +1264,10 @@ test('a fresh install keeps the release before it and removes older codex-acp ve
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
   await clock.settle()
-  const removed = nodes.find((argv) => argv[1] === '-e')
+  const renamed = nodes.find((argv) => argv[2]?.includes('renameSync'))
+  expect(renamed?.[3]?.startsWith(`${INSTALL}.staging-`)).toBe(true)
+  expect(renamed?.slice(4)).toEqual([INSTALL])
+  const removed = nodes.find((argv) => argv[2]?.includes('rmSync'))
   expect(removed?.slice(3).sort()).toEqual([`${DATA}/acp/codex-acp-2.3.0`, `${DATA}/acp/codex-acp-2.3.1-preview.9`])
 })
 
