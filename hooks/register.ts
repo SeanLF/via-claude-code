@@ -32,9 +32,9 @@ function tagEnd(text: string, from: number): number {
   let quote = ''
   let end = from
   for (; end < text.length; end += 1) {
-    const c = text[end] as string
-    if (!quote && c === '>') break
-    quote = quoteAfter(quote, c)
+    const character = text[end] as string
+    if (!quote && character === '>') break
+    quote = quoteAfter(quote, character)
   }
   return end
 }
@@ -143,36 +143,36 @@ async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
 }
 
 function onAppend(on: On, world: World): void {
-  on('session.append', async ($, e, next) => {
-    const inbox = e.agentId === undefined ? undefined : world.inboxes.get(e.agentId)
-    const theirs = e.origin.kind === 'composer' || e.origin.kind === 'bridge'
-    if (inbox !== undefined && theirs && e.message.type === 'attachment' && e.message.name === 'queued_command') {
-      const message = typed(e.message.content)
+  on('session.append', async ($, event, next) => {
+    const inbox = event.agentId === undefined ? undefined : world.inboxes.get(event.agentId)
+    const theirs = event.origin.kind === 'composer' || event.origin.kind === 'bridge'
+    if (inbox !== undefined && theirs && event.message.type === 'attachment' && event.message.name === 'queued_command') {
+      const message = typed(event.message.content)
       if (message)
         await steer($, inbox, message).catch((err: unknown) => $.ui.log(`via could not pass your message to ${inbox.name}: ${String(err)}`))
     }
-    return next(e)
+    return next(event)
   })
 }
 
 function onTurnStart(on: On, world: World): void {
-  on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) {
+  on('turn.start', async ($, event, next) => {
+    if (event.agentId === undefined) {
       await $.session
         .model()
         .then((main) => sizeWindow($, main))
         .catch(() => undefined)
     } else {
-      const rest = woken(e.text, world.nested)
+      const rest = woken(event.text, world.nested)
       if (rest === '') {
-        world.turns.set(e.turnId, { prompt: '', wake: true })
-        return next(e)
+        world.turns.set(event.turnId, { prompt: '', wake: true })
+        return next(event)
       }
-      const prompt = unwrapped(rest ?? e.text) || world.seeds.get(e.agentId)
-      world.seeds.delete(e.agentId)
-      if (prompt) world.turns.set(e.turnId, { prompt })
+      const prompt = unwrapped(rest ?? event.text) || world.seeds.get(event.agentId)
+      world.seeds.delete(event.agentId)
+      if (prompt) world.turns.set(event.turnId, { prompt })
     }
-    return next(e)
+    return next(event)
   })
 }
 

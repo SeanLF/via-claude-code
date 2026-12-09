@@ -63,40 +63,40 @@ type EventOf<K extends Norm['k']> = K extends 'text' | 'thinking' | 'tool' ? Spo
 type Handler<K extends Norm['k']> = (s: RunState, c: RunPorts, event: EventOf<K>) => Out
 type Handlers = { [K in Norm['k']]: Handler<K> }
 
-const onMessage: Handler<'message'> = (s) => {
-  s.writer.message()
+const onMessage: Handler<'message'> = (state) => {
+  state.writer.message()
   return []
 }
 
-const onSession: Handler<'session'> = (s, _c, event) => {
-  s.issued = event.id
-  s.latest = event.id
+const onSession: Handler<'session'> = (state, _c, event) => {
+  state.issued = event.id
+  state.latest = event.id
   return []
 }
 
-const onModel: Handler<'model'> = (s, _c, event) => {
-  s.answeredBy = event.name
+const onModel: Handler<'model'> = (state, _c, event) => {
+  state.answeredBy = event.name
   return []
 }
 
-const onUsage: Handler<'usage'> = (s, _c, event) => {
-  Object.assign(s.last, event.usage)
-  s.error = ''
+const onUsage: Handler<'usage'> = (state, _c, event) => {
+  Object.assign(state.last, event.usage)
+  state.error = ''
   return []
 }
 
-const onSteered: Handler<'steered'> = (s) => {
-  s.steered += 1
+const onSteered: Handler<'steered'> = (state) => {
+  state.steered += 1
   return []
 }
 
-const onInterrupted: Handler<'interrupted'> = (s, c) => {
-  c.interrupted()
-  return closeOpen(s, 'interrupted')
+const onInterrupted: Handler<'interrupted'> = (state, ports) => {
+  ports.interrupted()
+  return closeOpen(state, 'interrupted')
 }
 
-const onAsk: Handler<'ask'> = (s, _c, event) => {
-  s.asks.push(event.ask)
+const onAsk: Handler<'ask'> = (state, _c, event) => {
+  state.asks.push(event.ask)
   return []
 }
 
@@ -106,23 +106,23 @@ const onQuestion: Handler<'question'> = (s, c, event) => [
   s.writer.call(event.question.id, { kind: 'question', title: event.question.message, question: event.question }, usageOf(s, c.name)),
 ]
 
-const onNotice: Handler<'notice'> = (s, _c, event) => {
-  s.notices.push(event.t)
+const onNotice: Handler<'notice'> = (state, _c, event) => {
+  state.notices.push(event.t)
   return []
 }
 
-const onError: Handler<'error'> = (s, c, event) => {
-  s.error = `${c.name}'s model call failed: ${event.message}`
+const onError: Handler<'error'> = (state, ports, event) => {
+  state.error = `${ports.name}'s model call failed: ${event.message}`
   return []
 }
 
-const onUnfinished: Handler<'unfinished'> = (s, c, event) => {
-  s.error = `${c.name} did not finish: ${event.why}.`
+const onUnfinished: Handler<'unfinished'> = (state, ports, event) => {
+  state.error = `${ports.name} did not finish: ${event.why}.`
   return []
 }
 
-const onLost: Handler<'lost'> = (s) => {
-  s.lost = true
+const onLost: Handler<'lost'> = (state) => {
+  state.lost = true
   return []
 }
 
@@ -130,24 +130,24 @@ const onText: Handler<'text'> = (s, _c, event) => [s.writer.text(event.t)]
 
 const onThinking: Handler<'thinking'> = (s, _c, event) => [s.writer.thinking(event.t)]
 
-const onCall: Handler<'call'> = (s, c, event) => {
-  s.open.set(event.id, event.title)
-  if (event.kind === 'compact') s.compacting.add(event.id)
+const onCall: Handler<'call'> = (state, ports, event) => {
+  state.open.set(event.id, event.title)
+  if (event.kind === 'compact') state.compacting.add(event.id)
   const input = { kind: event.kind, title: event.title, ...(event.path ? { path: event.path } : {}) }
-  return [s.writer.call(event.id, input, usageOf(s, c.name))]
+  return [state.writer.call(event.id, input, usageOf(state, ports.name))]
 }
 
 const onPlan: Handler<'plan'> = (s, c, event) => s.writer.plan(event.entries, usageOf(s, c.name))
 
-const onCalled: Handler<'called'> = (s, _c, event) => {
-  if (!s.open.delete(event.id)) return []
-  if (s.compacting.has(event.id) && !event.failed) s.compacted = true
+const onCalled: Handler<'called'> = (state, _c, event) => {
+  if (!state.open.delete(event.id)) return []
+  if (state.compacting.has(event.id) && !event.failed) state.compacted = true
   return [{ kind: 'call-end', id: event.id, output: event.output, failed: event.failed }]
 }
 
-const onRouted: (s: RunState, c: RunPorts, event: Extract<Norm, { k: 'child' | 'of' }>) => Out = (s, c, event) => {
-  const marks = c.route(event)
-  if (marks.length > 0) s.writer.boundary()
+const onRouted: (s: RunState, c: RunPorts, event: Extract<Norm, { k: 'child' | 'of' }>) => Out = (state, ports, event) => {
+  const marks = ports.route(event)
+  if (marks.length > 0) state.writer.boundary()
   return marks
 }
 

@@ -40,8 +40,8 @@ function request(q: Question): object | undefined {
     : undefined
 }
 
-function ask(id: number | string, q: Question) {
-  const params = request(q)
+function ask(id: number | string, question: Question) {
+  const params = request(question)
   if (params === undefined) return send({ id, result: CANCEL })
   const own = `via-question-${++asked}`
   waiting.set(own, (reply) => send({ id, result: reply.result === undefined ? CANCEL : text(JSON.stringify(reply.result)) }))

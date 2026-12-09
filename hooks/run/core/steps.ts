@@ -176,16 +176,16 @@ export async function* pump(w: Steps, { job, e, signal, wait }: PumpInput): Asyn
   }
   try {
     for (;;) {
-      const c = next(job)
-      if (c === undefined) {
+      const item = next(job)
+      if (item === undefined) {
         if (over(job)) return drained(w, job, e)
         const text = await unreadable(job, wait)
         if (text !== undefined) yield { kind: 'text', index: block(-2), text }
         continue
       }
-      const m = move({ w, job, e, block }, c)
-      for (const chunk of m.chunks) yield chunk
-      if (m.result !== undefined) return m.result
+      const moveResult = move({ w, job, e, block }, item)
+      for (const chunk of moveResult.chunks) yield chunk
+      if (moveResult.result !== undefined) return moveResult.result
     }
   } finally {
     unlend()
@@ -207,13 +207,13 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
       return true
     }
     if (over(job)) return true
-    const r = await Promise.race([
+    const result = await Promise.race([
       pull(job).catch((error: unknown) => ({ failed: `reading its output failed: ${reason(error)}` })),
       stopped,
     ])
-    if (r === 'stopped') return false
-    if (typeof r === 'object') {
-      fail(job, r.failed)
+    if (result === 'stopped') return false
+    if (typeof result === 'object') {
+      fail(job, result.failed)
       return true
     }
   }
@@ -243,11 +243,11 @@ function afterClock(call: Call, since: Clock, at: Clock): Answer | undefined {
 function showSpawn(call: Call, from: number): { from: number; answer?: Answer } {
   let at = from
   for (; at < call.job.log.length; at += 1) {
-    const c = call.job.log[at]
-    if (c?.kind === 'call-end' && c.id === call.ref.id) break
-    if (c?.kind === 'spawn') {
+    const item = call.job.log[at]
+    if (item?.kind === 'call-end' && item.id === call.ref.id) break
+    if (item?.kind === 'spawn') {
       call.job.reading = take(call.job.reading, at)
-      owe(call.job, c, call.waiting)
+      owe(call.job, item, call.waiting)
       call.w.calls.delete(call.toolUseId)
       return { from: at, answer: { result: 'The harness tool is still running; showing its subagent now.' } }
     }

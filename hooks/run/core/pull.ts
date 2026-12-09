@@ -55,10 +55,10 @@ export function fail(job: Job, why: string): string {
 
 export function pull(job: Job): Promise<void> {
   job.pulling ??= job.gen.next().then(
-    (r) => {
+    (result) => {
       job.pulling = undefined
-      if (r.done) settle(job, { how: 'finished', result: r.value ?? ended(job.turnId) })
-      else job.log.push(r.value)
+      if (result.done) settle(job, { how: 'finished', result: result.value ?? ended(job.turnId) })
+      else job.log.push(result.value)
     },
     (error: unknown) => {
       job.pulling = undefined

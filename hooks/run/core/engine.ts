@@ -56,15 +56,15 @@ function deadline(host: EngineHost, signal: AbortSignal, loop: Loop): Promise<St
 }
 
 async function* ingest(host: EngineHost, loop: Loop, text: string): AsyncGenerator<Chunk, void> {
-  const s = loop.s
+  const state = loop.s
   loop.buffer += text
   const lines = loop.buffer.split('\n')
   loop.buffer = lines.pop() ?? ''
   for (const line of lines) for (const chunk of loop.take(line)) yield chunk
-  while (s.asks.length > 0) host.answer(s.asks.shift() as Ask)
-  if (s.issued !== undefined) {
-    await host.save(s.issued)
-    s.issued = undefined
+  while (state.asks.length > 0) host.answer(state.asks.shift() as Ask)
+  if (state.issued !== undefined) {
+    await host.save(state.issued)
+    state.issued = undefined
   }
 }
 
@@ -95,9 +95,9 @@ function lostNotice(host: EngineHost, s: RunState): string | undefined {
 }
 
 function failureOf(host: EngineHost, loop: Loop, exit: Exit): string {
-  const s = loop.s
-  if (s.error) return s.error
-  if (exit.code === 0 && s.writer.report.trim()) return ''
+  const state = loop.s
+  if (state.error) return state.error
+  if (exit.code === 0 && state.writer.report.trim()) return ''
   const why = loop.stderr.replace(ANSI, '').trim() || '(no stderr)'
   return exit.code !== 0 ? `${host.name} exited with ${exit.code ?? exit.signal}.\n${why}` : `${host.name} ended with no answer.\n${why}`
 }
@@ -147,51 +147,51 @@ function closingReason(host: EngineHost, stopped: Stop | undefined): string {
 }
 
 function closing(host: EngineHost, loop: Loop): Mark[] {
-  const s = loop.s
-  const left = [...s.open].filter(([id]) => !s.compacting.has(id)).map(([, title]) => `\`${title}\``)
+  const state = loop.s
+  const left = [...state.open].filter(([id]) => !state.compacting.has(id)).map(([, title]) => `\`${title}\``)
   if (loop.stopped === undefined && !loop.failure && left.length > 0)
-    s.notices.push(
+    state.notices.push(
       `${host.name} ended its turn before ${left.join(', ')} finished, so ${left.length > 1 ? 'their results are' : 'its result is'} not in this answer.`,
     )
-  return closeOpen(s, closingReason(host, loop.stopped))
+  return closeOpen(state, closingReason(host, loop.stopped))
 }
 
 async function* conclude(host: EngineHost, loop: Loop): AsyncGenerator<Chunk, RunResult> {
-  const s = loop.s
-  if (loop.stopped === 'abort') return { aborted: true, signed: '', usage: null, block: s.writer.index }
+  const state = loop.s
+  if (loop.stopped === 'abort') return { aborted: true, signed: '', usage: null, block: state.writer.index }
   const interrupt = host.interrupt()
   if (interrupt !== undefined && loop.failure && loop.stopped === undefined) {
-    yield s.writer.say('\n▸ interrupted\n')
+    yield state.writer.say('\n▸ interrupted\n')
     return {
       aborted: false,
       signed: '',
       usage: null,
-      block: s.writer.index + 1,
-      next: [...host.steersLeft(s.steered), interrupt].join('\n\n'),
+      block: state.writer.index + 1,
+      next: [...host.steersLeft(state.steered), interrupt].join('\n\n'),
     }
   }
   const done = finish({
     name: host.name,
     requested: host.requested,
-    notices: s.notices,
+    notices: state.notices,
     stopped: loop.stopped,
     timeoutMinutes: host.timeoutMinutes,
-    report: s.writer.report,
-    answeredBy: s.answeredBy,
+    report: state.writer.report,
+    answeredBy: state.answeredBy,
     failure: loop.failure,
-    undelivered: host.undelivered(s.steered),
-    total: s.last,
-    writer: s.writer,
+    undelivered: host.undelivered(state.steered),
+    total: state.last,
+    writer: state.writer,
   })
   for (const chunk of done.chunks) yield chunk
-  return { aborted: false, signed: done.signed, usage: done.usage, block: s.writer.index + 1 }
+  return { aborted: false, signed: done.signed, usage: done.usage, block: state.writer.index + 1 }
 }
 
 export async function* engine(feed: Feed, host: EngineHost, input: EngineInput): AsyncGenerator<StepChunk | Mark, RunResult> {
-  const s = runState(input.block, input.session)
+  const state = runState(input.block, input.session)
   const loop: Loop = {
-    s,
-    take: (line) => input.parse(line).flatMap((event) => take(s, input.ports, event)),
+    s: state,
+    take: (line) => input.parse(line).flatMap((event) => take(state, input.ports, event)),
     buffer: '',
     stderr: '',
     failure: '',

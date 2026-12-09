@@ -54,8 +54,8 @@ const modeAsks = (v: { decision: string; rule?: string; hook?: string; setting?:
   v.decision === 'ask' && !v.rule && !v.hook && !v.setting && !v.plugin
 
 export function onStarting(on: On, world: World): void {
-  on('engine.create', async (_, e, next) => {
-    const built = await next(e)
+  on('engine.create', async (_, event, next) => {
+    const built = await next(event)
     return {
       ...built,
       viaSteps: {
@@ -70,9 +70,9 @@ export function onStarting(on: On, world: World): void {
       },
     }
   })
-  on('session.start', async ($, e, next) => {
-    const started = await next(e)
-    world.interactive = e.isInteractive
+  on('session.start', async ($, event, next) => {
+    const started = await next(event)
+    world.interactive = event.isInteractive
     await $.session
       .model()
       .then((main) => sizeWindow($, main))
@@ -97,42 +97,42 @@ export function onStarting(on: On, world: World): void {
 }
 
 export function onChecks(on: On, world: World, step: string): void {
-  on('tool.check', { tool: 'Agent' }, async (_, e, next) => {
-    const verdict = await next(e)
-    const own = e.agentId !== undefined && world.records.has(e.agentId) && e.tool_use_id?.startsWith(CHILD_CALL)
+  on('tool.check', { tool: 'Agent' }, async (_, event, next) => {
+    const verdict = await next(event)
+    const own = event.agentId !== undefined && world.records.has(event.agentId) && event.tool_use_id?.startsWith(CHILD_CALL)
     return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call for its harness's subagent" } : verdict
   })
-  on('tool.check', { tool: step as 'Bash' }, async (_, e, next) => {
-    const verdict = await next(e)
-    const own = e.tool_use_id?.startsWith(STEP_CALL) === true && (e.input as { kind?: unknown } | undefined)?.kind === 'question'
+  on('tool.check', { tool: step as 'Bash' }, async (_, event, next) => {
+    const verdict = await next(event)
+    const own = event.tool_use_id?.startsWith(STEP_CALL) === true && (event.input as { kind?: unknown } | undefined)?.kind === 'question'
     return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call, asking you the harness's question" } : verdict
   })
-  on('tool.check', { tool: 'SendMessage' }, async (_, e, next) => {
-    const verdict = await next(e)
-    const own = e.agentId !== undefined && world.records.has(e.agentId) && e.tool_use_id?.startsWith(SEND_CALL) === true
+  on('tool.check', { tool: 'SendMessage' }, async (_, event, next) => {
+    const verdict = await next(event)
+    const own = event.agentId !== undefined && world.records.has(event.agentId) && event.tool_use_id?.startsWith(SEND_CALL) === true
     return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call, handing its harness's question to you" } : verdict
   })
 }
 
 export function onLifecycle(on: On, world: World): void {
-  on('session.compact', async ($, e, next) => {
-    if (e.agentId === undefined || !(await adapterOf(world, $, e.agentId))) return next(e)
-    if (e.trigger === 'precompute') return { skip: 'via compacts without a summary.' }
-    const from = e.messages.findIndex((m, i) => i >= e.messages.length - KEPT && m.role === 'assistant')
+  on('session.compact', async ($, event, next) => {
+    if (event.agentId === undefined || !(await adapterOf(world, $, event.agentId))) return next(event)
+    if (event.trigger === 'precompute') return { skip: 'via compacts without a summary.' }
+    const from = event.messages.findIndex((m, i) => i >= event.messages.length - KEPT && m.role === 'assistant')
     const note = { role: 'user' as const, text: DROPPED, toolUses: [] }
-    return { messages: from === -1 ? [note] : [note, ...e.messages.slice(from)] }
+    return { messages: from === -1 ? [note] : [note, ...event.messages.slice(from)] }
   })
 
-  on('classic.PostModelSwitch', async ($, e, next) => {
-    const done = await next(e)
-    await sizeWindow($, e.to_model).catch(() => undefined)
+  on('classic.PostModelSwitch', async ($, event, next) => {
+    const done = await next(event)
+    await sizeWindow($, event.to_model).catch(() => undefined)
     return done
   })
 
-  on('turn.complete', async (_, e, next) => {
-    world.turns.delete(e.turnId)
-    for (const [agentId, job] of world.jobs) if (job.turnId === e.turnId) endJob(world, agentId)
-    return next(e)
+  on('turn.complete', async (_, event, next) => {
+    world.turns.delete(event.turnId)
+    for (const [agentId, job] of world.jobs) if (job.turnId === event.turnId) endJob(world, agentId)
+    return next(event)
   })
 }
 
@@ -164,14 +164,14 @@ export function onTools(on: On, world: World, step: string): void {
 export function onRender(on: On, world: World): void {
   on('ui.render', { component: 'ToolUse' }, (_, e, next) => (e.props.tool === world.tool ? drawCall(e.props) : next(e)))
   const others = new Set<string>()
-  on('ui.render', { component: 'ToolGroup' }, (_, e, next) => {
-    const { calls, isCallsOnly, isExpanded } = e.props
+  on('ui.render', { component: 'ToolGroup' }, (_, event, next) => {
+    const { calls, isCallsOnly, isExpanded } = event.props
     const ours = calls.length > 0 && calls.every((call) => call.tool === world.tool)
     const failed = calls.some((call) => call.isErrored || call.isInterrupted)
     const group = calls[0]?.tool_use_id
     if (ours && isCallsOnly === false && !failed && group !== undefined) others.add(group)
     const plain = isCallsOnly === true || (failed && !(group !== undefined && others.has(group)))
-    return !isExpanded && ours && plain ? drawGroup(e.props) : next(e)
+    return !isExpanded && ours && plain ? drawGroup(event.props) : next(event)
   })
   on('ui.render', { component: 'ToolResult' }, (_, e, next) => (e.props.tool === world.tool ? { type: 'Box', children: [] } : next(e)))
 }
