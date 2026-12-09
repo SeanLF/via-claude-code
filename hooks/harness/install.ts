@@ -86,6 +86,7 @@ async function place($: Engine, target: Target, staged: Target): Promise<void> {
   const retried = await moveFolder($, staged.dir, target.dir)
   if (retried.exitCode === 0) return
   await removeFolder($, staged.dir)
+  if (await isFile($, target.done)) return
   throw new Error(retried.stderr.trim().split('\n').slice(-3).join(' ') || `could not rename ${staged.dir} into ${target.dir}`)
 }
 

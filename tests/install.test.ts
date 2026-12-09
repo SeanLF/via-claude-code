@@ -13,7 +13,15 @@ function under(paths: Iterable<string>, root: string) {
   return [...paths].filter((path) => path === root || path.startsWith(`${root}/`))
 }
 
-function fake(given: { hold?: boolean; npm?: number; npmStderr?: string; npmThrows?: string } = {}) {
+function fake(
+  given: {
+    hold?: boolean
+    npm?: number
+    npmStderr?: string
+    npmThrows?: string
+    afterRemove?: (removed: string, put: (path: string, text: string) => void) => void
+  } = {},
+) {
   const files = new Map<string, string>()
   const folders = new Map<string, number>()
   const base = Date.now()
@@ -139,6 +147,7 @@ function fake(given: { hold?: boolean; npm?: number; npmStderr?: string; npmThro
             const targets = args.slice(3)
             removals.push(targets)
             for (const target of targets) removeTree(target)
+            for (const target of targets) given.afterRemove?.(target, putFile)
             return ran(0)
           }
           return ran(0)
@@ -192,6 +201,26 @@ test('an unmarked install folder already there is replaced by the staged install
   expect(folders.has(staged)).toBe(false)
   expect(under(files.keys(), staged)).toEqual([])
   expect([...folders.keys()].some((folder) => folder.includes('.staging-'))).toBe(false)
+})
+
+test('when another session places a finished install while this one replaces an unmarked folder, this one uses it', async () => {
+  let placed = false
+  const { $, files, folders, installs, put } = fake({
+    afterRemove: (removed, putFile) => {
+      if (removed !== INSTALL || placed) return
+      placed = true
+      putFile(ENTRY, "the other session's relay\n")
+      putFile(MARK, '')
+    },
+  })
+  put(ENTRY, 'half finished\n')
+
+  const result = await relayReady(testWorld(), $, codex, false)
+
+  expect(result).toEqual({ installed: ENTRY })
+  expect(files.get(ENTRY)).toBe("the other session's relay\n")
+  const staged = installs[0]?.cwd ?? ''
+  expect(folders.has(staged)).toBe(false)
 })
 
 test('npm ci failing removes the staging folder and reports the failure', async () => {
