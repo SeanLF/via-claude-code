@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { pi } from '../hooks/harness/adapters/pi'
-import { compactionOutput, relayEvents } from '../hooks/harness/core/events'
+import { compactionOutput } from '../hooks/harness/core/events'
+import { relayEvents } from '../hooks/harness/core/relay-events'
 import { drawCall } from '../hooks/run/render'
 import { arrange, runTurn } from './helpers'
 

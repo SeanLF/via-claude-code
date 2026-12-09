@@ -1,7 +1,7 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { relayEvents } from '../hooks/harness/core/events'
 import type { Norm } from '../hooks/harness/core/norm'
+import { relayEvents } from '../hooks/harness/core/relay-events'
 import { childRun } from '../hooks/nested/children'
 import { type Children, closeChildren, route, woken } from '../hooks/nested/core/children'
 import { answerCall, CHILD_CALL, type Mark, pump, startJob } from '../hooks/run/core/steps'

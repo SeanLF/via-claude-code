@@ -5,7 +5,7 @@ import type { Printed } from './relay-run.mts'
 type RelayEvents = (from?: string) => (line: string) => Norm[]
 
 const bundled = await build({
-  entryPoints: [new URL('../../../hooks/harness/core/events.ts', import.meta.url).pathname],
+  entryPoints: [new URL('../../../hooks/harness/core/relay-events.ts', import.meta.url).pathname],
   bundle: true,
   write: false,
   format: 'esm',

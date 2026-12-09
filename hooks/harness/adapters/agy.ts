@@ -1,5 +1,5 @@
 import type { Adapter, Norm } from '../adapter'
-import { relayEvents } from '../core/events'
+import { relayEvents } from '../core/relay-events'
 import { type AcpSpec, acpStart } from '../spec'
 
 export const AGY: AcpSpec = {

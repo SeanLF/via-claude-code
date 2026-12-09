@@ -1,7 +1,7 @@
 import type { Choice } from '../../../types'
 import { isRecord } from '../../shared/json'
 import type { Adapter, Mode } from '../adapter'
-import { relayEvents } from '../core/events'
+import { relayEvents } from '../core/relay-events'
 import { type AcpMode, type AcpSpec, acpForget, acpMode, acpStart } from '../spec'
 
 export const CODEX: AcpSpec = {
