@@ -1,5 +1,5 @@
-import type { TurnStepChunk, TurnUsage } from 'claude-code'
-import type { CallInput, Mark } from './acp/steps'
+import type { StepChunk, StepUsage } from './step'
+import type { CallInput, Mark } from './steps'
 
 export class StepWriter {
   index: number
@@ -14,7 +14,7 @@ export class StepWriter {
     this.index = first - 1
   }
 
-  private push(kind: 'text' | 'thinking', text: string): TurnStepChunk {
+  private push(kind: 'text' | 'thinking', text: string): StepChunk {
     if (kind !== this.kind) {
       this.kind = kind
       this.index += 1
@@ -22,17 +22,17 @@ export class StepWriter {
     return { kind, index: this.index, text }
   }
 
-  text(t: string): TurnStepChunk {
+  text(t: string): StepChunk {
     this.report += t
     this.spoke = true
     return this.push('text', t)
   }
 
-  say(t: string): TurnStepChunk {
+  say(t: string): StepChunk {
     return this.push('text', t)
   }
 
-  thinking(t: string): TurnStepChunk {
+  thinking(t: string): StepChunk {
     return this.push('thinking', t)
   }
 
@@ -46,12 +46,12 @@ export class StepWriter {
     this.spoke = false
   }
 
-  call(id: string, input: CallInput, usage: TurnUsage | null): Mark {
+  call(id: string, input: CallInput, usage: StepUsage | null): Mark {
     this.boundary()
     return { kind: 'call-start', id, input, usage }
   }
 
-  plan(entries: readonly { content: string; status: string }[], usage: TurnUsage | null): Mark[] {
+  plan(entries: readonly { content: string; status: string }[], usage: StepUsage | null): Mark[] {
     const listed = entries.map((entry) => `${PLAN_MARKS[entry.status] ?? '☐'} ${entry.content}`).join('\n')
     if (listed === this.listed) return []
     this.listed = listed

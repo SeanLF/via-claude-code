@@ -2,6 +2,7 @@ import type { EngineInterface, ProcessSpawnRequest, Timer, TurnStepChunk, TurnUs
 import type { Choice } from '../types'
 import type { Norm } from './acp/norm'
 import type { Mark } from './acp/steps'
+import { StepWriter } from './acp/writer'
 import type { Adapter, Ask, Mode } from './adapter'
 import { closeChildren, route } from './children'
 import { dataDir } from './data'
@@ -10,7 +11,6 @@ import { finish, type Totals } from './report'
 import type { Inbox } from './steer'
 import { answerAsk, closeInbox, undeliveredSteers } from './steer'
 import type { World } from './world'
-import { StepWriter } from './writer'
 
 const ANSI = /\u001b\[[0-9;]*m/g
 const MISSING_MODEL = /refused model|model.*not found|not found.*model|unknown model|invalid model|no such model|model.*does not exist/i
