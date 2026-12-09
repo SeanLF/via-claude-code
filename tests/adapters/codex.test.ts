@@ -2,7 +2,7 @@ import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
 import { codexMode } from '../../hooks/adapters/codex'
-import { agentInfo, agentStore, DATA, pluginData, ROOT, run, runTurn, STEP } from '../helpers'
+import { agentInfo, agentStore, DATA, idle, pluginData, ROOT, run, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
 type Dialog = { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }[]
@@ -33,26 +33,32 @@ const CAPTURED = [
       kind: 'execute',
       status: 'in_progress',
       content: [],
-      sessionUpdate: 'tool_call',
+      sessionUpdate: 'tool_call_update',
     },
   },
   { sessionId: SID, update: { used: 22090, size: 475000, sessionUpdate: 'usage_update' } },
-  {
-    relay: 'prompt_done',
-    stopReason: 'cancelled',
-    usage: { totalTokens: 22090, inputTokens: 14874, cachedReadTokens: 7168, cachedWriteTokens: 0, outputTokens: 48, thoughtTokens: 0 },
-  },
+  idle(SID, 'cancelled', {
+    totalTokens: 22090,
+    inputTokens: 14874,
+    cachedReadTokens: 7168,
+    cachedWriteTokens: 0,
+    outputTokens: 48,
+    thoughtTokens: 0,
+  }),
   { relay: 'interrupted' },
   { relay: 'steered' },
   chunk('msg_b', 'RED'),
   chunk('msg_b', 'IRECT'),
   chunk('msg_b', 'ED'),
   { sessionId: SID, update: { used: 22219, size: 475000, sessionUpdate: 'usage_update' } },
-  {
-    relay: 'prompt_done',
-    stopReason: 'end_turn',
-    usage: { totalTokens: 22219, inputTokens: 196, cachedReadTokens: 22016, cachedWriteTokens: 0, outputTokens: 7, thoughtTokens: 0 },
-  },
+  idle(SID, 'end_turn', {
+    totalTokens: 22219,
+    inputTokens: 196,
+    cachedReadTokens: 22016,
+    cachedWriteTokens: 0,
+    outputTokens: 7,
+    thoughtTokens: 0,
+  }),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
@@ -284,7 +290,9 @@ test('a notice survives a failed run, said before why it failed', async ($, on) 
   expect(result.answer).toContain('overloaded')
 })
 
-const stoppedWith = (stopReason: string) => CAPTURED.map((e, i) => (i >= CAPTURED.length - 2 ? { ...e, stopReason } : e))
+const stopped = (e: (typeof CAPTURED)[number], stopReason: string) =>
+  'update' in e ? { ...e, update: { ...e.update, stopReason } } : { ...e, stopReason }
+const stoppedWith = (stopReason: string) => CAPTURED.map((e, i) => (i >= CAPTURED.length - 2 ? stopped(e, stopReason) : e))
 
 const STOPPED: Record<string, string> = {
   refusal: "codex did not finish: it refused this request, and its next turn won't include this message.",
@@ -303,7 +311,7 @@ for (const [stopReason, said] of Object.entries(STOPPED))
 
 test('a refused prompt that a later prompt answers is signed: the last prompt is the answer', async ($, on) => {
   arrange(on, [], {
-    stdout: lines(CAPTURED.map((e, i) => (i === 8 ? { ...e, stopReason: 'refusal' } : e))),
+    stdout: lines(CAPTURED.map((e, i) => (i === 8 ? stopped(e, 'refusal') : e))),
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await runTurn($)
@@ -514,7 +522,7 @@ test("codex's image, resource and link reach the answer as Claude Code words the
     ...CAPTURED.slice(0, 3),
     {
       sessionId: SID,
-      update: { sessionUpdate: 'tool_call', toolCallId: 'call_v', title: 'View screenshot', kind: 'read', status: 'in_progress' },
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_v', title: 'View screenshot', kind: 'read', status: 'in_progress' },
     },
     shot,
     block({ type: 'text', text: 'Here:' }),
@@ -1329,7 +1337,7 @@ test('a /compact turn shows the compaction as a row and answers that it compacte
     { relay: 'steered' },
     compaction('in_progress'),
     compaction('completed'),
-    { relay: 'prompt_done', stopReason: 'end_turn' },
+    idle(SID),
     { relay: 'done', stopReason: 'end_turn' },
   ])
   arrange(on, spawns, { stdout })
@@ -1365,7 +1373,7 @@ test(
         update: { toolCallId: 'exec-b50f', status: 'completed', rawOutput: { stdout: 'done\n' }, sessionUpdate: 'tool_call_update' },
       },
       chunk('msg_b', 'It finished.'),
-      { relay: 'prompt_done', stopReason: 'end_turn', usage: null },
+      idle(SID),
       { relay: 'done', stopReason: 'end_turn' },
     ])
     const writes: Write[] = []

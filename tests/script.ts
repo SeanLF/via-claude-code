@@ -28,7 +28,7 @@ export const text = (said: string, message: string): Piece => ({
 })
 
 export const callStart = (id: string): Piece => ({
-  lines: [update({ sessionUpdate: 'tool_call', toolCallId: id, title: titleOf(id), kind: 'execute', status: 'in_progress' })],
+  lines: [update({ sessionUpdate: 'tool_call_update', toolCallId: id, title: titleOf(id), kind: 'execute', status: 'in_progress' })],
   said: [{ kind: 'call', id, title: titleOf(id) }],
 })
 
@@ -39,7 +39,7 @@ export const callEnd = (id: string, output: string, failed = false): Piece => ({
 
 export const promptEnd = (): Piece => ({
   lines: [
-    relayLine({ relay: 'prompt_done', stopReason: 'end_turn', usage: { outputTokens: 1 } }),
+    update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: { outputTokens: 1 } }),
     relayLine({ relay: 'done', stopReason: 'end_turn' }),
   ],
   said: [],

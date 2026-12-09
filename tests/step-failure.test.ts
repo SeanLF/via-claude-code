@@ -225,7 +225,7 @@ test("an auto-mode nested agent's handback is marked done once it hands back, fo
 
 test("a nested child's answer said before its last call is said again in its last step", async ($, on) => {
   const child = await nestedChild($, on, undefined, undefined, false, [
-    { sessionId: CHILD, update: { toolCallId: 'x', title: 'ls', kind: 'read', status: 'in_progress', sessionUpdate: 'tool_call' } },
+    { sessionId: CHILD, update: { toolCallId: 'x', title: 'ls', kind: 'read', status: 'in_progress', sessionUpdate: 'tool_call_update' } },
     { sessionId: CHILD, update: { toolCallId: 'x', status: 'failed', sessionUpdate: 'tool_call_update' } },
   ])
   const pending = runTurn($, { ...STEP, turnId: 'nested', agentId: 'n1', model: 'gpt-6-luna' })

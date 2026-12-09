@@ -27,12 +27,7 @@ const heard = (update: v1.SessionUpdate, sessionId = ROOT, _meta?: v1.SessionNot
 const OPEN: Item[] = [{ relay: 'session', sessionId: ROOT, cwd: CWD }, { relay: 'steered' }]
 const END = (stopReason: v1.StopReason = 'end_turn'): Item => ({ relay: 'prompt_done', stopReason, usage })
 
-const asV1 = (items: readonly Item[]): Norm[] => {
-  const parse = relayEvents()
-  return items.flatMap((item) => parse(JSON.stringify(item)))
-}
-
-const asV2 = (items: readonly Item[]): Norm[] => {
+const read = (items: readonly Item[]): Norm[] => {
   const parse = relayEvents()
   const t = translator()
   const lines = (notifications: readonly v2.UpdateSessionNotification[]) => notifications.flatMap((n) => parse(JSON.stringify(n)))
@@ -52,7 +47,7 @@ const modelOption: v1.SessionConfigOption = {
   options: [{ value: 'fast', name: 'Fast' }],
 }
 
-const CASES: readonly (readonly [name: string, items: readonly Item[], shows: readonly Norm['k'][]])[] = [
+const CASES: readonly (readonly [name: string, items: readonly Item[], expected: readonly Norm[]])[] = [
   [
     'unnamed text split by a tool call, and a thought',
     [
@@ -70,7 +65,19 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'agent_message_chunk', content: text('Done.') }),
       END(),
     ],
-    ['steered', 'thinking', 'message', 'text', 'text', 'call', 'called', 'message', 'text', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'thinking', t: 'hmm' },
+      { k: 'message' },
+      { k: 'text', t: 'Looking ' },
+      { k: 'text', t: 'now.' },
+      { k: 'call', id: 't1', kind: 'read', title: 'Read a.ts' },
+      { k: 'called', id: 't1', output: 'ok', failed: false },
+      { k: 'message' },
+      { k: 'text', t: 'Done.' },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'named messages and a non-text block',
@@ -81,7 +88,16 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'agent_message_chunk', messageId: 'm2', content: text('two') }),
       END(),
     ],
-    ['steered', 'message', 'text', 'text', 'message', 'text', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'message' },
+      { k: 'text', t: 'one' },
+      { k: 'text', t: '\n[Resource link: doc] file:///doc\n' },
+      { k: 'message' },
+      { k: 'text', t: 'two' },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a tool call that fails with a locations path and a raw output',
@@ -98,7 +114,13 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed', rawOutput: { output: 'boom', exit_code: 3 } }),
       END(),
     ],
-    ['steered', 'call', 'called', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'call', id: 't1', kind: 'execute', title: 'Run x.sh', path: '/repo/x.sh' },
+      { k: 'called', id: 't1', output: 'boom\nexit code 3', failed: true },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a tool call that completes before it was seen starting, with a string raw output',
@@ -107,7 +129,13 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'tool_call_update', toolCallId: 't1', title: 'Fetch', kind: 'fetch', status: 'completed', rawOutput: 'body' }),
       END(),
     ],
-    ['steered', 'call', 'called', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'call', id: 't1', kind: 'fetch', title: 'Fetch' },
+      { k: 'called', id: 't1', output: 'body', failed: false },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a tool call with a diff and a new file',
@@ -125,7 +153,13 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       }),
       END(),
     ],
-    ['steered', 'call', 'called', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'call', id: 't1', kind: 'edit', title: 'Edit' },
+      { k: 'called', id: 't1', output: 'src/a.ts\n- two\n+ 2\nsrc/b.ts\n+ new', failed: false },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     "codex's terminal output and exit in the tool call's meta",
@@ -151,7 +185,13 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       }),
       END(),
     ],
-    ['steered', 'call', 'called', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'call', id: 't1', kind: 'execute', title: 'Run ls' },
+      { k: 'called', id: 't1', output: 'a\nb\nexit code 2', failed: true },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a plan',
@@ -166,7 +206,18 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       }),
       END(),
     ],
-    ['steered', 'plan', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      {
+        k: 'plan',
+        entries: [
+          { content: 'Edit a.ts', status: 'in_progress' },
+          { content: 'Test', status: 'pending' },
+        ],
+      },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a compaction with its summary, a usage update and a notice',
@@ -179,7 +230,15 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'notice', severity: 'warning', title: 'Slow down', description: 'Rate limited' }),
       END(),
     ],
-    ['steered', 'usage', 'call', 'called', 'notice', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'usage', usage: { input: 120000, cacheRead: 0, cacheWrite: 0, output: 0 } },
+      { k: 'call', id: 'compaction:c1', kind: 'compact', title: 'conversation' },
+      { k: 'called', id: 'compaction:c1', output: '120k tokens\n\nKept the plan.', failed: false },
+      { k: 'notice', t: 'Warning: Slow down. Rate limited' },
+      { k: 'usage', usage: { input: 120000, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a subagent that works, changes model, and ends',
@@ -193,7 +252,18 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'subagent_update', sessionId: CHILD, state: { state: 'idle', stopReason: 'end_turn' } }),
       END(),
     ],
-    ['steered', 'child', 'of', 'of', 'of', 'of', 'of', 'child', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'child', id: 'child', parent: 'root', title: 'Reviewer', description: 'Reviews', state: 'running' },
+      { k: 'of', child: 'child', norm: { k: 'model', name: 'fast' } },
+      { k: 'of', child: 'child', norm: { k: 'message' } },
+      { k: 'of', child: 'child', norm: { k: 'text', t: 'Looking.' } },
+      { k: 'of', child: 'child', norm: { k: 'call', id: 'c1', kind: 'read', title: 'Read' } },
+      { k: 'of', child: 'child', norm: { k: 'called', id: 'c1', output: 'text', failed: false } },
+      { k: 'child', id: 'child', parent: 'root', state: 'idle' },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a subagent that fails, and one that is cancelled',
@@ -208,7 +278,14 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'subagent_update', sessionId: 'other', title: 'B', state: { state: 'idle', stopReason: 'cancelled' } }),
       END(),
     ],
-    ['steered', 'child', 'child', 'child', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'child', id: 'child', parent: 'root', title: 'A', state: 'running' },
+      { k: 'child', id: 'child', parent: 'root', state: 'idle', failure: 'bad' },
+      { k: 'child', id: 'other', parent: 'root', title: 'B', state: 'idle', cancelled: true },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'messages to a subagent, said when the prompt ends',
@@ -224,14 +301,36 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       }),
       END(),
     ],
-    ['steered', 'child', 'of', 'usage'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'child', id: 'child', parent: 'root', title: 'Reviewer', state: 'running' },
+      { k: 'of', child: 'child', norm: { k: 'told', t: 'Review a.ts' } },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+    ],
   ],
   [
     'a prompt that stopped early',
     [...OPEN, heard({ sessionUpdate: 'agent_message_chunk', content: text('cut') }), END('max_tokens')],
-    ['steered', 'message', 'text', 'usage', 'unfinished'],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'message' },
+      { k: 'text', t: 'cut' },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+      { k: 'unfinished', why: 'its reply reached the output token limit' },
+    ],
   ],
-  ['a refusal', [...OPEN, END('refusal')], ['steered', 'usage', 'unfinished']],
+  [
+    'a refusal',
+    [...OPEN, END('refusal')],
+    [
+      { k: 'session', id: 'root' },
+      { k: 'steered' },
+      { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } },
+      { k: 'unfinished', why: "it refused this request, and its next turn won't include this message" },
+    ],
+  ],
   [
     'updates v1 read as nothing',
     [
@@ -240,17 +339,12 @@ const CASES: readonly (readonly [name: string, items: readonly Item[], shows: re
       heard({ sessionUpdate: 'session_info_update', title: 'T' }),
       END(),
     ],
-    ['steered', 'usage'],
+    [{ k: 'session', id: 'root' }, { k: 'steered' }, { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 5 } }],
   ],
 ]
 
-for (const [name, items, shows] of CASES) {
-  test(`${name}: v1 lines and the same lines translated to v2 give the same events`, () => {
-    const direct = asV1(items)
-    assert.deepEqual(
-      direct.map((n) => n.k),
-      ['session', ...shows],
-    )
-    assert.deepEqual(asV2(items), direct)
+for (const [name, items, expected] of CASES) {
+  test(`${name}: the translated lines read as these events`, () => {
+    assert.deepEqual(read(items), expected)
   })
 }

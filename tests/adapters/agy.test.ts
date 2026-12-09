@@ -1,13 +1,14 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import type { AgentRecord } from '../../hooks/record'
-import { agentInfo, agentStore, DATA, pluginData, ROOT, runTurn, STEP } from '../helpers'
+import { agentInfo, agentStore, DATA, diffContent, idle, pluginData, ROOT, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
 type Spawn = { argv: string[]; input: string | undefined; env?: Record<string, string> }
 
 const SID = 'ab90f86d-4ea3-4fc4-8e4c-be096307339b'
 const update = (u: Record<string, unknown>) => ({ sessionId: SID, update: u })
-const text = (sessionUpdate: string, t: string) => update({ content: { text: t, type: 'text' }, sessionUpdate })
+const text = (sessionUpdate: string, messageId: string, t: string) =>
+  update({ content: { text: t, type: 'text' }, messageId, sessionUpdate })
 const used = (n: number) => update({ used: n, size: 1048576, sessionUpdate: 'usage_update' })
 const CAPTURED = [
   { relay: 'session', sessionId: SID, cwd: '/w' },
@@ -15,7 +16,7 @@ const CAPTURED = [
   { relay: 'steered' },
   used(0),
   update({ title: 'Editing File Contents Script', sessionUpdate: 'session_info_update' }),
-  text('agent_thought_chunk', 'First, the task involves editing a file.\n\n\n'),
+  text('agent_thought_chunk', 'agent_thought-1', 'First, the task involves editing a file.\n\n\n'),
   used(10830),
   update({
     toolCallId: 'call_10587621314089194412',
@@ -23,7 +24,7 @@ const CAPTURED = [
     kind: 'read',
     status: 'in_progress',
     locations: [{ path: '/w/a.txt' }],
-    sessionUpdate: 'tool_call',
+    sessionUpdate: 'tool_call_update',
   }),
   update({
     toolCallId: 'call_10587621314089194412',
@@ -33,8 +34,8 @@ const CAPTURED = [
     locations: [{ path: '/w/a.txt' }],
     sessionUpdate: 'tool_call_update',
   }),
-  text('agent_message_chunk', 'Editing now'),
-  text('agent_message_chunk', '.'),
+  text('agent_message_chunk', 'agent_message-1', 'Editing now'),
+  text('agent_message_chunk', 'agent_message-1', '.'),
   used(11581),
   update({
     toolCallId: 'call_11636866082623614902',
@@ -42,14 +43,14 @@ const CAPTURED = [
     kind: 'edit',
     status: 'in_progress',
     locations: [{ path: '/w/a.txt' }],
-    sessionUpdate: 'tool_call',
+    sessionUpdate: 'tool_call_update',
   }),
   update({
     toolCallId: 'call_11636866082623614902',
     kind: 'edit',
     status: 'completed',
     title: 'File a.txt',
-    content: [{ path: '/w/a.txt', oldText: 'one\n', newText: 'two\n', type: 'diff' }],
+    content: [diffContent('/w/a.txt', 'one\n', 'two\n')],
     locations: [{ path: '/w/a.txt' }],
     rawOutput: {},
     sessionUpdate: 'tool_call_update',
@@ -60,7 +61,7 @@ const CAPTURED = [
     title: 'cat a.txt',
     kind: 'execute',
     status: 'in_progress',
-    sessionUpdate: 'tool_call',
+    sessionUpdate: 'tool_call_update',
   }),
   update({
     toolCallId: 'call_5038519635910113615',
@@ -83,20 +84,16 @@ const CAPTURED = [
     },
     sessionUpdate: 'tool_call_update',
   }),
-  text('agent_message_chunk', '\n\ntwo'),
+  text('agent_message_chunk', 'agent_message-2', '\n\ntwo'),
   used(12038),
-  {
-    relay: 'prompt_done',
-    stopReason: 'end_turn',
-    usage: {
-      inputTokens: 18113,
-      outputTokens: 1152,
-      cachedReadTokens: 27100,
-      cachedWriteTokens: 0,
-      thoughtTokens: 924,
-      totalTokens: 46365,
-    },
-  },
+  idle(SID, 'end_turn', {
+    inputTokens: 18113,
+    outputTokens: 1152,
+    cachedReadTokens: 27100,
+    cachedWriteTokens: 0,
+    thoughtTokens: 924,
+    totalTokens: 46365,
+  }),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const FAILED = [
@@ -108,7 +105,7 @@ const FAILED = [
     title: 'ls missing-file',
     kind: 'execute',
     status: 'in_progress',
-    sessionUpdate: 'tool_call',
+    sessionUpdate: 'tool_call_update',
   }),
   update({
     toolCallId: 'call_16018841989160972162',
@@ -131,12 +128,15 @@ const FAILED = [
     },
     sessionUpdate: 'tool_call_update',
   }),
-  text('agent_message_chunk', 'DONE'),
-  {
-    relay: 'prompt_done',
-    stopReason: 'end_turn',
-    usage: { inputTokens: 12588, outputTokens: 39, cachedReadTokens: 8365, cachedWriteTokens: 0, thoughtTokens: 0, totalTokens: 20992 },
-  },
+  text('agent_message_chunk', 'agent_message-1', 'DONE'),
+  idle(SID, 'end_turn', {
+    inputTokens: 12588,
+    outputTokens: 39,
+    cachedReadTokens: 8365,
+    cachedWriteTokens: 0,
+    thoughtTokens: 0,
+    totalTokens: 20992,
+  }),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`

@@ -203,7 +203,7 @@ test("a terminal's output is said only when the tool call said nothing else", ()
   expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }))).toEqual([called('t', 'summary')])
 })
 
-test("codex's terminal meta on the notification is read as it is on the update", () => {
+test("a tool call's terminal output and exit code are read from the notification's meta", () => {
   const parse = begin()
   parse(line(running('t')))
   parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 't' }, ROOT, { terminal_output_delta: { terminal_id: 'x', data: 'out\n' } }))
@@ -254,7 +254,7 @@ test('a whole agent thought is said unless a chunk of it was, and never twice', 
   expect(parse(line({ sessionUpdate: 'agent_thought', messageId: 'b', content: [text('chunked')] }))).toEqual([])
 })
 
-test("a root session's idle state ends the prompt as prompt_done does", () => {
+test("a root session's idle state ends the prompt with its usage, and says why when it stopped early", () => {
   const parse = begin()
   parse(line({ sessionUpdate: 'usage_update', used: 90, size: 100 }))
   expect(parse(line({ sessionUpdate: 'state_update', state: 'running' }))).toEqual([])
@@ -291,7 +291,7 @@ test('the other states, and a child session idling, give nothing', () => {
   ).toEqual([])
 })
 
-test('an idle state ends the prompt for a held message to a subagent, as prompt_done does', () => {
+test('an idle state ends the prompt and says a held message to a subagent', () => {
   const parse = begin()
   parse(line({ sessionUpdate: 'subagent_update', sessionId: CHILD, title: 'Reviewer', state: { state: 'running' } }))
   expect(

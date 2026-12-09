@@ -805,7 +805,10 @@ test("a via agent's plan is a row each time it changes, its entries the row's ou
   on('process.run', () => ({ value: NODE }))
   const plan = (status: string) => ({
     sessionId: 's',
-    update: { sessionUpdate: 'plan', entries: [{ content: 'Read the code', status, priority: 'medium' }] },
+    update: {
+      sessionUpdate: 'plan_update',
+      plan: { type: 'items', planId: 'plan-1', entries: [{ content: 'Read the code', status, priority: 'medium' }] },
+    },
   })
   const events = [
     { relay: 'session', sessionId: 's', cwd: '/repo' },

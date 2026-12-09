@@ -223,3 +223,14 @@ export function agentStore(on: TestOn, records: Record<string, Partial<AgentReco
     held,
   }
 }
+
+export const idle = (sessionId: string, stopReason = 'end_turn', usage?: Record<string, number>) => ({
+  sessionId,
+  update: { sessionUpdate: 'state_update', state: 'idle', stopReason, ...(usage ? { usage } : {}) },
+})
+
+export const diffContent = (path: string, oldText: string | null, newText: string) => ({
+  type: 'diff',
+  changes: [{ operation: oldText === null ? 'add' : 'modify', path, fileType: 'text' }],
+  _meta: { 'via/v1Diff': { oldText, newText } },
+})

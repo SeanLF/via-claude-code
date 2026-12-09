@@ -1,8 +1,8 @@
 import { isRecord } from './json'
 import type { Ask, Norm, Question } from './norm'
 import { unhidden } from './text'
-import type { SessionUpdate } from './wire'
-import type { AskOption, Heard, RelayKind, RelayLineOf, Unchecked } from './wire-relay'
+import type { SessionUpdate, UsageRead } from './wire'
+import type { AskOption, Heard, RelayKind, Unchecked } from './wire-relay'
 
 const V1_DIFF = 'via/v1Diff'
 
@@ -107,8 +107,6 @@ function partsOf(content: unknown, cwd: string, from: string): string[] {
   const parts: string[] = []
   for (const item of Array.isArray(content) ? content.filter(isRecord) : []) {
     if (item.type === 'content' && blockText(item.content, from)) parts.push(blockText(item.content, from))
-    else if (item.type === 'diff' && typeof item.path === 'string' && typeof item.newText === 'string')
-      parts.push(diffOf(relative(item.path, cwd), typeof item.oldText === 'string' ? item.oldText : '', item.newText))
     else if (item.type === 'diff') {
       const shown = changesDiffOf(item, cwd)
       if (shown) parts.push(shown)
@@ -217,7 +215,7 @@ const appended = (before: Uint8Array | undefined, more: Uint8Array): Uint8Array 
 
 function sessionEvents(cwdOf: () => string, from: string) {
   let context = 0
-  let speaking: unknown
+  let speaking: string | undefined
   const spoken = new Set<string>()
   const thought = new Set<string>()
   const streamed = new Map<string, string>()
@@ -260,9 +258,9 @@ function sessionEvents(cwdOf: () => string, from: string) {
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const text = chunkText(u.content)
-        if (!text) return []
-        if (typeof u.messageId === 'string') spoken.add(u.messageId)
-        return speak(typeof u.messageId === 'string' ? u.messageId : 'unnamed', text)
+        if (typeof u.messageId !== 'string' || !text) return []
+        spoken.add(u.messageId)
+        return speak(u.messageId, text)
       }
       case 'agent_message': {
         if (typeof u.messageId !== 'string' || spoken.has(u.messageId)) return []
@@ -273,8 +271,8 @@ function sessionEvents(cwdOf: () => string, from: string) {
       }
       case 'agent_thought_chunk': {
         const text = thoughtText(u.content)
-        if (!text) return []
-        if (typeof u.messageId === 'string') thought.add(u.messageId)
+        if (typeof u.messageId !== 'string' || !text) return []
+        thought.add(u.messageId)
         return [{ k: 'thinking', t: text }]
       }
       case 'agent_thought': {
@@ -310,21 +308,18 @@ function sessionEvents(cwdOf: () => string, from: string) {
         terminalBytes.set(terminal, appended(terminalBytes.get(terminal), bytesOf(u.data)))
         return []
       }
-      case 'tool_call':
       case 'tool_call_update': {
         if (typeof u.toolCallId !== 'string') return []
-        if (speaking === 'unnamed') speaking = undefined
         const id = u.toolCallId
         if (ended.has(id)) return []
         if (typeof u.title === 'string') titles.set(id, u.title)
         if (typeof u.kind === 'string') kinds.set(id, u.kind)
         const where = Array.isArray(u.locations) ? u.locations.find((l) => isRecord(l)) : undefined
         if (typeof where?.path === 'string') paths.set(id, where.path)
-        const meta = { ...report, ...(isRecord(u._meta) ? u._meta : {}) }
-        const delta = isRecord(meta.terminal_output_delta) ? meta.terminal_output_delta.data : undefined
+        const delta = isRecord(report.terminal_output_delta) ? report.terminal_output_delta.data : undefined
         if (typeof delta === 'string') printed.set(id, tail((printed.get(id) ?? '') + delta, 2000))
         const raw = isRecord(u.rawOutput) ? (u.rawOutput as Record<string, unknown>).exit_code : undefined
-        const exit = isRecord(meta.terminal_exit) ? meta.terminal_exit.exit_code : raw
+        const exit = isRecord(report.terminal_exit) ? report.terminal_exit.exit_code : raw
         if (typeof exit === 'number') exits.set(id, exit)
         if (u.content === null || (Array.isArray(u.content) && u.content.some((item) => isRecord(item) && item.type === 'terminal'))) {
           streamed.delete(id)
@@ -396,8 +391,6 @@ function sessionEvents(cwdOf: () => string, from: string) {
         const label = u.severity === 'warning' ? 'Warning: ' : u.severity === 'error' ? 'Error: ' : ''
         return [{ k: 'notice', t: `${label}${title}${detail}` }]
       }
-      case 'plan':
-        return planOf(u.entries)
       case 'plan_update':
         return isRecord(u.plan) && u.plan.type === 'items' ? planOf(u.plan.entries) : []
       case 'compaction_summary_chunk':
@@ -442,7 +435,7 @@ function sessionEvents(cwdOf: () => string, from: string) {
 
 const SHOWN: ReadonlySet<string> = new Set(['message', 'text', 'thinking', 'plan', 'call', 'called', 'notice'])
 
-const ENDS: readonly RelayKind[] = ['prompt_done', 'interrupted', 'error', 'done']
+const ENDS: readonly RelayKind[] = ['interrupted', 'error', 'done']
 const unknownKind = (_: never): Norm[] => []
 
 export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
@@ -517,7 +510,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
     return out
   }
   const finished = (stopReason: unknown, raw: unknown): Norm[] => {
-    const usage: Unchecked<NonNullable<RelayLineOf<'prompt_done'>['usage']>> = isRecord(raw) ? raw : {}
+    const usage: Unchecked<Record<UsageRead, unknown>> = isRecord(raw) ? raw : {}
     const output = typeof usage.outputTokens === 'number' ? usage.outputTokens : 0
     const why = unfinished(stopReason)
     return [
@@ -554,8 +547,6 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       }
       case 'error':
         return [{ k: 'error', message: typeof e.message === 'string' ? e.message : 'the relay failed' }]
-      case 'prompt_done':
-        return finished(e.stopReason, e.usage)
       case 'session_lost':
         return [{ k: 'lost' }]
       case 'agent_exit':

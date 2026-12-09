@@ -1,4 +1,3 @@
-export type UsageRead = 'outputTokens'
 export type AskOptionRead = 'optionId' | 'name' | 'kind'
 
 export type AskOption = { readonly [F in AskOptionRead]: string }
@@ -12,7 +11,6 @@ export type RelayLine =
   | { readonly relay: 'session_lost'; readonly message: string }
   | { readonly relay: 'model'; readonly name: string }
   | { readonly relay: 'steered' }
-  | { readonly relay: 'prompt_done'; readonly stopReason: string; readonly usage: { readonly [F in UsageRead]?: unknown } | null }
   | { readonly relay: 'interrupted' }
   | {
       readonly relay: 'ask'

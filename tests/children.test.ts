@@ -18,20 +18,15 @@ const CAPTURED = [
   { sessionId: CHILD, update: { ...MODEL, sessionUpdate: 'config_option_update' } },
   { sessionId: ROOT, update: { sessionId: CHILD, state: { state: 'running' }, sessionUpdate: 'subagent_update' } },
   { sessionId: ROOT, update: { used: 21285, size: 258400, sessionUpdate: 'usage_update' } },
-  { sessionId: ROOT, update: { toolCallId: 'w', title: 'wait', kind: 'other', status: 'in_progress', sessionUpdate: 'tool_call' } },
+  { sessionId: ROOT, update: { toolCallId: 'w', title: 'wait', kind: 'other', status: 'in_progress', sessionUpdate: 'tool_call_update' } },
   {
     sessionId: CHILD,
-    update: { toolCallId: 'x', title: "List files in 'acp'", kind: 'read', status: 'in_progress', sessionUpdate: 'tool_call' },
+    update: { toolCallId: 'x', title: "List files in 'acp'", kind: 'read', status: 'in_progress', sessionUpdate: 'tool_call_update' },
   },
   {
     sessionId: CHILD,
-    update: {
-      toolCallId: 'x',
-      status: 'completed',
-      rawOutput: { exit_code: 0 },
-      _meta: { terminal_output_delta: { data: 'steps.ts\n' } },
-      sessionUpdate: 'tool_call_update',
-    },
+    update: { toolCallId: 'x', status: 'completed', rawOutput: { exit_code: 0 }, sessionUpdate: 'tool_call_update' },
+    _meta: { terminal_output_delta: { data: 'steps.ts\n' } },
   },
   { sessionId: CHILD, update: { used: 23763, size: 258400, sessionUpdate: 'usage_update' } },
   { sessionId: CHILD, update: { content: { text: 'steps.ts', type: 'text' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' } },
@@ -182,7 +177,9 @@ test("a permission request or a steer between a message's chunks cuts nothing; o
   expect(parse(ask)).toEqual([])
   expect(parse({ relay: 'steered' })).toEqual([])
   chunk(CHILD, 'in1', 'reproducing it.')
-  expect(parse({ relay: 'prompt_done', stopReason: 'end_turn' })).toEqual([toldChild('Start by reproducing it.')])
+  expect(parse({ sessionId: ROOT, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } })).toEqual([
+    toldChild('Start by reproducing it.'),
+  ])
 })
 
 test('a message its sender has not yet addressed waits for its recipient, never said as one it received', () => {
@@ -207,8 +204,11 @@ test("a child's thinking and plan reach its view, but its context stays apart", 
   parse(JSON.stringify(CAPTURED[0]))
   parse(JSON.stringify(CAPTURED[1]))
   const updates = [
-    { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the call sites.' } },
-    { sessionUpdate: 'plan', entries: [{ content: 'Read the code', status: 'in_progress', priority: 'medium' }] },
+    { sessionUpdate: 'agent_thought_chunk', messageId: 'th1', content: { type: 'text', text: 'Checking the call sites.' } },
+    {
+      sessionUpdate: 'plan_update',
+      plan: { type: 'items', planId: 'plan-1', entries: [{ content: 'Read the code', status: 'in_progress', priority: 'medium' }] },
+    },
     { sessionUpdate: 'usage_update', used: 40, size: 100 },
   ]
   expect(updates.flatMap((update) => parse(JSON.stringify({ sessionId: CHILD, update })))).toEqual([
@@ -475,7 +475,7 @@ test('a child answers during a parent tool, whose continuation still delivers it
       text: line([
         {
           sessionId: ROOT,
-          update: { toolCallId: 'parallel', title: 'parallel', kind: 'execute', status: 'in_progress', sessionUpdate: 'tool_call' },
+          update: { toolCallId: 'parallel', title: 'parallel', kind: 'execute', status: 'in_progress', sessionUpdate: 'tool_call_update' },
         },
         ...CAPTURED.slice(2, 5),
         CAPTURED[10],
@@ -488,21 +488,13 @@ test('a child answers during a parent tool, whose continuation still delivers it
       text: line([
         {
           sessionId: ROOT,
-          update: {
-            toolCallId: 'parallel',
-            status: 'completed',
-            sessionUpdate: 'tool_call_update',
-            _meta: { terminal_output_delta: { data: 'parallel output' } },
-          },
+          update: { toolCallId: 'parallel', status: 'completed', sessionUpdate: 'tool_call_update' },
+          _meta: { terminal_output_delta: { data: 'parallel output' } },
         },
         {
           sessionId: ROOT,
-          update: {
-            toolCallId: 'w',
-            status: 'completed',
-            sessionUpdate: 'tool_call_update',
-            _meta: { terminal_output_delta: { data: 'parent output' } },
-          },
+          update: { toolCallId: 'w', status: 'completed', sessionUpdate: 'tool_call_update' },
+          _meta: { terminal_output_delta: { data: 'parent output' } },
         },
         CAPTURED[13],
       ]),
