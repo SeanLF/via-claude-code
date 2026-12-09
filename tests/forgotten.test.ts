@@ -25,6 +25,8 @@ test('a turn on an agent forgotten in another session answers that it was forgot
   const { result } = await run($, { ...STEP, turnId: 't2', messageCount: 2 })
   expect(spawns).toHaveLength(1)
   expect(result.answer).toBe('This agent was forgotten in another Claude Code session, so its pi session is gone. Start a new agent.')
+
+  expect(store.held.has('agent:a1')).toBe(false)
 })
 
 test('a turn on an agent whose record the store still holds resumes as before', async ($, on) => {
@@ -102,4 +104,6 @@ test('a handback agent forgotten in another session hands back the forgotten ans
   expect(handbacks).toHaveLength(1)
   expect(again.result.answer).toBe(forgotten)
   expect(spawns).toHaveLength(1)
+
+  expect(store.held.has('agent:a1')).toBe(false)
 })

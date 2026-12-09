@@ -105,7 +105,7 @@ export function updateRecord(world: Records, $: Store, agentId: string, change: 
   const held = world.records.get(agentId)
   if (held === undefined) return Promise.resolve()
   Object.assign(held, change)
-  if (held.rebuilt) return Promise.resolve()
+  if (held.rebuilt || held.forgotten) return Promise.resolve()
   const snapshot = stored(held)
   return persist(world, $, () => $.store.set(keyOf(agentId), snapshot))
 }
