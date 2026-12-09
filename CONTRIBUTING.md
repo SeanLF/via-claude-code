@@ -23,7 +23,7 @@ Inside out. Each imports only the layers above it: `pnpm lint` (`noRestrictedImp
 | Layer | Where | Style | May import |
 |---|---|---|---|
 | Contracts | `hooks/acp/step.ts`, `hooks/acp/wire.ts`, `hooks/acp/wire-relay.ts`, `hooks/wire.ts`, `types/` | Types, and the step's no-output answer | Nothing |
-| Core | the rest of `hooks/acp/`, but `render.ts` and `spec.ts` | Functional: folds of the relay's lines into steps, the run log in `steps.ts`; no `$`, no I/O | Its own files and the contracts beside it |
+| Core | the rest of `hooks/acp/`, but `render.ts` and `spec.ts` | Functional: folds of the relay's lines into events (`events.ts`) and of events into a run (`run-state.ts`, its host effects as `RunPorts`), the run log and where steps have read to (`steps.ts`, `reading.ts`), the step writer and closing report, nested agents' registry (`children.ts`), the question dialog's mapping (`questions.ts`); no `$`, no I/O | Its own files and the contracts beside it |
 | Harness contract | `hooks/adapter.ts`, `hooks/acp/spec.ts` | The `Adapter` type and the ACP spawn spec, in Claude Code's spawn request | Core, contracts, Claude Code's types |
 | Harness specs | `hooks/adapters/` | Declarative: one harness each, data and small functions | Core, harness contract, contracts; never another adapter |
 | Edge | the rest of `hooks/`, with `hooks/acp/render.ts` (drawing) | Imperative shell over Claude Code's `$` | Everything above; `render.ts` only the core, contracts and Claude Code's types |
