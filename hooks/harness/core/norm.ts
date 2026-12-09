@@ -42,6 +42,7 @@ export type Ask = {
   readonly kind: string
   readonly command?: string
   readonly message?: string
+  readonly dialog?: 'confirm' | 'select'
   readonly options: readonly { readonly optionId: string; readonly name: string; readonly kind: string }[]
 }
 

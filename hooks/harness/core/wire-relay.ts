@@ -18,6 +18,8 @@ export type RelayLine =
       readonly title: string
       readonly kind: string
       readonly command?: string
+      readonly message?: string
+      readonly dialog?: 'confirm' | 'select'
       readonly options: readonly AskOption[]
     }
   | ({ readonly relay: 'question'; readonly id: string } & RelayQuestion)

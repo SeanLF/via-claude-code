@@ -206,10 +206,7 @@ const relayKinds: RelayHandlers = {
   },
   ask: (_, event) => {
     const asked = ask(event)
-    if (asked === undefined) return []
-    const rawEvent: unknown = event
-    const message: unknown = isRecord(rawEvent) ? rawEvent.message : undefined
-    return [{ k: 'ask', ask: typeof message === 'string' ? { ...asked, message } : asked }]
+    return asked ? [{ k: 'ask', ask: asked }] : []
   },
   error: (_, e) => [{ k: 'error', message: typeof e.message === 'string' ? e.message : 'the relay failed' }],
   session_lost: () => [{ k: 'lost' }],

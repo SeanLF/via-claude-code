@@ -351,6 +351,7 @@ test('a pi confirm with a message asks with that message under its title', async
       id: 'pi-1',
       title: 'Delete the staging database',
       kind: 'other',
+      dialog: 'confirm',
       message: 'It removes every staging table.\nThis cannot be undone.',
       options: [
         { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
@@ -375,6 +376,7 @@ test('a pi select shows every choice by name and the second choice picked goes b
       id: 'pi-2',
       title: 'Choose an environment',
       kind: 'other',
+      dialog: 'select',
       options: [
         { optionId: 'choice-0', name: 'staging', kind: 'allow_once' },
         { optionId: 'choice-1', name: 'prod', kind: 'allow_once' },
@@ -395,6 +397,7 @@ test('a pi select whose choices read as refusals still shows every choice, each 
       id: 'pi-4',
       title: 'Next step:',
       kind: 'other',
+      dialog: 'select',
       options: [
         { optionId: 'choice-0', name: 'Continue', kind: 'allow_once' },
         { optionId: 'choice-1', name: 'Cancel', kind: 'reject_once' },
@@ -409,12 +412,45 @@ test('a pi select whose choices read as refusals still shows every choice, each 
   expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-4', optionId: 'choice-2' }))
 })
 
+test('a pi confirm with no message still reads as its question, and a one-choice select too', async () => {
+  const confirm = await answeredAsk(
+    {
+      id: 'pi-5',
+      title: 'Overwrite config.json?',
+      kind: 'other',
+      dialog: 'confirm',
+      options: [
+        { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'no', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'No',
+  )
+  expect(confirm.shown).toEqual([{ question: 'pi asks: Overwrite config.json?', labels: ['Yes', 'No'] }])
+  expect(confirm.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-5', optionId: 'no' }))
+  const single = await answeredAsk(
+    {
+      id: 'pi-6',
+      title: 'Pick a target',
+      kind: 'other',
+      dialog: 'select',
+      options: [{ optionId: 'choice-0', name: 'staging', kind: 'allow_once' }],
+    },
+    'pi',
+    'staging',
+  )
+  expect(single.shown[0]?.question).toBe('pi asks: Pick a target?')
+  expect(single.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-6', optionId: 'choice-0' }))
+})
+
 test('a pi select of six shows three choices and Deny, and a typed fifth name picks that choice', async () => {
   const asked = await answeredAsk(
     {
       id: 'pi-3',
       title: 'Choose an environment',
       kind: 'other',
+      dialog: 'select',
       options: [
         { optionId: 'choice-0', name: 'alpha', kind: 'allow_once' },
         { optionId: 'choice-1', name: 'beta', kind: 'allow_once' },

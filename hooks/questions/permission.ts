@@ -20,13 +20,11 @@ function choiceMaps(ask: Ask, denyId: string | null) {
   return { choices, typed }
 }
 
-const isChoice = (ask: Ask) => ask.options.length > 1 && ask.options.every((option) => option.optionId.startsWith('choice-'))
-
 export function permissionOf(ask: Ask) {
   const allow = ask.options.filter((option) => option.kind === 'allow_once')
   const deny = ask.options.find((option) => option.kind === 'reject_once') ?? ask.options.find((option) => option.kind === 'reject_always')
   const denyId = deny?.optionId ?? null
-  if (allow.length > 1 || isChoice(ask)) return { ...choiceMaps(ask, denyId), denyId }
+  if (allow.length > 1 || ask.dialog === 'select') return { ...choiceMaps(ask, denyId), denyId }
   const choices = new Map<string, string | null>()
   for (const option of [...allow.slice(0, 1), ...(deny ? [deny] : [])]) offerChoice(choices, option)
   if (choices.size < 2) choices.set('Deny', denyId)
@@ -34,7 +32,7 @@ export function permissionOf(ask: Ask) {
 }
 
 export function permissionText(ask: Ask, harness: string): string {
-  if (ask.message || isChoice(ask)) {
+  if (ask.dialog !== undefined) {
     const title = shown(ask.title).replace(/[:.]+$/, '')
     return `${harness} asks: ${title}${title.endsWith('?') ? '' : '?'}${ask.message ? `\n\n${shown(ask.message)}` : ''}`
   }

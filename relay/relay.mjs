@@ -15771,10 +15771,11 @@ var listen = (handlers) => {
   const inbox = process.env.RELAY_INBOX;
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref();
 };
-var dialogMessage = (raw) => {
-  if (raw?.method !== "confirm" && raw?.method !== "select" || typeof raw.message !== "string" || !raw.message) return {};
-  const said = Array.from(raw.message);
-  return { message: said.length > 500 ? `${said.slice(0, 500).join("")}\u2026` : raw.message };
+var dialogOf = (raw) => {
+  if (raw?.method !== "confirm" && raw?.method !== "select") return {};
+  const said = typeof raw.message === "string" ? Array.from(raw.message) : [];
+  const message = said.length > 500 ? `${said.slice(0, 500).join("")}\u2026` : said.join("");
+  return { dialog: raw.method, ...message ? { message } : {} };
 };
 var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
@@ -15788,7 +15789,7 @@ var ask = (call, options) => {
     title: call.title || known?.title || call.fallbackTitle || "",
     kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
-    ...dialogMessage(raw),
+    ...dialogOf(raw),
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
   return new Promise(
