@@ -4,7 +4,7 @@ import { type AgentRecord, recordOf, updateRecord } from '../agents/record'
 import type { Adapter, Mode } from '../harness/adapter'
 import { relayReady } from '../harness/install'
 import { cachedModels } from '../harness/models'
-import { helpOf, isModel, promptOf } from '../harness/prompt'
+import { helpOf, isModel, type PromptSpec, promptOf } from '../harness/prompt'
 import { childRun } from '../nested/children'
 import { openInbox } from '../questions/steer'
 import type { Turn, World } from '../world'
@@ -39,7 +39,26 @@ async function handbackOf($: Engine, agentId: string, record: AgentRecord): Prom
   return record.handback || (await handbackAsked($, agentId))
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+async function statOf($: Engine, path: string) {
+  return $.fs.stat(path, { resolve: true }).catch(() => undefined)
+}
+
+async function occupant($: Engine, path: string, harmless: readonly string[], skip?: string): Promise<string | undefined> {
+  const found = await statOf($, path)
+  const hit = skip !== undefined && found?.realPath === skip ? undefined : found
+  if (hit === undefined) return undefined
+  if (hit.kind !== 'dir') return hit.realPath ?? path
+  const entries = await $.fs.list(path).catch(() => undefined)
+  return entries === undefined || entries.some((entry) => !harmless.includes(entry.name)) ? (hit.realPath ?? path) : undefined
+}
+
+async function climb($: Engine, prefix: string): Promise<'top' | 'unchecked' | 'up'> {
+  const here = await statOf($, prefix || '.')
+  const up = await statOf($, `${prefix}..`)
+  if (!here?.realPath || !up?.realPath) return 'unchecked'
+  return here.realPath === up.realPath ? 'top' : 'up'
+}
+
 async function foundAbove(
   $: Engine,
   folder: string,
@@ -48,17 +67,11 @@ async function foundAbove(
 ): Promise<string | 'unchecked' | undefined> {
   let prefix = ''
   for (let depth = 0; depth < 64; depth += 1) {
-    const found = await $.fs.stat(`${prefix}${folder}`, { resolve: true }).catch(() => undefined)
-    const hit = found !== undefined && skip !== undefined && found.realPath === skip ? undefined : found
-    if (hit !== undefined && hit.kind !== 'dir') return hit.realPath ?? `${prefix}${folder}`
-    if (hit?.kind === 'dir') {
-      const entries = await $.fs.list(`${prefix}${folder}`).catch(() => undefined)
-      if (entries === undefined || entries.some((entry) => !harmless.includes(entry.name))) return hit.realPath ?? `${prefix}${folder}`
-    }
-    const here = await $.fs.stat(prefix || '.', { resolve: true }).catch(() => undefined)
-    const up = await $.fs.stat(`${prefix}..`, { resolve: true }).catch(() => undefined)
-    if (!here?.realPath || !up?.realPath) return 'unchecked'
-    if (here.realPath === up.realPath) return undefined
+    const found = await occupant($, `${prefix}${folder}`, harmless, skip)
+    if (found !== undefined) return found
+    const next = await climb($, prefix)
+    if (next === 'top') return undefined
+    if (next === 'unchecked') return 'unchecked'
     prefix += '../'
   }
   return 'unchecked'
@@ -71,16 +84,10 @@ async function readOnlyGuard($: Engine, adapter: Adapter): Promise<Readonly<Reco
   return (listed?.exitCode === 0 ? guard.env(listed.stdout) : undefined) ?? guard.why
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function* replay(
-  w: World,
-  $: Engine,
-  e: Step,
-  agentId: string,
-  adapter: Adapter,
-  record: AgentRecord,
-  force = false,
-): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+type Turned = { w: World; e: Step; agentId: string; adapter: Adapter; record: AgentRecord }
+
+async function* replay(t: Turned, $: Engine, force = false): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = t
   const said = record.report || cutOff(adapter.name)
   if (!record.handedBack && (force || (await handbackOf($, agentId, record).catch(() => record.handback)))) {
     await updateRecord(w, $, agentId, { handedBack: true })
@@ -89,19 +96,11 @@ async function* replay(
   return yield* respond(e, textChunks(said), said)
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function* nestedStep(
-  w: World,
-  $: Engine,
-  e: Step,
-  agentId: string,
-  adapter: Adapter,
-  record: AgentRecord,
-  signal: AbortSignal,
-): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+async function* nestedStep(t: Turned, $: Engine, signal: AbortSignal): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = t
   let job = w.jobs.get(agentId)
   if (job === undefined) {
-    if (record.report !== undefined) return yield* replay(w, $, e, agentId, adapter, record)
+    if (record.report !== undefined) return yield* replay(t, $)
     const handback = await handbackOf($, agentId, record)
     job = startJob(e.turnId, (signal) => childRun(w, agentId, adapter.name, e, signal, handback, (key) => $.viaChildren.wait({ key })))
     w.jobs.set(agentId, job)
@@ -125,9 +124,10 @@ export async function* turnStep(w: World, $: Engine, e: Step, next: Parameters<S
   const adapter = await adapterOf(w, $, agentId)
   const record = w.records.get(agentId)
   if (adapter === undefined || record === undefined) return yield* next(e)
+  const t: Turned = { w, e, agentId, adapter, record }
   if (record.nested) {
-    if (!w.nested.has(agentId)) return yield* replay(w, $, e, agentId, adapter, record)
-    return yield* nestedStep(w, $, e, agentId, adapter, record, next.signal)
+    if (!w.nested.has(agentId)) return yield* replay(t, $)
+    return yield* nestedStep(t, $, next.signal)
   }
   const turn = w.turns.get(e.turnId)
   if (turn?.wake) return yield* respond(e, textChunks(record.report ?? ''), record.report ?? '')
@@ -136,112 +136,114 @@ export async function* turnStep(w: World, $: Engine, e: Step, next: Parameters<S
     if (job.turnId === e.turnId) return yield* pump(w, job, e, next.signal, joining($, agentId, e.turnId))
     endJob(w, agentId)
   }
-  if (turn === undefined) return yield* replay(w, $, e, agentId, adapter, record)
-  if (turn.done) return yield* replay(w, $, e, agentId, adapter, record, true)
-  const started = yield* begin(w, adapter, $, e, agentId, record, turn)
+  if (turn === undefined) return yield* replay(t, $)
+  if (turn.done) return yield* replay(t, $, true)
+  const started = yield* begin(t, $, turn)
   if ('answer' in started) return started
   w.jobs.set(agentId, started)
   return yield* pump(w, started, e, next.signal, joining($, agentId, e.turnId))
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function* begin(
-  w: World,
-  adapter: Adapter,
-  $: Engine,
-  e: Step,
-  agentId: string,
-  record: AgentRecord,
-  turn: Turn,
-): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
-  const say = async function* (text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-    const handback = await handbackOf($, agentId, record).catch(() => record.handback)
-    turn.done = true
-    await updateRecord(w, $, agentId, { report: text, handedBack: handback })
-    if (handback) return yield* deliver(adapter.name, e, 0, text, null)
-    return yield* respond(e, textChunks(text), text)
-  }
-  const defaultModel = adapter.defaultModel ? w.defaultModel : ''
+async function* finish(t: Turned, $: Engine, turn: Turn, text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = t
+  const handback = await handbackOf($, agentId, record).catch(() => record.handback)
+  turn.done = true
+  await updateRecord(w, $, agentId, { report: text, handedBack: handback })
+  if (handback) return yield* deliver(adapter.name, e, 0, text, null)
+  return yield* respond(e, textChunks(text), text)
+}
+
+async function askedOf(t: Turned, $: Engine, turn: Turn, defaultModel: string): Promise<PromptSpec | string> {
+  const { w, adapter } = t
   if (defaultModel && !isModel(defaultModel)) {
-    const bad = `The via plugin's defaultModel setting ${JSON.stringify(defaultModel)} is not a ${adapter.name} --model pattern.`
-    return yield* say(bad)
+    return `The via plugin's defaultModel setting ${JSON.stringify(defaultModel)} is not a ${adapter.name} --model pattern.`
   }
   const asked = promptOf(turn.prompt, adapter)
-  if (asked.help) {
-    const help = helpOf(adapter, await cachedModels($, adapter, w.defaultModel))
-    return yield* say(help)
-  }
-  if (asked.error !== undefined) {
-    const bad = `${asked.error}\n\n${helpOf(adapter, await cachedModels($, adapter, w.defaultModel))}`
-    return yield* say(bad)
-  }
+  if (asked.help) return helpOf(adapter, await cachedModels($, adapter, w.defaultModel))
+  if (asked.error !== undefined) return `${asked.error}\n\n${helpOf(adapter, await cachedModels($, adapter, w.defaultModel))}`
+  return asked
+}
 
-  const held = record.choice
-  const merged: Choice = {
+function mergedOf(held: Choice | undefined, asked: PromptSpec): Choice {
+  return {
     ...held,
     ...(asked.model ? { model: asked.model } : {}),
     ...(asked.tools ? { tools: asked.tools } : {}),
     ...(asked.thinking ? { thinking: asked.thinking } : {}),
     ...(asked.config ? { config: configOf({ ...held?.config, ...asked.config }) } : {}),
   }
-  const changed =
+}
+
+function differs(merged: Choice, held: Choice | undefined): boolean {
+  return (
     merged.model !== held?.model ||
     merged.tools !== held?.tools ||
     merged.thinking !== held?.thinking ||
     JSON.stringify(merged.config) !== JSON.stringify(held?.config)
-  const mode = record.mode as Mode
-  if (merged.config && (mode === 'plan' || merged.tools === 'read' || record.rebuilt)) {
-    const refused = `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
-    return yield* say(refused)
-  }
-  if (changed) await updateRecord(w, $, agentId, { choice: merged })
+  )
+}
 
-  const withModel: Choice = merged.model ? merged : { ...merged, ...(defaultModel ? { model: defaultModel } : {}) }
-  const anyway = record.rebuilt
+async function mergedChoice(t: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
+  const { w, agentId, adapter, record } = t
+  const merged = mergedOf(record.choice, asked)
+  if (merged.config && (record.mode === 'plan' || merged.tools === 'read' || record.rebuilt)) {
+    return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
+  }
+  if (differs(merged, record.choice)) await updateRecord(w, $, agentId, { choice: merged })
+  return merged
+}
+
+function anywayOf(record: AgentRecord): string {
+  return record.rebuilt
     ? `via has no record of the permission mode this agent was spawned with, so it runs read-only. Start a new agent to run it with your current mode.`
     : 'To run it anyway, start a new agent without `tools: read`, outside plan mode; or ask a harness that can enforce read-only.'
-  if (mode === 'plan' && adapter.readOnly === 'none') {
-    const refused = record.rebuilt
-      ? `${adapter.name} cannot run read-only: it has no read-only mode that via can enforce. ${anyway}`
+}
+
+function chosenOf(t: Turned, merged: Choice, defaultModel: string): Choice | string {
+  const { adapter, record } = t
+  const withModel: Choice = merged.model ? merged : { ...merged, ...(defaultModel ? { model: defaultModel } : {}) }
+  if (record.mode !== 'plan') return withModel
+  if (adapter.readOnly === 'none') {
+    return record.rebuilt
+      ? `${adapter.name} cannot run read-only: it has no read-only mode that via can enforce. ${anywayOf(record)}`
       : `${adapter.name} cannot run in plan mode: it has no read-only mode that via can enforce. Leave plan mode to run it, or ask a harness that can enforce read-only.`
-    return yield* say(refused)
   }
-  const chosen: Choice = mode === 'plan' ? { ...withModel, tools: adapter.tools?.[0] ?? 'read,grep,find,ls' } : withModel
+  return { ...withModel, tools: adapter.tools?.[0] ?? 'read,grep,find,ls' }
+}
+
+async function unsafeRefusal(t: Turned, $: Engine, chosen: Choice): Promise<string | undefined> {
+  const { adapter, record } = t
   const unsafe = chosen.tools === 'read' ? adapter.unsafeReadOnly : undefined
   const ownHome = unsafe?.own ? (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) : undefined
-  const own = ownHome ? (await $.fs.stat(`${ownHome}/${unsafe?.folder}`, { resolve: true }).catch(() => undefined))?.realPath : undefined
+  const own = ownHome ? (await statOf($, `${ownHome}/${unsafe?.folder}`))?.realPath : undefined
   const found = unsafe ? await foundAbove($, unsafe.folder, unsafe.harmless, own) : undefined
-  if (unsafe && found) {
-    const refused =
-      found === 'unchecked'
-        ? `${adapter.name} cannot run read-only here: this folder and those above it could not all be checked for ${unsafe.folder}, and ${unsafe.why}. ${anyway}`
-        : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${anyway}`
-    return yield* say(refused)
-  }
+  if (!unsafe || !found) return undefined
+  return found === 'unchecked'
+    ? `${adapter.name} cannot run read-only here: this folder and those above it could not all be checked for ${unsafe.folder}, and ${unsafe.why}. ${anywayOf(record)}`
+    : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${anywayOf(record)}`
+}
+
+async function* begin(t: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
+  const { w, e, agentId, adapter, record } = t
+  const defaultModel = adapter.defaultModel ? w.defaultModel : ''
+  const asked = await askedOf(t, $, turn, defaultModel)
+  if (typeof asked === 'string') return yield* finish(t, $, turn, asked)
+  const merged = await mergedChoice(t, $, asked)
+  if (typeof merged === 'string') return yield* finish(t, $, turn, merged)
+  const chosen = chosenOf(t, merged, defaultModel)
+  if (typeof chosen === 'string') return yield* finish(t, $, turn, chosen)
+  const unsafe = await unsafeRefusal(t, $, chosen)
+  if (unsafe !== undefined) return yield* finish(t, $, turn, unsafe)
   const guard = chosen.tools === 'read' ? await readOnlyGuard($, adapter) : undefined
   if (typeof guard === 'string') {
-    const refused = `${adapter.name} cannot run read-only here: ${guard}. ${anyway}`
-    return yield* say(refused)
+    return yield* finish(t, $, turn, `${adapter.name} cannot run read-only here: ${guard}. ${anywayOf(record)}`)
   }
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
-  if (typeof ready === 'string') return yield* say(ready)
+  if (typeof ready === 'string') return yield* finish(t, $, turn, ready)
   await updateRecord(w, $, agentId, { report: '', handedBack: false })
+  const mode = record.mode as Mode
   return startJob(e.turnId, (signal) =>
-    drive(w, $, {
-      adapter,
-      e,
-      turn,
-      agentId,
-      record,
-      prompt: asked.prompt,
-      chosen,
-      mode,
-      installed: ready.installed,
-      guard,
-      signal,
-    }),
+    drive(w, $, { adapter, e, turn, agentId, record, prompt: asked.prompt, chosen, mode, installed: ready.installed, guard, signal }),
   )
 }
 
