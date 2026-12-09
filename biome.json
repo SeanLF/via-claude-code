@@ -77,6 +77,10 @@
       }
     },
     {
+      "includes": ["hooks/**", "relay/src/**", "mcp/*.mts", "pi-extension/**"],
+      "plugins": ["./checks/short-names.grit"]
+    },
+    {
       "includes": [
         "hooks/run/core/step.ts",
         "hooks/harness/core/wire.ts",

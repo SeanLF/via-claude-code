@@ -38,7 +38,9 @@
 
 ## Size and complexity
 
-Source (`hooks/`, `relay/src/`, `mcp/`, `pi-extension/`) meets Biome's limits at their documented defaults: cognitive complexity 15, 50 lines per function and 300 per file (blank lines not counted), 4 parameters. Tests don't: a test is one scenario read top to bottom. Code over a limit when the limits were set carries a `biome-ignore` naming #97, ranked there by churn and complexity; fixing one deletes its ignore, and a new one needs a reason of its own. Lint holds new functions and files to the limits; a marked one can still grow, so don't add to it.
+Source (`hooks/`, `relay/src/`, `mcp/`, `pi-extension/`) meets Biome's limits at their documented defaults: cognitive complexity 15, 50 lines per function and 300 per file (blank lines not counted), 4 parameters. Tests don't: a test is one scenario read top to bottom. No source is over a limit; a `biome-ignore` for one needs a reason of its own.
+
+A name that lives past one expression is a word: `world`, `event`, `state`, not `w`, `e`, `s`. One-expression arrows (`(x) => x.id`) keep short names, and `$` stays. `checks/short-names.grit` enforces it in lint.
 
 ## Tests
 

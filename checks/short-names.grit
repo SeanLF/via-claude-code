@@ -1,0 +1,14 @@
+language js
+
+// A binding, or a parameter of a function with a block body, lives past one expression, so it gets a word (#104).
+// A one-expression arrow keeps short names (so does a block function nested in one, which this can't tell apart),
+// and `$` is the host's name for its API.
+or {
+  JsVariableDeclarator(id=$name) where { $name <: r"^[a-zA-Z]$" },
+  JsFormalParameter(binding=$name) as $param where {
+    $name <: r"^[a-zA-Z]$",
+    $param <: not within JsArrowFunctionExpression(body=not JsFunctionBody())
+  }
+} as $hit where {
+  register_diagnostic(span=$hit, message="Name this with a word: one letter is fine only in a one-expression arrow.", severity="error")
+}
