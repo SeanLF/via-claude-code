@@ -196,6 +196,9 @@ const planOf = (entries: unknown): Norm[] => {
   return kept.length > 0 ? [{ k: 'plan', entries: kept }] : []
 }
 
+const trimmed = (value: unknown) => (typeof value === 'string' ? unhidden(value).trim() : '')
+const severityLabel = (severity: unknown) => (severity === 'warning' ? 'Warning: ' : severity === 'error' ? 'Error: ' : '')
+
 const TERMINAL_BYTES = 8192
 const STREAMED_CHARS = 4000
 
@@ -213,6 +216,11 @@ const appended = (before: Uint8Array | undefined, more: Uint8Array): Uint8Array 
   all.set(before ?? new Uint8Array())
   all.set(more, before?.length ?? 0)
   return all.slice(-TERMINAL_BYTES)
+}
+
+type Update<K extends SessionUpdate['sessionUpdate']> = Extract<SessionUpdate, { sessionUpdate: K }>
+type Handlers = {
+  [K in SessionUpdate['sessionUpdate']]?: (u: Update<K>, cwd: string, report: Record<string, unknown>) => Norm[]
 }
 
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
@@ -256,178 +264,215 @@ function sessionEvents(cwdOf: () => string, from: string) {
         terminals.set(item.terminalId, (terminals.get(item.terminalId) ?? new Set()).add(call))
   }
   const terminalsOf = (call: string) => [...terminals].flatMap(([terminal, owners]) => (owners.has(call) ? [terminal] : []))
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+  const agentMessageChunk = (u: Update<'agent_message_chunk'>): Norm[] => {
+    const text = chunkText(u.content)
+    if (typeof u.messageId !== 'string' || !text) return []
+    spoken.add(u.messageId)
+    return speak(u.messageId, text)
+  }
+  const agentMessage = (u: Update<'agent_message'>): Norm[] => {
+    if (typeof u.messageId !== 'string' || spoken.has(u.messageId)) return []
+    const text = (Array.isArray(u.content) ? u.content : []).map(chunkText).join('')
+    if (!text) return []
+    spoken.add(u.messageId)
+    return speak(u.messageId, text)
+  }
+  const agentThoughtChunk = (u: Update<'agent_thought_chunk'>): Norm[] => {
+    const text = thoughtText(u.content)
+    if (typeof u.messageId !== 'string' || !text) return []
+    thought.add(u.messageId)
+    return [{ k: 'thinking', t: text }]
+  }
+  const agentThought = (u: Update<'agent_thought'>): Norm[] => {
+    if (typeof u.messageId !== 'string' || thought.has(u.messageId)) return []
+    const text = (Array.isArray(u.content) ? u.content : []).map(thoughtText).join('')
+    if (!text) return []
+    thought.add(u.messageId)
+    return [{ k: 'thinking', t: text }]
+  }
+  const toolCallContentChunk = (u: Update<'tool_call_content_chunk'>, cwd: string): Norm[] => {
+    if (typeof u.toolCallId !== 'string' || ended.has(u.toolCallId)) return []
+    const id = u.toolCallId
+    refer(id, [u.content])
+    const before = streamed.get(id) ?? reported.get(id) ?? ''
+    const more = before.length >= STREAMED_CHARS ? '' : partsOf([u.content], cwd, from).join('\n')
+    streamed.set(id, more ? (before ? `${before}\n${more}` : more) : before)
+    return []
+  }
+  const terminalUpdate = (u: Update<'terminal_update'>): Norm[] => {
+    if (typeof u.terminalId !== 'string') return []
+    const terminal = u.terminalId
+    const snapshot = isRecord(u.output) ? u.output.data : undefined
+    if (u.output === null) terminalBytes.delete(terminal)
+    if (typeof snapshot === 'string') terminalBytes.set(terminal, appended(undefined, bytesOf(snapshot)))
+    const code = isRecord(u.exitStatus) ? u.exitStatus.exitCode : undefined
+    if (u.exitStatus === null) terminalExit.delete(terminal)
+    if (typeof code === 'number') terminalExit.set(terminal, code)
+    return []
+  }
+  const terminalOutputChunk = (u: Update<'terminal_output_chunk'>): Norm[] => {
+    if (typeof u.terminalId !== 'string') return []
+    const terminal = u.terminalId
+    terminalBytes.set(terminal, appended(terminalBytes.get(terminal), bytesOf(u.data)))
+    return []
+  }
+  const noteCall = (id: string, u: Update<'tool_call_update'>) => {
+    if (typeof u.title === 'string') titles.set(id, u.title)
+    if (typeof u.kind === 'string') kinds.set(id, u.kind)
+    const where = Array.isArray(u.locations) ? u.locations.find((l) => isRecord(l)) : undefined
+    if (typeof where?.path === 'string') paths.set(id, where.path)
+  }
+  const noteOutput = (id: string, u: Update<'tool_call_update'>, report: Record<string, unknown>) => {
+    const delta = isRecord(report.terminal_output_delta) ? report.terminal_output_delta.data : undefined
+    if (typeof delta === 'string') printed.set(id, tail((printed.get(id) ?? '') + delta, 2000))
+    const raw = isRecord(u.rawOutput) ? (u.rawOutput as Record<string, unknown>).exit_code : undefined
+    const exit = isRecord(report.terminal_exit) ? report.terminal_exit.exit_code : raw
+    if (typeof exit === 'number') exits.set(id, exit)
+  }
+  const noteContent = (id: string, u: Update<'tool_call_update'>, cwd: string) => {
+    if (u.content === null || (Array.isArray(u.content) && u.content.some((item) => isRecord(item) && item.type === 'terminal'))) {
+      streamed.delete(id)
+      reported.delete(id)
+    }
+    if (Array.isArray(u.content)) {
+      refer(id, u.content)
+      const rendered = partsOf(u.content, cwd, from).join('\n')
+      if (streamed.has(id) && rendered) streamed.set(id, rendered.slice(0, STREAMED_CHARS))
+    }
+    const now = Array.isArray(u.content) && u.content.length > 0 ? outputOf(u, cwd, from) : ''
+    if (now) reported.set(id, now)
+  }
+  const callOf = (id: string, cwd: string): Norm => {
+    const path = paths.get(id)
+    return {
+      k: 'call',
+      id,
+      kind: kinds.get(id) ?? 'other',
+      title: clip(relative(titles.get(id) ?? 'tool', cwd)),
+      ...(path ? { path } : {}),
+    }
+  }
+  const opened = (id: string, cwd: string): Norm[] => {
+    if (shown.has(id)) return []
+    shown.add(id)
+    return [callOf(id, cwd)]
+  }
+  const printedBy = (id: string) =>
+    printed.get(id) ??
+    tail(
+      terminalsOf(id)
+        .map((t) => new TextDecoder().decode(terminalBytes.get(t)))
+        .join(''),
+      2000,
+    )
+  const outputBy = (id: string, u: Update<'tool_call_update'>, cwd: string) => {
+    const gathered = streamed.get(id)
+    const own =
+      gathered === undefined ? outputOf(u, cwd, from) : cap(gathered.trim(), 2000) || outputOf({ rawOutput: u.rawOutput }, cwd, from)
+    const said = own || reported.get(id) || printedBy(id).trim()
+    const code = exits.get(id) ?? terminalsOf(id).flatMap((t) => terminalExit.get(t) ?? [])[0]
+    return code && !said.includes(`exit code ${code}`) ? `${said}${said ? '\n' : ''}exit code ${code}` : said
+  }
+  const release = (id: string) => {
+    for (const terminal of terminalsOf(id)) {
+      const owners = terminals.get(terminal)
+      owners?.delete(id)
+      if (owners?.size === 0) {
+        terminals.delete(terminal)
+        terminalBytes.delete(terminal)
+        terminalExit.delete(terminal)
+      }
+    }
+  }
+  const closed = (id: string, u: Update<'tool_call_update'>, cwd: string): Norm[] => {
+    ended.add(id)
+    const output = outputBy(id, u, cwd)
+    const called: Norm = {
+      k: 'called',
+      id,
+      output: output || (u.status === 'cancelled' ? 'cancelled' : ''),
+      failed: u.status !== 'completed',
+    }
+    streamed.delete(id)
+    release(id)
+    return [called]
+  }
+  const toolCallUpdate = (u: Update<'tool_call_update'>, cwd: string, report: Record<string, unknown>): Norm[] => {
+    if (typeof u.toolCallId !== 'string' || ended.has(u.toolCallId)) return []
+    const id = u.toolCallId
+    noteCall(id, u)
+    noteOutput(id, u, report)
+    noteContent(id, u, cwd)
+    if (u.status === 'in_progress') return opened(id, cwd)
+    if (u.status === 'completed' || u.status === 'failed' || u.status === 'cancelled') return [...opened(id, cwd), ...closed(id, u, cwd)]
+    return []
+  }
+  const notice = (u: Update<'notice'>): Norm[] => {
+    const title = trimmed(u.title)
+    if (!title) return []
+    const description = trimmed(u.description)
+    const detail = description ? `${/[.!?:]$/.test(title) ? '' : '.'} ${description}` : ''
+    return [{ k: 'notice', t: `${severityLabel(u.severity)}${title}${detail}` }]
+  }
+  const planUpdate = (u: Update<'plan_update'>): Norm[] => (isRecord(u.plan) && u.plan.type === 'items' ? planOf(u.plan.entries) : [])
+  const compactionStart = (id: string): Norm[] => {
+    if (compactions.has(id)) return []
+    compactions.set(id, { before: context, summary: '' })
+    return [{ k: 'call', id, kind: 'compact', title: 'conversation' }]
+  }
+  const summaryText = (u: Update<'compaction_summary_chunk' | 'compaction_update'>) => {
+    const blocks = u.sessionUpdate === 'compaction_summary_chunk' ? [u.content] : Array.isArray(u.summary) ? u.summary : []
+    return blocks.map((b) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
+  }
+  const compactionEnd = (
+    u: Update<'compaction_summary_chunk' | 'compaction_update'>,
+    id: string,
+    c: { before: number; summary: string },
+  ): Norm[] => {
+    if (u.sessionUpdate !== 'compaction_update' || u.status === 'in_progress' || ended.has(id)) return []
+    ended.add(id)
+    const failed = u.status !== 'completed'
+    const output = failed
+      ? (typeof u.error === 'string' && u.error) || `Compaction ${u.status}.`
+      : compactionOutput({ before: c.before || undefined, summary: c.summary })
+    return [{ k: 'called', id, output, failed }]
+  }
+  const compaction = (u: Update<'compaction_summary_chunk' | 'compaction_update'>): Norm[] => {
+    if (typeof u.compactionId !== 'string') return []
+    const id = `compaction:${u.compactionId}`
+    const started = compactionStart(id)
+    const c = compactions.get(id) ?? { before: context, summary: '' }
+    const said = summaryText(u)
+    c.summary = u.sessionUpdate === 'compaction_summary_chunk' ? c.summary + said : u.summary === undefined ? c.summary : said
+    return [...started, ...compactionEnd(u, id, c)]
+  }
+  const usageUpdate = (u: Update<'usage_update'>): Norm[] => {
+    if (typeof u.used !== 'number') return []
+    context = u.used
+    return [{ k: 'usage', usage: { input: u.used, cacheRead: 0, cacheWrite: 0, output: 0 } }]
+  }
+  const handlers: Handlers = {
+    agent_message_chunk: agentMessageChunk,
+    agent_message: agentMessage,
+    agent_thought_chunk: agentThoughtChunk,
+    agent_thought: agentThought,
+    tool_call_content_chunk: toolCallContentChunk,
+    terminal_update: terminalUpdate,
+    terminal_output_chunk: terminalOutputChunk,
+    tool_call_update: toolCallUpdate,
+    notice,
+    plan_update: planUpdate,
+    compaction_summary_chunk: compaction,
+    compaction_update: compaction,
+    usage_update: usageUpdate,
+  }
   const read = (u: SessionUpdate, report: Record<string, unknown> = {}): Norm[] => {
     const cwd = cwdOf()
-    switch (u.sessionUpdate) {
-      case 'agent_message_chunk': {
-        const text = chunkText(u.content)
-        if (typeof u.messageId !== 'string' || !text) return []
-        spoken.add(u.messageId)
-        return speak(u.messageId, text)
-      }
-      case 'agent_message': {
-        if (typeof u.messageId !== 'string' || spoken.has(u.messageId)) return []
-        const text = (Array.isArray(u.content) ? u.content : []).map(chunkText).join('')
-        if (!text) return []
-        spoken.add(u.messageId)
-        return speak(u.messageId, text)
-      }
-      case 'agent_thought_chunk': {
-        const text = thoughtText(u.content)
-        if (typeof u.messageId !== 'string' || !text) return []
-        thought.add(u.messageId)
-        return [{ k: 'thinking', t: text }]
-      }
-      case 'agent_thought': {
-        if (typeof u.messageId !== 'string' || thought.has(u.messageId)) return []
-        const text = (Array.isArray(u.content) ? u.content : []).map(thoughtText).join('')
-        if (!text) return []
-        thought.add(u.messageId)
-        return [{ k: 'thinking', t: text }]
-      }
-      case 'tool_call_content_chunk': {
-        if (typeof u.toolCallId !== 'string' || ended.has(u.toolCallId)) return []
-        const id = u.toolCallId
-        refer(id, [u.content])
-        const before = streamed.get(id) ?? reported.get(id) ?? ''
-        const more = before.length >= STREAMED_CHARS ? '' : partsOf([u.content], cwd, from).join('\n')
-        streamed.set(id, more ? (before ? `${before}\n${more}` : more) : before)
-        return []
-      }
-      case 'terminal_update': {
-        if (typeof u.terminalId !== 'string') return []
-        const terminal = u.terminalId
-        const snapshot = isRecord(u.output) ? u.output.data : undefined
-        if (u.output === null) terminalBytes.delete(terminal)
-        if (typeof snapshot === 'string') terminalBytes.set(terminal, appended(undefined, bytesOf(snapshot)))
-        const code = isRecord(u.exitStatus) ? u.exitStatus.exitCode : undefined
-        if (u.exitStatus === null) terminalExit.delete(terminal)
-        if (typeof code === 'number') terminalExit.set(terminal, code)
-        return []
-      }
-      case 'terminal_output_chunk': {
-        if (typeof u.terminalId !== 'string') return []
-        const terminal = u.terminalId
-        terminalBytes.set(terminal, appended(terminalBytes.get(terminal), bytesOf(u.data)))
-        return []
-      }
-      case 'tool_call_update': {
-        if (typeof u.toolCallId !== 'string') return []
-        const id = u.toolCallId
-        if (ended.has(id)) return []
-        if (typeof u.title === 'string') titles.set(id, u.title)
-        if (typeof u.kind === 'string') kinds.set(id, u.kind)
-        const where = Array.isArray(u.locations) ? u.locations.find((l) => isRecord(l)) : undefined
-        if (typeof where?.path === 'string') paths.set(id, where.path)
-        const delta = isRecord(report.terminal_output_delta) ? report.terminal_output_delta.data : undefined
-        if (typeof delta === 'string') printed.set(id, tail((printed.get(id) ?? '') + delta, 2000))
-        const raw = isRecord(u.rawOutput) ? (u.rawOutput as Record<string, unknown>).exit_code : undefined
-        const exit = isRecord(report.terminal_exit) ? report.terminal_exit.exit_code : raw
-        if (typeof exit === 'number') exits.set(id, exit)
-        if (u.content === null || (Array.isArray(u.content) && u.content.some((item) => isRecord(item) && item.type === 'terminal'))) {
-          streamed.delete(id)
-          reported.delete(id)
-        }
-        if (Array.isArray(u.content)) {
-          refer(id, u.content)
-          const rendered = partsOf(u.content, cwd, from).join('\n')
-          if (streamed.has(id) && rendered) streamed.set(id, rendered.slice(0, STREAMED_CHARS))
-        }
-        const now = Array.isArray(u.content) && u.content.length > 0 ? outputOf(u, cwd, from) : ''
-        if (now) reported.set(id, now)
-        const path = paths.get(id)
-        const call = (): Norm => ({
-          k: 'call',
-          id,
-          kind: kinds.get(id) ?? 'other',
-          title: clip(relative(titles.get(id) ?? 'tool', cwd)),
-          ...(path ? { path } : {}),
-        })
-        const out: Norm[] = []
-        if (u.status === 'in_progress' && !shown.has(id)) {
-          shown.add(id)
-          out.push(call())
-        }
-        if (u.status === 'completed' || u.status === 'failed' || u.status === 'cancelled') {
-          if (!shown.has(id)) {
-            shown.add(id)
-            out.push(call())
-          }
-          if (!ended.has(id)) {
-            ended.add(id)
-            const code = exits.get(id) ?? terminalsOf(id).flatMap((t) => terminalExit.get(t) ?? [])[0]
-            const written =
-              printed.get(id) ??
-              tail(
-                terminalsOf(id)
-                  .map((t) => new TextDecoder().decode(terminalBytes.get(t)))
-                  .join(''),
-                2000,
-              )
-            const gathered = streamed.get(id)
-            const own =
-              gathered === undefined
-                ? outputOf(u, cwd, from)
-                : cap(gathered.trim(), 2000) || outputOf({ rawOutput: u.rawOutput }, cwd, from)
-            const said = own || reported.get(id) || written.trim()
-            const output = code && !said.includes(`exit code ${code}`) ? `${said}${said ? '\n' : ''}exit code ${code}` : said
-            out.push({ k: 'called', id, output: output || (u.status === 'cancelled' ? 'cancelled' : ''), failed: u.status !== 'completed' })
-            streamed.delete(id)
-            for (const terminal of terminalsOf(id)) {
-              const owners = terminals.get(terminal)
-              owners?.delete(id)
-              if (owners?.size === 0) {
-                terminals.delete(terminal)
-                terminalBytes.delete(terminal)
-                terminalExit.delete(terminal)
-              }
-            }
-          }
-        }
-        return out
-      }
-      case 'notice': {
-        const title = typeof u.title === 'string' ? unhidden(u.title).trim() : ''
-        if (!title) return []
-        const description = typeof u.description === 'string' ? unhidden(u.description).trim() : ''
-        const detail = description ? `${/[.!?:]$/.test(title) ? '' : '.'} ${description}` : ''
-        const label = u.severity === 'warning' ? 'Warning: ' : u.severity === 'error' ? 'Error: ' : ''
-        return [{ k: 'notice', t: `${label}${title}${detail}` }]
-      }
-      case 'plan_update':
-        return isRecord(u.plan) && u.plan.type === 'items' ? planOf(u.plan.entries) : []
-      case 'compaction_summary_chunk':
-      case 'compaction_update': {
-        if (typeof u.compactionId !== 'string') return []
-        const id = `compaction:${u.compactionId}`
-        const out: Norm[] = []
-        if (!compactions.has(id)) {
-          compactions.set(id, { before: context, summary: '' })
-          out.push({ k: 'call', id, kind: 'compact', title: 'conversation' })
-        }
-        const c = compactions.get(id) ?? { before: context, summary: '' }
-        const blocks = u.sessionUpdate === 'compaction_summary_chunk' ? [u.content] : Array.isArray(u.summary) ? u.summary : []
-        const said = blocks.map((b) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
-        c.summary = u.sessionUpdate === 'compaction_summary_chunk' ? c.summary + said : u.summary === undefined ? c.summary : said
-        if (u.sessionUpdate === 'compaction_update' && u.status !== 'in_progress' && !ended.has(id)) {
-          ended.add(id)
-          const failed = u.status !== 'completed'
-          const output = failed
-            ? (typeof u.error === 'string' && u.error) || `Compaction ${u.status}.`
-            : compactionOutput({ before: c.before || undefined, summary: c.summary })
-          out.push({ k: 'called', id, output, failed })
-        }
-        return out
-      }
-      case 'usage_update':
-        if (typeof u.used !== 'number') return []
-        context = u.used
-        return [{ k: 'usage', usage: { input: u.used, cacheRead: 0, cacheWrite: 0, output: 0 } }]
-      default:
-        return []
-    }
+    if (!Object.hasOwn(handlers, u.sessionUpdate)) return []
+    const handle = handlers[u.sessionUpdate] as
+      | ((update: SessionUpdate, cwd: string, report: Record<string, unknown>) => Norm[])
+      | undefined
+    return handle?.(u, cwd, report) ?? []
   }
   return {
     read,
