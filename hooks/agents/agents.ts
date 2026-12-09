@@ -40,33 +40,22 @@ type Opening = { command: string; note?: string } | { why: string }
 
 type Services = Map<string, Promise<boolean>>
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function opening($: Engine, w: World, agentId: string, record: AgentRecord, services: Services = new Map()): Promise<Opening> {
-  const adapter = w.adapters.get(record.harness)
-  if (adapter === undefined) return { why: `via no longer drives ${record.harness}.` }
-  if (record.nested) return { why: `a subagent of a ${adapter.name} run: open its parent instead.` }
-  const session = sessionOf(adapter, agentId, record)
-  if (!session) return { why: `it has no ${adapter.name} session yet.` }
-  const reopen = adapter.reopen
-  if (reopen === undefined) return { why: `${adapter.name} has no way to open a session in its own UI.` }
-  if (!reopen.midRun && (await running($, w, agentId, record)))
-    return { why: `it is running: open it once its run ends, as a second ${adapter.name} on a session that is being written is unsafe.` }
-  const service = reopen.service
-  if (service) {
-    if (!services.has(adapter.name))
-      services.set(
-        adapter.name,
-        (async () => {
-          const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-          const status = await $.process
-            .run([...service.argv], { ...(home ? { cwd: home } : {}), timeoutMs: 15_000 })
-            .catch(() => undefined)
-          return status !== undefined && status.exitCode === 0 && service.running(status.stdout)
-        })(),
-      )
-    if (!(await services.get(adapter.name))) return { why: service.why }
-  }
+type Reopen = NonNullable<Adapter['reopen']>
+type Service = NonNullable<Reopen['service']>
+type OpeningArgs = { w: World; agentId: string; record: AgentRecord; services?: Services }
+
+async function checkService($: Engine, service: Service): Promise<boolean> {
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  const status = await $.process.run([...service.argv], { ...(home ? { cwd: home } : {}), timeoutMs: 15_000 }).catch(() => undefined)
+  return status !== undefined && status.exitCode === 0 && service.running(status.stdout)
+}
+
+async function serviceUp($: Engine, services: Services, name: string, service: Service): Promise<boolean> {
+  if (!services.has(name)) services.set(name, checkService($, service))
+  return (await services.get(name)) ?? false
+}
+
+function commandOf(record: AgentRecord, reopen: Reopen, session: string): Opening {
   const argv = reopen.argv(session).map(quote).join(' ')
   return {
     command: record.cwd ? `cd ${quote(record.cwd)} && ${argv}` : argv,
@@ -80,12 +69,29 @@ async function opening($: Engine, w: World, agentId: string, record: AgentRecord
   }
 }
 
+async function opening($: Engine, o: OpeningArgs): Promise<Opening> {
+  const { w, agentId, record } = o
+  const services = o.services ?? new Map<string, Promise<boolean>>()
+  const adapter = w.adapters.get(record.harness)
+  if (adapter === undefined) return { why: `via no longer drives ${record.harness}.` }
+  if (record.nested) return { why: `a subagent of a ${adapter.name} run: open its parent instead.` }
+  const session = sessionOf(adapter, agentId, record)
+  if (!session) return { why: `it has no ${adapter.name} session yet.` }
+  const reopen = adapter.reopen
+  if (reopen === undefined) return { why: `${adapter.name} has no way to open a session in its own UI.` }
+  if (!reopen.midRun && (await running($, w, agentId, record)))
+    return { why: `it is running: open it once its run ends, as a second ${adapter.name} on a session that is being written is unsafe.` }
+  const service = reopen.service
+  if (service && !(await serviceUp($, services, adapter.name, service))) return { why: service.why }
+  return commandOf(record, reopen, session)
+}
+
 async function list($: Engine, w: World): Promise<string> {
   const agents = []
   const services: Services = new Map()
   for (const [agentId, record] of await listRecords(w, $)) {
     if (record.nested) continue
-    const open = await opening($, w, agentId, record, services)
+    const open = await opening($, { w, agentId, record, services })
     agents.push({
       agent: agentId,
       harness: record.harness,
@@ -100,8 +106,98 @@ async function list($: Engine, w: World): Promise<string> {
 type Outcome = { result: string; isError?: true }
 const failed = (result: string): Outcome => ({ result, isError: true })
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+type Forgetting = {
+  w: World
+  agentId: string
+  record: AgentRecord
+  adapter: Adapter
+  session: string | undefined
+  busy: string
+}
+
+type RelayLine = { relay?: unknown; how?: unknown; message?: unknown }
+type Ran = { exitCode: number; stdout: string; stderr: string }
+
+function questionOf(f: Forgetting): string {
+  const title = f.record.description ? `"${f.record.description}" ` : ''
+  const what = f.session
+    ? `its ${f.adapter.name} session (${f.session}) and via's record of it`
+    : "via's record of it (it has no harness session)"
+  return `Forget the ${f.adapter.name} agent ${title}(${f.agentId})? This deletes ${what}, so it can't be resumed.`
+}
+
+async function askForget($: Engine, f: Forgetting): Promise<Outcome | undefined> {
+  const FORGET = 'Forget it'
+  const answer = await $.ui.ask(questionOf(f), { header: 'via', options: [FORGET, 'Keep it'] }).catch(() => undefined)
+  if (answer === undefined) return failed(`Not forgotten: nobody answered the question (a -p run, or the dialog was dismissed).`)
+  if (answer !== FORGET) return { result: `Not forgotten: the person chose "${answer}".` }
+  const now = await freshRecord(f.w, $, f.agentId)
+  if (now === undefined) return { result: `${f.agentId} was already forgotten.` }
+  if (await running($, f.w, f.agentId, now)) return failed(f.busy)
+  if (sessionOf(f.adapter, f.agentId, now) !== f.session)
+    return failed(`Not forgotten: ${f.agentId}'s session changed while you were asked. Ask again.`)
+  return undefined
+}
+
+function relayLines(stdout: string): RelayLine[] {
+  return stdout
+    .split('\n')
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as RelayLine]
+      } catch {
+        return []
+      }
+    })
+    .filter((line) => typeof line.relay === 'string')
+}
+
+function failureWhy(said: readonly RelayLine[], ran: Ran): unknown {
+  return said.find((line) => line.relay === 'error')?.message ?? (ran.stderr.trim().split('\n').pop() || `exit ${ran.exitCode}`)
+}
+
+function howOf(done: RelayLine): string {
+  return done.how === 'archived' ? 'archived' : done.how === 'gone' ? 'already gone from' : 'deleted'
+}
+
+async function deleteSession($: Engine, f: Forgetting): Promise<Outcome | string> {
+  const session = f.session
+  const forget = f.adapter.forget
+  if (!session || forget === undefined) return 'deleted'
+  const ready = f.adapter.relay ? await relayReady(f.w, $, f.adapter, f.w.latest.has(f.adapter.name)) : {}
+  if (typeof ready === 'string') return failed(`Not forgotten: ${ready}`)
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  const request = forget.request({ root: $.plugin.root, session, installed: ready.installed })
+  const ran = await $.process
+    .run([...request.argv], { env: request.env, stdin: '', ...(home ? { cwd: home } : {}), timeoutMs: 60_000 })
+    .catch((error: unknown) => ({ exitCode: -1, stdout: '', stderr: String(error) }))
+  const said = relayLines(ran.stdout)
+  const done = said.find((line) => line.relay === 'forgotten')
+  if (ran.exitCode !== 0 || done === undefined) {
+    return failed(
+      `Not forgotten: ${f.adapter.name} did not delete session ${session}: ${String(failureWhy(said, ran))}. via kept its record.`,
+    )
+  }
+  return howOf(done)
+}
+
+function harnessOf(f: Forgetting, how: string): string {
+  const session = f.session
+  if (!session) return 'it had no harness session'
+  const base = `${f.adapter.name} ${how === 'already gone from' ? `session ${session} was already gone` : `session ${session} ${how}`}`
+  return f.adapter.forget?.note ? `${base} (${f.adapter.forget.note.replace('<session>', session)})` : base
+}
+
+async function finishForget($: Engine, f: Forgetting, how: string): Promise<Outcome> {
+  const kept = await forgetRecord(f.w, $, f.agentId).then(
+    () => undefined,
+    (error: unknown) => String(error),
+  )
+  const harness = harnessOf(f, how)
+  if (kept !== undefined) return failed(`Forgot ${f.agentId} only in part: ${harness}, but via could not remove its record (${kept}).`)
+  return { result: `Forgot ${f.agentId}: ${harness}, and via's record removed.` }
+}
+
 async function forget($: Engine, w: World, agentId: string, record: AgentRecord): Promise<Outcome> {
   const adapter = w.adapters.get(record.harness)
   if (adapter === undefined) return failed(`via no longer drives ${record.harness}, so it cannot delete this agent's session.`)
@@ -113,55 +209,12 @@ async function forget($: Engine, w: World, agentId: string, record: AgentRecord)
     return failed(
       `${adapter.name} offers via no way to delete its sessions, so via keeps this agent: its session stays in ${adapter.name}'s history.`,
     )
-  const title = record.description ? `"${record.description}" ` : ''
-  const what = session
-    ? `its ${adapter.name} session (${session}) and via's record of it`
-    : "via's record of it (it has no harness session)"
-  const question = `Forget the ${adapter.name} agent ${title}(${agentId})? This deletes ${what}, so it can't be resumed.`
-  const FORGET = 'Forget it'
-  const answer = await $.ui.ask(question, { header: 'via', options: [FORGET, 'Keep it'] }).catch(() => undefined)
-  if (answer === undefined) return failed(`Not forgotten: nobody answered the question (a -p run, or the dialog was dismissed).`)
-  if (answer !== FORGET) return { result: `Not forgotten: the person chose "${answer}".` }
-  const now = await freshRecord(w, $, agentId)
-  if (now === undefined) return { result: `${agentId} was already forgotten.` }
-  if (await running($, w, agentId, now)) return failed(busy)
-  if (sessionOf(adapter, agentId, now) !== session)
-    return failed(`Not forgotten: ${agentId}'s session changed while you were asked. Ask again.`)
-  let how = 'deleted'
-  if (session && adapter.forget) {
-    const ready = adapter.relay ? await relayReady(w, $, adapter, w.latest.has(adapter.name)) : {}
-    if (typeof ready === 'string') return failed(`Not forgotten: ${ready}`)
-    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-    const request = adapter.forget.request({ root: $.plugin.root, session, installed: ready.installed })
-    const ran = await $.process
-      .run([...request.argv], { env: request.env, stdin: '', ...(home ? { cwd: home } : {}), timeoutMs: 60_000 })
-      .catch((error: unknown) => ({ exitCode: -1, stdout: '', stderr: String(error) }))
-    const said = ran.stdout
-      .split('\n')
-      .flatMap((line) => {
-        try {
-          return [JSON.parse(line) as { relay?: unknown; how?: unknown; message?: unknown }]
-        } catch {
-          return []
-        }
-      })
-      .filter((line) => typeof line.relay === 'string')
-    const done = said.find((line) => line.relay === 'forgotten')
-    if (ran.exitCode !== 0 || done === undefined) {
-      const why = said.find((line) => line.relay === 'error')?.message ?? (ran.stderr.trim().split('\n').pop() || `exit ${ran.exitCode}`)
-      return failed(`Not forgotten: ${adapter.name} did not delete session ${session}: ${String(why)}. via kept its record.`)
-    }
-    how = done.how === 'archived' ? 'archived' : done.how === 'gone' ? 'already gone from' : 'deleted'
-  }
-  const kept = await forgetRecord(w, $, agentId).then(
-    () => undefined,
-    (error: unknown) => String(error),
-  )
-  const harness = session
-    ? `${adapter.name} ${how === 'already gone from' ? `session ${session} was already gone` : `session ${session} ${how}`}${adapter.forget?.note ? ` (${adapter.forget.note.replace('<session>', session)})` : ''}`
-    : 'it had no harness session'
-  if (kept !== undefined) return failed(`Forgot ${agentId} only in part: ${harness}, but via could not remove its record (${kept}).`)
-  return { result: `Forgot ${agentId}: ${harness}, and via's record removed.` }
+  const f: Forgetting = { w, agentId, record, adapter, session, busy }
+  const asked = await askForget($, f)
+  if (asked !== undefined) return asked
+  const deleted = await deleteSession($, f)
+  if (typeof deleted !== 'string') return deleted
+  return finishForget($, f, deleted)
 }
 
 export async function agentsCall($: Engine, w: World, input: { action?: unknown; agent?: unknown }): Promise<Outcome> {
@@ -172,7 +225,7 @@ export async function agentsCall($: Engine, w: World, input: { action?: unknown;
   const record = await freshRecord(w, $, agentId)
   if (record === undefined || record.rebuilt) return failed(`via has no record of agent ${agentId}: list shows the ones it has.`)
   if (input.action === 'forget') return forget($, w, agentId, record)
-  const open = await opening($, w, agentId, record)
+  const open = await opening($, { w, agentId, record })
   if ('why' in open) return failed(`${agentId} can't be opened now: ${open.why}`)
   return { result: open.note ? `${open.command}\n\n${open.note}` : open.command }
 }

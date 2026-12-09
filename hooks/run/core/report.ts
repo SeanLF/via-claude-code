@@ -5,8 +5,7 @@ import { answeredBy, type StepWriter } from './writer'
 export type Totals = { -readonly [K in keyof Usage]: Usage[K] }
 export type Finished = { signed: string; usage: StepUsage | null; chunks: StepChunk[] }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-export function finish(args: {
+type FinishArgs = {
   readonly name: string
   readonly requested: () => string | undefined
   readonly notices: readonly string[]
@@ -18,38 +17,59 @@ export function finish(args: {
   readonly undelivered: string | undefined
   readonly total: Totals
   readonly writer: StepWriter
-}): Finished {
-  const name = args.name
-  const chunks: StepChunk[] = []
-  let report = args.report
-  const say = (t: string) => chunks.push(args.writer.say(t))
-  if (!args.writer.spoke && report.trim()) say(report.trim())
-  if (args.stopped === 'limit') {
-    const partial = report.trim()
-    const notice = `${name} ran past ${args.timeoutMinutes} minutes and was stopped.`
-    report = partial ? `${partial}\n\n${notice}` : notice
-    say(partial ? `\n\n${notice}` : notice)
-  }
-  if (args.notices.length > 0) {
-    const partial = report.trim()
-    const said = args.notices.join('\n')
-    report = partial ? `${partial}\n\n${said}` : said
-    say(partial ? `\n\n${said}` : said)
-  }
-  if (args.failure) {
-    const partial = report.trim()
-    report = partial ? `${partial}\n\n${args.failure}` : args.failure
-    say(partial ? `\n\n${args.failure}` : `\n${args.failure}`)
-  }
-  const undelivered = args.undelivered
-  if (undelivered) {
-    const partial = report.trim()
-    report = partial ? `${partial}\n\n${undelivered}` : undelivered
-    say(`\n\n${undelivered}`)
-  }
-  const requested = !args.failure && !args.answeredBy ? args.requested() : undefined
-  const named = args.failure ? '' : args.answeredBy || requested || ''
-  const usage: StepUsage | null = named
+}
+
+type Finishing = {
+  args: FinishArgs
+  chunks: StepChunk[]
+  report: string
+}
+
+function say(f: Finishing, text: string): void {
+  f.chunks.push(f.args.writer.say(text))
+}
+
+function addText(f: Finishing, text: string, emptyPrefix: string): void {
+  const partial = f.report.trim()
+  f.report = partial ? `${partial}\n\n${text}` : text
+  say(f, partial ? `\n\n${text}` : `${emptyPrefix}${text}`)
+}
+
+function initialText(f: Finishing): void {
+  if (!f.args.writer.spoke && f.report.trim()) say(f, f.report.trim())
+}
+
+function limitNotice(f: Finishing): void {
+  if (f.args.stopped !== 'limit') return
+  addText(f, `${f.args.name} ran past ${f.args.timeoutMinutes} minutes and was stopped.`, '')
+}
+
+function noticesText(f: Finishing): void {
+  if (f.args.notices.length === 0) return
+  addText(f, f.args.notices.join('\n'), '')
+}
+
+function failureText(f: Finishing): void {
+  if (!f.args.failure) return
+  addText(f, f.args.failure, '\n')
+}
+
+function undeliveredText(f: Finishing): void {
+  const undelivered = f.args.undelivered
+  if (!undelivered) return
+  addText(f, undelivered, '\n\n')
+}
+
+function requestedOf(args: FinishArgs): string | undefined {
+  return !args.failure && !args.answeredBy ? args.requested() : undefined
+}
+
+function namedOf(args: FinishArgs, requested: string | undefined): string {
+  return args.failure ? '' : args.answeredBy || requested || ''
+}
+
+function usageOf(args: FinishArgs, named: string): StepUsage | null {
+  return named
     ? {
         model: named,
         input_tokens: args.total.input,
@@ -58,11 +78,25 @@ export function finish(args: {
         cache_creation_input_tokens: args.total.cacheWrite,
       }
     : null
-  const answer = report.trim()
+}
+
+function byOf(named: string, requested: string | undefined): string {
+  return named === '' ? 'model not reported' : requested === named ? `${named} (requested)` : named
+}
+
+export function finish(args: FinishArgs): Finished {
+  const f: Finishing = { args, chunks: [], report: args.report }
+  initialText(f)
+  limitNotice(f)
+  noticesText(f)
+  failureText(f)
+  undeliveredText(f)
+  const requested = requestedOf(args)
+  const named = namedOf(args, requested)
+  const answer = f.report.trim()
   const signedBy = args.stopped === undefined && !args.failure
-  const by = named === '' ? 'model not reported' : requested === named ? `${named} (requested)` : named
-  const line = `\n\n${answeredBy(name, by)}`
+  const line = `\n\n${answeredBy(args.name, byOf(named, requested))}`
   const signed = signedBy ? `${answer}${line}` : answer
-  if (signedBy) say(line)
-  return { signed, usage, chunks }
+  if (signedBy) say(f, line)
+  return { signed, usage: usageOf(args, named), chunks: f.chunks }
 }

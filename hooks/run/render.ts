@@ -81,47 +81,77 @@ export function drawGroup(props: RenderPropsOf['ToolGroup']): RenderElement {
   }
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-export function drawCall(props: RenderPropsOf['ToolUse']): RenderElement {
+type CallInfo = { kind: string; title: string; path: string }
+
+function callOf(props: RenderPropsOf['ToolUse']): CallInfo {
   const input = (typeof props.input === 'object' && props.input !== null ? props.input : {}) as {
     kind?: unknown
     title?: unknown
     path?: unknown
   }
-  const kind = typeof input.kind === 'string' ? input.kind : 'other'
-  const title = titleOf(input)
-  const path = typeof input.path === 'string' ? unhidden(input.path) : ''
+  return {
+    kind: typeof input.kind === 'string' ? input.kind : 'other',
+    title: titleOf(input),
+    path: typeof input.path === 'string' ? unhidden(input.path) : '',
+  }
+}
+
+function verbOf(props: RenderPropsOf['ToolUse'], kind: string): string {
   const [running, done] = VERBS[kind] ?? ['', '']
-  const verb = props.isInterrupted ? 'Interrupted' : props.isErrored ? 'Failed' : props.isRunning ? running : done
+  if (props.isInterrupted) return 'Interrupted'
+  if (props.isErrored) return 'Failed'
+  return props.isRunning ? running : done
+}
+
+function linesOf(props: RenderPropsOf['ToolUse']): string[] {
   const said = typeof props.output === 'string' ? unhidden(props.output).trim() : ''
   const output = said === NO_OUTPUT ? '' : said
-  const lines = output ? output.split('\n') : []
+  return output ? output.split('\n') : []
+}
+
+function shownOf(props: RenderPropsOf['ToolUse'], kind: string, lines: string[]): { shown: string[]; more: number } {
   const shown = props.isExpanded ? lines : lines.slice(0, FOLDED[kind] ?? 3)
-  const more = lines.length - shown.length
-  const diff = kind === 'edit'
-  const named: RenderNode = path.startsWith('/')
-    ? { type: 'Link', props: { href: `file://${encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F')}` }, children: [title] }
-    : title
+  return { shown, more: lines.length - shown.length }
+}
+
+function namedOf(info: CallInfo): RenderNode {
+  return info.path.startsWith('/')
+    ? { type: 'Link', props: { href: `file://${encodeURI(info.path).replace(/#/g, '%23').replace(/\?/g, '%3F')}` }, children: [info.title] }
+    : info.title
+}
+
+function headingOf(props: RenderPropsOf['ToolUse'], verb: string, named: RenderNode): RenderElement {
+  return {
+    type: 'Text',
+    children: verb
+      ? [{ type: 'Text', props: { bold: true }, children: [verb] }, ' ', named]
+      : [{ type: 'Text', props: { bold: true }, children: [named] }, ...(props.isRunning ? ['…'] : [])],
+  }
+}
+
+function moreOf(more: number): RenderElement[] {
+  return more > 0
+    ? [
+        {
+          type: 'Text' as const,
+          props: { dimColor: true },
+          children: [`     … ${more} more ${more === 1 ? 'line' : 'lines'} (ctrl+o to expand)`],
+        },
+      ]
+    : []
+}
+
+export function drawCall(props: RenderPropsOf['ToolUse']): RenderElement {
+  const info = callOf(props)
+  const verb = verbOf(props, info.kind)
+  const { shown, more } = shownOf(props, info.kind, linesOf(props))
   return {
     type: 'Box',
     props: { flexDirection: 'column' },
     children: [
-      {
-        type: 'Text',
-        children: verb
-          ? [{ type: 'Text', props: { bold: true }, children: [verb] }, ' ', named]
-          : [{ type: 'Text', props: { bold: true }, children: [named] }, ...(props.isRunning ? ['…'] : [])],
-      },
-      ...shown.map((line, i) => outputLine(line, i === 0, diff)),
-      ...(more > 0
-        ? [
-            {
-              type: 'Text' as const,
-              props: { dimColor: true },
-              children: [`     … ${more} more ${more === 1 ? 'line' : 'lines'} (ctrl+o to expand)`],
-            },
-          ]
-        : []),
+      headingOf(props, verb, namedOf(info)),
+      ...shown.map((line, i) => outputLine(line, i === 0, info.kind === 'edit')),
+      ...moreOf(more),
     ],
   }
 }
