@@ -7,6 +7,7 @@ import type * as v1 from '@agentclientprotocol/sdk/unstable'
 import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
 import { connectV2 } from './client-v2.mts'
+import { flushStdout, warnClose, warnSurvivor } from './ending.mts'
 import { attached } from './images.mts'
 import { inboxLine } from './inbox-line.mts'
 import { type Saver, savedUpdate } from './saved.mts'
@@ -25,6 +26,7 @@ export type AskedCall = {
 export type SeenToolCall = AskedCall & { readonly toolCallId: string; readonly status?: string | null }
 export type Picked = { outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } }
 export type Elicitation = v1.CreateElicitationRequest | v2.CreateElicitationRequest
+export type Closed = 'closed' | 'failed' | 'unoffered'
 export type ImageBlock = { type: 'image'; mimeType: string; data: string }
 export type Inbox = { readonly steer: (text: string) => void; readonly interrupt: (text: string) => void }
 export type Shell = {
@@ -37,7 +39,7 @@ export type Shell = {
   readonly fail: (message: string) => never
   readonly end: (message: string) => never
   readonly reason: (error: unknown) => string
-  readonly stop: (code: number) => Promise<void>
+  readonly stop: (code: number, warn?: boolean) => Promise<void>
   readonly attached: (text: string) => ImageBlock[]
   readonly savedUpdate: (update: v2.SessionUpdate) => v2.SessionUpdate
   readonly rememberToolCall: (sessionId: string, call: SeenToolCall) => void
@@ -45,7 +47,7 @@ export type Shell = {
   readonly elicit: (request: Elicitation, signal: AbortSignal) => QuestionReply | Promise<QuestionReply>
   readonly listen: (inbox: Inbox) => void
   readonly onCancel: (cancel: () => Promise<void>) => void
-  readonly onClose: (close: () => Promise<void>) => void
+  readonly onClose: (close: () => Promise<Closed>, sessionId: string) => void
 }
 export type Driver = (shell: Shell) => Promise<{ readonly stopReason: string | null; readonly failed?: boolean }>
 
@@ -114,16 +116,31 @@ const agent = spawn(bin as string, args, { stdio: ['pipe', 'pipe', 'inherit'], d
 agentPid = agent.pid
 agent.on('error', (error) => fail(`could not start ${bin}: ${error.message}`))
 let cancel = async () => {}
-let close = async () => {}
-const stop = async (code: number) => {
+let close: () => Promise<Closed> = async () => 'unoffered'
+let closeSessionId: string | undefined
+const stop = async (code: number, warn = false) => {
+  let closed: Closed | undefined
+  let timedOut = false
   const ended = async () => {
     await cancel()
-    await close()
+    closed = await close()
   }
-  await Promise.race([ended(), new Promise((resolve) => setTimeout(resolve, 2000))])
+  await Promise.race([
+    ended(),
+    new Promise((resolve) =>
+      setTimeout(() => {
+        timedOut = true
+        resolve(undefined)
+      }, 2000),
+    ),
+  ])
+  if (warn) warnClose(out, closeSessionId, closed, timedOut)
+  if (warn) agent.removeAllListeners('exit')
   try {
     if (agent.pid !== undefined) process.kill(-agent.pid, 'SIGTERM')
   } catch {}
+  if (warn) await warnSurvivor(out, closeSessionId, agent.pid)
+  if (warn) await flushStdout()
   process.exit(code)
 }
 process.on('SIGTERM', () => void stop(0))
@@ -280,11 +297,12 @@ const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   onCancel: (next) => {
     cancel = next
   },
-  onClose: (next) => {
+  onClose: (next, sessionId) => {
     close = next
+    closeSessionId = sessionId
   },
 })
 
 out({ relay: 'done', stopReason: result.stopReason })
 cancel = async () => {}
-await stop(result.failed ? 1 : 0)
+await stop(result.failed ? 1 : 0, true)

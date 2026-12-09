@@ -10643,6 +10643,46 @@ function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
 
+// relay/src/ending.mts
+var notice = (print, sessionId, title) => {
+  if (sessionId === void 0 || title === void 0) return;
+  print({ sessionId, update: { sessionUpdate: "notice", severity: "warning", title } });
+};
+var closeOutcome = async (sendClose) => {
+  if (sendClose === void 0) return "unoffered";
+  try {
+    await sendClose();
+    return "closed";
+  } catch {
+    return "failed";
+  }
+};
+var warnClose = (print, sessionId, closed, timedOut) => {
+  const title = timedOut ? "The harness took more than 2 s to close its session, so processes it started may still be running." : closed === "failed" ? "The harness didn't close its session, so processes it started may still be running." : void 0;
+  notice(print, sessionId, title);
+};
+var alive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var warnSurvivor = async (print, sessionId, pid) => {
+  if (pid === void 0 || sessionId === void 0) return;
+  for (let waited = 0; ; waited += 50) {
+    if (!alive(pid)) return;
+    if (waited >= 1e3) break;
+    await wait(50);
+  }
+  notice(print, sessionId, `A process the harness started was still running 1 s after the run ended (process group ${pid}).`);
+};
+var flushStdout = async () => {
+  await new Promise((resolve) => process.stdout.write("", resolve));
+};
+
 // relay/src/options.mts
 var TUNING = ["model_config", "speed"];
 var isReserved = (id, category) => !TUNING.includes(String(category)) || id === "mode" || id === "model";
@@ -11151,9 +11191,10 @@ var forgetV1 = (run, init) => {
   );
 };
 var settle2 = async (chat) => {
-  await Promise.race([chat.closing.run(), pause(2e3)]);
-  chat.closing.run = async () => {
-  };
+  const outcome = chat.closing.run();
+  const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
+  chat.closing.run = () => winner === "timeout" ? new Promise(() => {
+  }) : outcome;
   return chat.last;
 };
 var drive = async (run) => {
@@ -11180,13 +11221,9 @@ var drive = async (run) => {
   });
   const caps = init.agentCapabilities?.sessionCapabilities;
   const closing = {
-    run: caps?.close ? async () => {
-      await ctx.request(methods.agent.session.close, { sessionId }).catch(() => {
-      });
-    } : async () => {
-    }
+    run: () => closeOutcome(caps?.close ? () => ctx.request(methods.agent.session.close, { sessionId }) : void 0)
   };
-  shell.onClose(() => closing.run());
+  shell.onClose(() => closing.run(), sessionId);
   const link = { ctx, shell, sessionId };
   const tuning = readTuning(shell);
   const configOptions = await configure(link, tuning, { opened, first: true });
@@ -15435,13 +15472,9 @@ var drive2 = async (ctx, shell, st) => {
     await pause(500);
   });
   const closing = {
-    run: offered ? async () => {
-      await ctx.request(methods2.agent.session.close, { sessionId: id }).catch(() => {
-      });
-    } : async () => {
-    }
+    run: () => closeOutcome(offered ? () => ctx.request(methods2.agent.session.close, { sessionId: id }) : void 0)
   };
-  shell.onClose(() => closing.run());
+  shell.onClose(() => closing.run(), id);
   const link = { ctx, shell, st, id };
   const configOptions = await configure2(link, readTuning2(shell), opened);
   await announce2(link, resume, { offered, configOptions });
@@ -15453,9 +15486,10 @@ var drive2 = async (ctx, shell, st) => {
   send(link, shell.prompt);
   listenForInbox2(link);
   const last = await finished;
-  await Promise.race([closing.run(), pause(2e3)]);
-  closing.run = async () => {
-  };
+  const outcome = closing.run();
+  const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
+  closing.run = () => winner === "timeout" ? new Promise(() => {
+  }) : outcome;
   return last;
 };
 var connectV2 = async (shell) => {
@@ -15673,18 +15707,32 @@ agentPid = agent.pid;
 agent.on("error", (error2) => fail(`could not start ${bin}: ${error2.message}`));
 var cancel = async () => {
 };
-var close = async () => {
-};
-var stop = async (code) => {
+var close = async () => "unoffered";
+var closeSessionId;
+var stop = async (code, warn = false) => {
+  let closed;
+  let timedOut = false;
   const ended = async () => {
     await cancel();
-    await close();
+    closed = await close();
   };
-  await Promise.race([ended(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+  await Promise.race([
+    ended(),
+    new Promise(
+      (resolve) => setTimeout(() => {
+        timedOut = true;
+        resolve(void 0);
+      }, 2e3)
+    )
+  ]);
+  if (warn) warnClose(out, closeSessionId, closed, timedOut);
+  if (warn) agent.removeAllListeners("exit");
   try {
     if (agent.pid !== void 0) process.kill(-agent.pid, "SIGTERM");
   } catch {
   }
+  if (warn) await warnSurvivor(out, closeSessionId, agent.pid);
+  if (warn) await flushStdout();
   process.exit(code);
 };
 process.on("SIGTERM", () => void stop(0));
@@ -15827,11 +15875,12 @@ var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   onCancel: (next) => {
     cancel = next;
   },
-  onClose: (next) => {
+  onClose: (next, sessionId) => {
     close = next;
+    closeSessionId = sessionId;
   }
 });
 out({ relay: "done", stopReason: result.stopReason });
 cancel = async () => {
 };
-await stop(result.failed ? 1 : 0);
+await stop(result.failed ? 1 : 0, true);
