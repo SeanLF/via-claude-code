@@ -101,6 +101,17 @@ test('open answers the command alone, and says when via has no folder for it', a
   expect((await call($, { action: 'open', agent: 'zz' })).text).toBe('via has no record of agent zz: list shows the ones it has.')
 })
 
+test('a pi agent made since pi runs over ACP opens only once pi-acp gave it a session; an older one opens by its pi-<id>', async ($, on) => {
+  mock.env(on, ENV)
+  stored(on, { p1: { harness: 'pi', sessionStored: true, cwd: '/w' }, p2: { harness: 'pi', cwd: '/w' } })
+  processes(on)
+  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({
+    text: "p1 can't be opened now: it has no pi session yet.",
+    isError: true,
+  })
+  expect(await call($, { action: 'open', agent: 'p2' })).toEqual({ text: 'cd /w && pi --session pi-p2', isError: false })
+})
+
 test('a running pi agent is listed as running, and is not offered for opening until its run ends', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []

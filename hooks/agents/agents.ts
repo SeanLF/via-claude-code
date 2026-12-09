@@ -29,7 +29,8 @@ export const AGENTS_SPEC = {
 
 const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
-const sessionOf = (adapter: Adapter, agentId: string, record: AgentRecord) => record.session || adapter.sessionOf?.(agentId)
+const sessionOf = (adapter: Adapter, agentId: string, record: AgentRecord) =>
+  record.session || (record.sessionStored ? undefined : adapter.sessionOf?.(agentId))
 
 async function running($: Engine, world: World, agentId: string, record: AgentRecord): Promise<boolean> {
   if (world.jobs.has(agentId)) return true
