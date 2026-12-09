@@ -77,6 +77,49 @@
       }
     },
     {
+      "includes": [
+        "hooks/run/core/step.ts",
+        "hooks/harness/core/wire.ts",
+        "hooks/harness/core/wire-relay.ts",
+        "hooks/harness/core/pi-wire.ts",
+        "hooks/harness/adapter.ts"
+      ],
+      "plugins": ["./checks/contracts.grit"]
+    },
+    {
+      "includes": ["hooks/*/core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "setTimeout": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "setInterval": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "setImmediate": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "clearTimeout": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "clearInterval": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "queueMicrotask": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "process": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "console": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "Date": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "performance": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "crypto": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "require": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "globalThis": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "global": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "self": "The core does no I/O: time, the network, the process and the console reach it through its host ports.",
+                  "window": "The core does no I/O: time, the network, the process and the console reach it through its host ports."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["hooks/shared/text.ts", "hooks/run/core/engine.ts", "tests/progress.test.ts"],
       "linter": {
         "rules": {
@@ -141,6 +184,10 @@
                   {
                     "group": ["claude-code/*"],
                     "message": "A contract or shared helper imports nothing."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
               }
@@ -182,6 +229,10 @@
                   {
                     "group": ["claude-code/*"],
                     "message": "hooks/harness/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
               }
@@ -219,6 +270,10 @@
                   {
                     "group": ["claude-code/*"],
                     "message": "hooks/run/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
               }
@@ -256,6 +311,51 @@
                   {
                     "group": ["claude-code/*"],
                     "message": "hooks/questions/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["hooks/agents/core/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "claude-code": "hooks/agents/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "../**",
+                      "./../**",
+                      "..",
+                      "!../../shared/json",
+                      "!../../shared/json.ts",
+                      "!../../shared/text",
+                      "!../../shared/text.ts",
+                      "!../../harness/core/*",
+                      "./**/../**"
+                    ],
+                    "message": "hooks/agents/core is the agents context's core: it imports its own files, shared/json and shared/text, and the cores of harness; never a client file."
+                  },
+                  {
+                    "group": ["claude-code/*"],
+                    "message": "hooks/agents/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
               }
@@ -294,6 +394,10 @@
                   {
                     "group": ["claude-code/*"],
                     "message": "hooks/nested/core is pure: Claude Code's types stay in a context's client files, outside core/."
+                  },
+                  {
+                    "group": ["*", "@*/**", "node:*"],
+                    "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
               }

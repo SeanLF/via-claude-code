@@ -1,0 +1,17 @@
+language js
+
+// A contract declares types and constants; behaviour lives in a core or a client (CONTRIBUTING, "Contexts and layers").
+or {
+  JsFunctionDeclaration(),
+  JsFunctionExpression(),
+  JsArrowFunctionExpression(),
+  JsClassDeclaration(),
+  JsClassExpression(),
+  JsFunctionExportDefaultDeclaration(),
+  JsClassExportDefaultDeclaration(),
+  JsMethodObjectMember(),
+  JsGetterObjectMember(),
+  JsSetterObjectMember()
+} as $hit where {
+  register_diagnostic(span=$hit, message="A contract holds only types and constants: move this behaviour to a core or client file.", severity="error")
+}
