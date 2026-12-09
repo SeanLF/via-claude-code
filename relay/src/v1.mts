@@ -121,7 +121,117 @@ const closeMessages = (session: Session) => {
   Object.assign(session.open, noneOpen())
 }
 
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+type Of<Kind extends v1.SessionUpdate['sessionUpdate']> = Extract<v1.SessionUpdate, { sessionUpdate: Kind }>
+type Said = v2.UpdateSessionNotification[]
+type Report = { readonly [key: string]: unknown } | null
+
+const say = (n: v1.SessionNotification, update: v2.SessionUpdate, report?: Report): Said => [
+  { ...n, update, ...(report != null && { _meta: { ...n._meta, ...report } }) },
+]
+
+const messageId = (session: Session, kind: ChunkKind, supplied: string | null | undefined): string => {
+  for (const other of ENDS[kind]) session.open[other] = null
+  if (supplied != null) {
+    session.open[kind] = null
+    return supplied
+  }
+  const open = session.open[kind]
+  if (open != null) return open
+  session.counts[kind] += 1
+  const id = `${MESSAGE_NAME[kind]}-${session.counts[kind]}`
+  session.open[kind] = id
+  return id
+}
+
+const toolCallUpdate = (u: v1.ToolCall | v1.ToolCallUpdate): v2.SessionUpdate => ({
+  sessionUpdate: 'tool_call_update',
+  toolCallId: u.toolCallId,
+  ...(u.name != null && { name: u.name }),
+  ...(u.title != null && { title: u.title }),
+  ...(u.kind != null && { kind: u.kind }),
+  ...(u.status != null && { status: u.status }),
+  ...(u.content != null && { content: u.content.flatMap(toolCallContent) }),
+  ...(u.locations != null && { locations: u.locations }),
+  ...(u.rawInput != null && { rawInput: u.rawInput }),
+  ...(u.rawOutput != null && { rawOutput: u.rawOutput }),
+})
+
+const planUpdate = (n: v1.SessionNotification, u: Of<'plan'>): Said =>
+  say(n, {
+    sessionUpdate: 'plan_update',
+    plan: { type: 'items', planId: LEGACY_PLAN_ID, entries: u.entries },
+    ...(u._meta != null && { _meta: u._meta }),
+  })
+
+const commandsUpdate = (n: v1.SessionNotification, u: Of<'available_commands_update'>): Said =>
+  say(n, {
+    ...u,
+    availableCommands: u.availableCommands.map(({ input, ...command }) => ({
+      type: 'command',
+      ...command,
+      ...(input != null && { input: { type: 'text', ...input } }),
+    })),
+  })
+
+const configUpdate = (n: v1.SessionNotification, session: Session, u: Of<'config_option_update'>): Said => {
+  session.options = u.configOptions.map(configOption)
+  return say(n, { ...u, configOptions: session.options })
+}
+
+const modeUpdate = (n: v1.SessionNotification, session: Session, u: Of<'current_mode_update'>): Said => {
+  if (!session.options?.some(isModeOption)) return []
+  session.options = withMode(session.options, u.currentModeId)
+  return say(n, { sessionUpdate: 'config_option_update', configOptions: session.options, ...(u._meta != null && { _meta: u._meta }) })
+}
+
+const subagentUpdate = (n: v1.SessionNotification, u: Of<'subagent_update'>): Said => {
+  const { state, ...rest } = u
+  const child = state != null ? received<v2.StateUpdate>(state) : null
+  return [
+    ...say(n, { ...rest, ...(child && { state: child }) }),
+    ...(child ? [{ sessionId: u.sessionId, update: { sessionUpdate: 'state_update' as const, ...child } }] : []),
+  ]
+}
+
+const translate = (n: v1.SessionNotification, session: Session): Said => {
+  const u = n.update
+  switch (u.sessionUpdate) {
+    case 'user_message_chunk':
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk':
+      return say(n, { ...u, messageId: messageId(session, u.sessionUpdate, u.messageId) })
+    case 'tool_call':
+    case 'tool_call_update':
+      closeMessages(session)
+      return say(n, toolCallUpdate(u), u._meta)
+    case 'plan':
+      return planUpdate(n, u)
+    case 'available_commands_update':
+      return commandsUpdate(n, u)
+    case 'config_option_update':
+      return configUpdate(n, session, u)
+    case 'current_mode_update':
+      return modeUpdate(n, session, u)
+    case 'subagent_update':
+      return subagentUpdate(n, u)
+    case 'cursor_update':
+      return say(n, received(u))
+    case 'plan_update':
+    case 'plan_removed':
+    case 'session_info_update':
+    case 'usage_update':
+    case 'notice':
+    case 'compaction_update':
+    case 'compaction_summary_chunk':
+    case 'session_message':
+    case 'session_message_chunk':
+    case 'prompt_suggestions_update':
+      return say(n, u)
+    default:
+      return u satisfies never
+  }
+}
+
 export function translator(): Translator {
   const sessions = new Map<string, Session>()
 
@@ -135,98 +245,6 @@ export function translator(): Translator {
     }
     sessions.set(sessionId, made)
     return made
-  }
-
-  const messageId = (session: Session, kind: ChunkKind, supplied: string | null | undefined): string => {
-    for (const other of ENDS[kind]) session.open[other] = null
-    if (supplied != null) {
-      session.open[kind] = null
-      return supplied
-    }
-    const open = session.open[kind]
-    if (open != null) return open
-    session.counts[kind] += 1
-    const id = `${MESSAGE_NAME[kind]}-${session.counts[kind]}`
-    session.open[kind] = id
-    return id
-  }
-
-  const toolCallUpdate = (u: v1.ToolCall | v1.ToolCallUpdate): v2.SessionUpdate => ({
-    sessionUpdate: 'tool_call_update',
-    toolCallId: u.toolCallId,
-    ...(u.name != null && { name: u.name }),
-    ...(u.title != null && { title: u.title }),
-    ...(u.kind != null && { kind: u.kind }),
-    ...(u.status != null && { status: u.status }),
-    ...(u.content != null && { content: u.content.flatMap(toolCallContent) }),
-    ...(u.locations != null && { locations: u.locations }),
-    ...(u.rawInput != null && { rawInput: u.rawInput }),
-    ...(u.rawOutput != null && { rawOutput: u.rawOutput }),
-  })
-
-  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
-  const translate = (n: v1.SessionNotification, session: Session): v2.UpdateSessionNotification[] => {
-    const u = n.update
-    const say = (update: v2.SessionUpdate, report?: { readonly [key: string]: unknown } | null): v2.UpdateSessionNotification[] => [
-      { ...n, update, ...(report != null && { _meta: { ...n._meta, ...report } }) },
-    ]
-    switch (u.sessionUpdate) {
-      case 'user_message_chunk':
-      case 'agent_message_chunk':
-      case 'agent_thought_chunk':
-        return say({ ...u, messageId: messageId(session, u.sessionUpdate, u.messageId) })
-      case 'tool_call':
-      case 'tool_call_update':
-        closeMessages(session)
-        return say(toolCallUpdate(u), u._meta)
-      case 'plan':
-        return say({
-          sessionUpdate: 'plan_update',
-          plan: { type: 'items', planId: LEGACY_PLAN_ID, entries: u.entries },
-          ...(u._meta != null && { _meta: u._meta }),
-        })
-      case 'available_commands_update':
-        return say({
-          ...u,
-          availableCommands: u.availableCommands.map(({ input, ...command }) => ({
-            type: 'command',
-            ...command,
-            ...(input != null && { input: { type: 'text', ...input } }),
-          })),
-        })
-      case 'config_option_update': {
-        session.options = u.configOptions.map(configOption)
-        return say({ ...u, configOptions: session.options })
-      }
-      case 'current_mode_update': {
-        if (!session.options?.some(isModeOption)) return []
-        session.options = withMode(session.options, u.currentModeId)
-        return say({ sessionUpdate: 'config_option_update', configOptions: session.options, ...(u._meta != null && { _meta: u._meta }) })
-      }
-      case 'subagent_update': {
-        const { state, ...rest } = u
-        const child = state != null ? received<v2.StateUpdate>(state) : null
-        return [
-          ...say({ ...rest, ...(child && { state: child }) }),
-          ...(child ? [{ sessionId: u.sessionId, update: { sessionUpdate: 'state_update' as const, ...child } }] : []),
-        ]
-      }
-      case 'cursor_update':
-        return say(received(u))
-      case 'plan_update':
-      case 'plan_removed':
-      case 'session_info_update':
-      case 'usage_update':
-      case 'notice':
-      case 'compaction_update':
-      case 'compaction_summary_chunk':
-      case 'session_message':
-      case 'session_message_chunk':
-      case 'prompt_suggestions_update':
-        return say(u)
-      default:
-        return u satisfies never
-    }
   }
 
   return {

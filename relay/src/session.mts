@@ -1,0 +1,54 @@
+import type { Shell } from './relay.mts'
+
+const JSON_RPC_INTERNAL_ERROR = -32603
+const SESSION_NOT_FOUND = -32002
+type Offers = { readonly archive?: unknown; readonly delete?: unknown } | null | undefined
+
+export const pause = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms))
+
+export const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null | undefined)?.code
+
+export const rpcCode = (error: unknown): number => {
+  const code = codeOf(error)
+  return typeof code === 'number' ? code : JSON_RPC_INTERNAL_ERROR
+}
+
+const howToForget = (offered: Offers): 'archived' | 'deleted' | undefined => {
+  if (offered?.archive) return 'archived'
+  return offered?.delete ? 'deleted' : undefined
+}
+
+export const forgetSession = async (
+  shell: Shell,
+  sessionId: string,
+  offered: Offers,
+  call: (how: 'archived' | 'deleted') => Promise<unknown>,
+): Promise<void> => {
+  const how = howToForget(offered)
+  if (how === undefined) return shell.fail('the agent offers no way to delete or archive a session')
+  const gone = await call(how).then(
+    () => false,
+    (error: unknown) => {
+      if (codeOf(error) === SESSION_NOT_FOUND) return true
+      return shell.fail(`could not ${how === 'archived' ? 'archive' : 'delete'} the session: ${shell.reason(error)}`)
+    },
+  )
+  shell.out({ relay: 'forgotten', sessionId, how: gone ? 'gone' : how })
+  return shell.stop(0)
+}
+
+const lostSession = (shell: Shell, error: unknown): never => {
+  const message = shell.reason(error)
+  const data = JSON.stringify((error as { data?: unknown })?.data ?? '')
+  const lost = codeOf(error) === SESSION_NOT_FOUND || /not found/i.test(`${message} ${data}`)
+  if (!lost) return shell.fail(`could not resume the session: ${message}`)
+  shell.out({ relay: 'session_lost', message })
+  return process.exit(1)
+}
+
+export const openSession = async <Resumed, Created>(
+  shell: Shell,
+  resume: string | undefined,
+  resumeIt: (sessionId: string) => Promise<Resumed>,
+  create: () => Promise<Created>,
+): Promise<Resumed | Created> => (resume ? await resumeIt(resume).catch((error: unknown) => lostSession(shell, error)) : await create())

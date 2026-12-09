@@ -1,6 +1,19 @@
 import * as acp from '@agentclientprotocol/sdk/unstable'
-import type { Driver } from './relay.mts'
-import { translator } from './v1.mts'
+import {
+  checkSelect,
+  currentModel,
+  envObject,
+  isReserved,
+  modelSuffix,
+  noOption,
+  refusedOption,
+  type Surface,
+  tune,
+  type Wanted,
+} from './options.mts'
+import type { Driver, Shell } from './relay.mts'
+import { forgetSession, openSession, pause, rpcCode } from './session.mts'
+import { type Translator, translator } from './v1.mts'
 
 const CAPABILITIES: acp.ClientCapabilities = {
   fs: { readTextFile: false, writeTextFile: false },
@@ -10,26 +23,289 @@ const CAPABILITIES: acp.ClientCapabilities = {
   elicitation: { form: {}, url: {} },
   _meta: { terminal_output_delta: true },
 }
-const JSON_RPC_INTERNAL_ERROR = -32603
 
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+type Turn = { busy: boolean; sentPrompt: boolean; spokeIdle: boolean }
+type Base = { readonly shell: Shell; readonly toV2: Translator; readonly turn: Turn }
+type Run = Base & { readonly ctx: acp.ClientContext }
+type Link = { readonly ctx: acp.ClientContext; readonly shell: Shell; readonly sessionId: string }
+type Opened = { configOptions?: acp.SessionConfigOption[] | null }
+type Tuned = { configOptions: acp.SessionConfigOption[] }
+type Tuning = { readonly modeId: string | undefined; readonly options: Record<string, unknown>; readonly extra: Record<string, unknown> }
+type Chat = {
+  readonly run: Run
+  readonly link: Link
+  readonly tuning: Tuning
+  readonly images: boolean
+  readonly reopens: boolean
+  readonly queue: string[]
+  readonly steering: Set<Promise<void>>
+  readonly closing: { run: () => Promise<void> }
+  interrupt: string | undefined
+  last: acp.PromptResponse | undefined
+  extensionSteers: Promise<void>
+}
+
+const failedPrompt = (run: Base, sessionId: string, error: unknown): never => {
+  const message = run.shell.reason(error)
+  for (const notification of run.toV2.promptFailed(sessionId, { code: rpcCode(error), message })) run.shell.out(notification)
+  return run.shell.end(message)
+}
+
+const printEnded = (run: Base, sessionId: string, response: acp.PromptResponse): void => {
+  for (const notification of run.toV2.promptEnded(sessionId, response.stopReason, response.usage)) run.shell.out(notification)
+}
+
+const onUpdate = (run: Base, params: acp.SessionNotification): void => {
+  const { shell, turn } = run
+  if (!turn.busy && params.update.sessionUpdate === 'agent_message_chunk') turn.spokeIdle = true
+  for (const notification of run.toV2.update(params))
+    shell.out(turn.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
+}
+
+const applyMode = (link: Link, modeId: string) =>
+  link.ctx
+    .request(acp.methods.agent.session.setMode, { sessionId: link.sessionId, modeId })
+    .catch((error: unknown) => link.shell.fail(`the agent refused mode ${modeId}: ${link.shell.reason(error)}`))
+
+const sendOption = async (link: Link, tuned: Tuned, wanted: Wanted): Promise<void> => {
+  const set = await link.ctx
+    .request(acp.methods.agent.session.setConfigOption, {
+      sessionId: link.sessionId,
+      configId: wanted.configId,
+      value: wanted.value as string,
+    })
+    .catch((error: unknown) => link.shell.fail(refusedOption(wanted, link.shell.reason(error))))
+  tuned.configOptions = set.configOptions ?? tuned.configOptions
+}
+
+const setOption = async (link: Link, tuned: Tuned, wanted: Wanted): Promise<void> => {
+  const { configId, value, forModel } = wanted
+  if (typeof value !== 'string') link.shell.fail(`${configId} must be a string`)
+  const option = tuned.configOptions.find((o) => o.id === configId)
+  if (option === undefined) link.shell.fail(noOption(configId, forModel))
+  if (option?.type === 'select') checkSelect(link.shell.fail, wanted, option.options)
+  await sendOption(link, tuned, wanted)
+}
+
+const surfaceOf = (link: Link, tuned: Tuned, wanted: { forModel: string; first: boolean }): Surface => ({
+  fail: link.shell.fail,
+  forModel: wanted.forModel,
+  find: (configId) => {
+    const option = tuned.configOptions.find((o) => o.id === configId)
+    return option && { reserved: isReserved(option.id, option.category) }
+  },
+  settable: () => tuned.configOptions.filter((o) => !isReserved(o.id, o.category)).map((o) => o.id),
+  warn: (title) => {
+    if (wanted.first) link.shell.out({ sessionId: link.sessionId, update: { sessionUpdate: 'notice', severity: 'warning', title } })
+  },
+  set: (configId, value) => setOption(link, tuned, { configId, value, forModel: wanted.forModel }),
+})
+
+const configure = async (link: Link, tuning: Tuning, session: { opened: Opened; first: boolean }): Promise<acp.SessionConfigOption[]> => {
+  const { modeId, options, extra } = tuning
+  if (modeId) await applyMode(link, modeId)
+  const tuned: Tuned = { configOptions: session.opened.configOptions ?? [] }
+  const model = process.env.RELAY_MODEL
+  if (model) await sendOption(link, tuned, { configId: 'model', value: model, forModel: '' })
+  const forModel = modelSuffix(tuned.configOptions.find((o) => o.id === 'model'))
+  await tune(surfaceOf(link, tuned, { forModel, first: session.first }), options, extra)
+  if (modeId && Object.keys(options).length > 0) await applyMode(link, modeId)
+  return tuned.configOptions
+}
+
+const readTuning = (shell: Shell): Tuning => {
+  const modeId = process.env.RELAY_AGENT_MODE
+  const extra = envObject('RELAY_CONFIG', shell.fail)
+  const options = envObject('RELAY_OPTIONS', shell.fail)
+  return { modeId, options, extra }
+}
+
+const prompted = (chat: Chat, text: string): acp.PromptRequest => ({
+  sessionId: chat.link.sessionId,
+  prompt: [{ type: 'text', text }, ...(chat.images ? chat.run.shell.attached(text) : [])],
+})
+
+const refused = (chat: Chat, text: string, error: unknown): void => {
+  process.stderr.write(`acp relay: steer refused, queued: ${chat.run.shell.reason(error)}\n`)
+  chat.queue.push(text)
+}
+
+const extensionSteer = async (chat: Chat, text: string): Promise<void> => {
+  const { ctx, shell } = chat.run
+  if (!chat.run.turn.busy || chat.interrupt !== undefined) return void chat.queue.push(text)
+  const r = await ctx
+    .request<{ outcome?: string }>('_session/steering', prompted(chat, text))
+    .catch((error: unknown) => refused(chat, text, error))
+  if (r === undefined) return
+  if (r.outcome === 'injected') return void shell.out({ relay: 'steered' })
+  if (r.outcome === 'startedNewTurn') await ctx.notify(acp.methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {})
+  chat.queue.push(text)
+}
+
+const steerByExtension = (chat: Chat, text: string): Promise<void> =>
+  (chat.extensionSteers = chat.extensionSteers.then(() => extensionSteer(chat, text)))
+
+const steerByPrompt = async (chat: Chat, text: string): Promise<void> => {
+  const { ctx, shell, turn } = chat.run
+  const r = await ctx.request(acp.methods.agent.session.prompt, prompted(chat, text)).catch((error: unknown) => refused(chat, text, error))
+  if (r === undefined || r.stopReason === 'cancelled') return
+  shell.out({ relay: 'steered' })
+  if (turn.spokeIdle) {
+    chat.last = r
+    printEnded(chat.run, chat.link.sessionId, r)
+  }
+}
+
+const steer = (chat: Chat, text: string): void => {
+  const done: Promise<void> = (process.env.RELAY_STEER === 'steering' ? steerByExtension(chat, text) : steerByPrompt(chat, text)).finally(
+    () => chat.steering.delete(done),
+  )
+  chat.steering.add(done)
+}
+
+const listenForInbox = (chat: Chat): void => {
+  chat.run.shell.listen({
+    steer: (text) => {
+      if (chat.run.turn.busy && chat.interrupt === undefined && process.env.RELAY_STEER) steer(chat, text)
+      else chat.queue.push(text)
+    },
+    interrupt: (text) => {
+      chat.interrupt = chat.interrupt === undefined ? text : `${chat.interrupt}\n\n${text}`
+      void chat.run.ctx.notify(acp.methods.agent.session.cancel, { sessionId: chat.link.sessionId })
+    },
+  })
+}
+
+const reopen = async (chat: Chat): Promise<void> => {
+  const { ctx, shell } = chat.run
+  const { sessionId } = chat.link
+  await ctx
+    .request(acp.methods.agent.session.close, { sessionId })
+    .catch((error: unknown) => shell.fail(`could not stop the interrupted step: ${shell.reason(error)}`))
+  const reopened = await ctx
+    .request(acp.methods.agent.session.resume, { sessionId, cwd: shell.cwd, mcpServers: [] })
+    .catch((error: unknown) => shell.fail(`could not reopen the session after an interrupt: ${shell.reason(error)}`))
+  chat.run.toV2.sessionOpened(sessionId, reopened)
+  await configure(chat.link, chat.tuning, { opened: reopened as Opened, first: false })
+}
+
+const afterInterrupt = async (chat: Chat): Promise<void> => {
+  chat.run.shell.out({ relay: 'interrupted' })
+  if (chat.reopens) await reopen(chat)
+  chat.queue.unshift(chat.interrupt as string)
+  chat.interrupt = undefined
+}
+
+const promptOnce = async (chat: Chat, text: string): Promise<void> => {
+  const { ctx, shell, toV2, turn } = chat.run
+  const { sessionId } = chat.link
+  shell.out({ relay: 'steered' })
+  for (const notification of toV2.promptStarted(sessionId)) shell.out(notification)
+  turn.busy = true
+  turn.sentPrompt = true
+  turn.spokeIdle = false
+  const r = await ctx
+    .request(acp.methods.agent.session.prompt, prompted(chat, text))
+    .catch((error: unknown) => failedPrompt(chat.run, sessionId, error))
+  turn.busy = false
+  chat.last = r
+  printEnded(chat.run, sessionId, r)
+  if (chat.interrupt !== undefined) await afterInterrupt(chat)
+}
+
+const converse = async (chat: Chat): Promise<void> => {
+  while (chat.queue.length > 0 || chat.steering.size > 0) {
+    if (chat.queue.length === 0) {
+      await Promise.all(chat.steering)
+      continue
+    }
+    await promptOnce(chat, chat.queue.shift() as string)
+  }
+}
+
+const announce = async (
+  link: Link,
+  resume: string | undefined,
+  session: { init: acp.InitializeResponse; configOptions: acp.SessionConfigOption[] },
+) => {
+  const { ctx, shell, sessionId } = link
+  shell.out({ relay: 'session', sessionId, cwd: shell.cwd })
+  const title = process.env.RELAY_TITLE?.trim()
+  const offered = session.init.agentCapabilities?.sessionCapabilities as { title?: unknown } | undefined
+  if (!resume && title && offered?.title) await ctx.request(acp.methods.agent.session.setTitle, { sessionId, title }).catch(() => {})
+  const model = currentModel(session.configOptions.find((o) => o.id === 'model'))
+  if (model !== undefined) shell.out({ relay: 'model', name: model })
+}
+
+const forgetV1 = (run: Run, init: acp.InitializeResponse): Promise<void> => {
+  const { ctx, shell } = run
+  const sessionId = shell.forget as string
+  return forgetSession(shell, sessionId, init.agentCapabilities?.sessionCapabilities, (how) =>
+    ctx.request(how === 'archived' ? acp.methods.agent.session.archive : acp.methods.agent.session.delete, { sessionId }),
+  )
+}
+
+const settle = async (chat: Chat): Promise<acp.PromptResponse | undefined> => {
+  await Promise.race([chat.closing.run(), pause(2000)])
+  chat.closing.run = async () => {}
+  return chat.last
+}
+
+const drive = async (run: Run): Promise<acp.PromptResponse | undefined> => {
+  const { ctx, shell } = run
+  const { cwd } = shell
+  const init = await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: CAPABILITIES })
+  if (shell.forget) {
+    await forgetV1(run, init)
+    return undefined
+  }
+  const resume = process.env.RELAY_SESSION
+  const opened = await openSession(
+    shell,
+    resume,
+    (sessionId) => ctx.request(acp.methods.agent.session.load, { sessionId, cwd, mcpServers: [] }),
+    () => ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] }),
+  )
+  const sessionId = resume ?? (opened as acp.NewSessionResponse).sessionId
+  run.toV2.sessionOpened(sessionId, opened)
+  shell.onCancel(async () => {
+    await ctx.notify(acp.methods.agent.session.cancel, { sessionId })
+    await pause(500)
+  })
+  const caps = init.agentCapabilities?.sessionCapabilities
+  const closing = {
+    run: caps?.close
+      ? async () => {
+          await ctx.request(acp.methods.agent.session.close, { sessionId }).catch(() => {})
+        }
+      : async () => {},
+  }
+  shell.onClose(() => closing.run())
+
+  const link: Link = { ctx, shell, sessionId }
+  const tuning = readTuning(shell)
+  const configOptions = await configure(link, tuning, { opened: opened as Opened, first: true })
+  await announce(link, resume, { init, configOptions })
+  const chat: Chat = {
+    run,
+    link,
+    tuning,
+    images: init.agentCapabilities?.promptCapabilities?.image === true,
+    reopens: caps?.close != null && caps?.resume != null,
+    queue: [shell.prompt],
+    steering: new Set(),
+    closing,
+    interrupt: undefined,
+    last: undefined,
+    extensionSteers: Promise.resolve(),
+  }
+  listenForInbox(chat)
+  await converse(chat)
+  return settle(chat)
+}
+
 export const connectV1: Driver = async (shell) => {
-  const { out, fail, end, reason, cwd, prompt, forget } = shell
-  let busy = false
-  let sentPrompt = false
-  let spokeIdle = false
-  const toV2 = translator()
-  const failedPrompt = (sessionId: string, error: unknown): never => {
-    const message = reason(error)
-    const { code } = (error ?? {}) as { code?: unknown }
-    for (const notification of toV2.promptFailed(sessionId, { code: typeof code === 'number' ? code : JSON_RPC_INTERNAL_ERROR, message }))
-      out(notification)
-    return end(message)
-  }
-  const printEnded = (sessionId: string, response: acp.PromptResponse) => {
-    for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out(notification)
-  }
-
+  const base: Base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false } }
   const last = await acp
     .client({ name: 'via' })
     .onRequest(acp.methods.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options))
@@ -37,225 +313,7 @@ export const connectV1: Driver = async (shell) => {
       acp.methods.client.elicitation.create,
       (ctx) => shell.elicit(ctx.params, ctx.signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse,
     )
-    .onNotification(acp.methods.client.session.update, (ctx) => {
-      if (!busy && ctx.params.update.sessionUpdate === 'agent_message_chunk') spokeIdle = true
-      for (const notification of toV2.update(ctx.params))
-        out(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
-    })
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-    // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
-    .connectWith(acp.ndJsonStream(shell.output, shell.input), async (ctx) => {
-      const init = await ctx.request(acp.methods.agent.initialize, {
-        protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: CAPABILITIES,
-      })
-      if (forget) {
-        const offered = init.agentCapabilities?.sessionCapabilities
-        const how = offered?.archive ? 'archived' : offered?.delete ? 'deleted' : undefined
-        if (how === undefined) return fail('the agent offers no way to delete or archive a session')
-        const gone = await ctx
-          .request(how === 'archived' ? acp.methods.agent.session.archive : acp.methods.agent.session.delete, { sessionId: forget })
-          .then(
-            () => false,
-            (error: unknown) => {
-              if ((error as { code?: unknown })?.code === -32002) return true
-              return fail(`could not ${how === 'archived' ? 'archive' : 'delete'} the session: ${reason(error)}`)
-            },
-          )
-        out({ relay: 'forgotten', sessionId: forget, how: gone ? 'gone' : how })
-        return shell.stop(0)
-      }
-      const resume = process.env.RELAY_SESSION
-      const opened = resume
-        ? await ctx.request(acp.methods.agent.session.load, { sessionId: resume, cwd, mcpServers: [] }).catch((error: unknown) => {
-            const message = reason(error)
-            const data = JSON.stringify((error as { data?: unknown })?.data ?? '')
-            const lost = (error as { code?: unknown })?.code === -32002 || /not found/i.test(`${message} ${data}`)
-            if (!lost) return fail(`could not resume the session: ${message}`)
-            out({ relay: 'session_lost', message })
-            return process.exit(1)
-          })
-        : await ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] })
-      const sessionId = resume ?? (opened as acp.NewSessionResponse).sessionId
-      toV2.sessionOpened(sessionId, opened)
-      shell.onCancel(async () => {
-        await ctx.notify(acp.methods.agent.session.cancel, { sessionId })
-        await new Promise((resolve) => setTimeout(resolve, 500))
-      })
-      const reopens =
-        init.agentCapabilities?.sessionCapabilities?.close != null && init.agentCapabilities?.sessionCapabilities?.resume != null
-      let close = async () => {}
-      if (init.agentCapabilities?.sessionCapabilities?.close)
-        close = async () => {
-          await ctx.request(acp.methods.agent.session.close, { sessionId }).catch(() => {})
-        }
-      shell.onClose(() => close())
-
-      const modeId = process.env.RELAY_AGENT_MODE
-      let extra: Record<string, unknown> = {}
-      try {
-        extra = JSON.parse(process.env.RELAY_CONFIG || '{}') as Record<string, unknown>
-      } catch {
-        fail('RELAY_CONFIG is not a JSON object')
-      }
-      const TUNING = ['model_config', 'speed']
-      const reserved = (o: acp.SessionConfigOption) => !TUNING.includes(String(o.category)) || o.id === 'mode' || o.id === 'model'
-      let options: Record<string, unknown> = {}
-      try {
-        options = JSON.parse(process.env.RELAY_OPTIONS || '{}') as Record<string, unknown>
-      } catch {
-        fail('RELAY_OPTIONS is not a JSON object')
-      }
-      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-      const configure = async (session: { configOptions?: acp.SessionConfigOption[] | null }, first: boolean) => {
-        if (modeId)
-          await ctx
-            .request(acp.methods.agent.session.setMode, { sessionId, modeId })
-            .catch((error: unknown) => fail(`the agent refused mode ${modeId}: ${reason(error)}`))
-        let configOptions = session.configOptions ?? []
-        const model = process.env.RELAY_MODEL
-        if (model) {
-          const set = await ctx
-            .request(acp.methods.agent.session.setConfigOption, { sessionId, configId: 'model', value: model })
-            .catch((error: unknown) => fail(`the agent refused model ${model}: ${reason(error)}`))
-          configOptions = set.configOptions ?? configOptions
-        }
-        const running = configOptions.find((o) => o.id === 'model')
-        const forModel =
-          running && 'currentValue' in running && typeof running.currentValue === 'string' ? ` for ${running.currentValue}` : ''
-        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-        const setOption = async (configId: string, value: unknown) => {
-          if (typeof value !== 'string') fail(`${configId} must be a string`)
-          const option = configOptions.find((o) => o.id === configId)
-          if (option === undefined) fail(`the agent offers no ${configId} option${forModel}`)
-          if (option?.type === 'select') {
-            const values = option.options.flatMap((o) => ('options' in o ? o.options : [o])).map((o) => o.value)
-            if (!values.includes(value as string))
-              fail(`the agent offers ${configId} ${values.join(', ')}${forModel}, not ${String(value)}`)
-          }
-          const set = await ctx
-            .request(acp.methods.agent.session.setConfigOption, { sessionId, configId, value: value as string })
-            .catch((error: unknown) => fail(`the agent refused ${configId} ${String(value)}: ${reason(error)}`))
-          configOptions = set.configOptions ?? configOptions
-        }
-        const settable = () => configOptions.filter((o) => !reserved(o)).map((o) => o.id)
-        for (const [configId, value] of Object.entries(options)) {
-          const option = configOptions.find((o) => o.id === configId)
-          if (option && reserved(option))
-            fail(
-              `${configId} is not an option a config line sets: only ones that tune the model, ${settable().length > 0 ? `such as ${settable().join(', ')}` : 'and the agent offers none'}. config: ${configId}= drops it.`,
-            )
-          if (option === undefined) {
-            const title = `the agent offers no ${configId} option${forModel}, so this run goes without it; it offers ${settable().join(', ') || 'none'}. config: ${configId}= drops it.`
-            if (first) out({ sessionId, update: { sessionUpdate: 'notice', severity: 'warning', title } })
-            continue
-          }
-          await setOption(configId, value)
-        }
-        for (const [configId, value] of Object.entries(extra)) await setOption(configId, value)
-        if (modeId && Object.keys(options).length > 0)
-          await ctx
-            .request(acp.methods.agent.session.setMode, { sessionId, modeId })
-            .catch((error: unknown) => fail(`the agent refused mode ${modeId}: ${reason(error)}`))
-        return configOptions
-      }
-      const configOptions = await configure(opened as { configOptions?: acp.SessionConfigOption[] | null }, true)
-      out({ relay: 'session', sessionId, cwd })
-      const title = process.env.RELAY_TITLE?.trim()
-      if (!resume && title && (init.agentCapabilities?.sessionCapabilities as { title?: unknown } | undefined)?.title)
-        await ctx.request(acp.methods.agent.session.setTitle, { sessionId, title }).catch(() => {})
-      const current = configOptions.find((o) => o.id === 'model')
-      if (current && 'currentValue' in current && typeof current.currentValue === 'string')
-        out({ relay: 'model', name: current.currentValue })
-
-      const queue = [prompt]
-      let interrupt: string | undefined
-      let last: acp.PromptResponse | undefined
-      const steering = new Set<Promise<void>>()
-      const images = init.agentCapabilities?.promptCapabilities?.image === true
-      const prompted = (text: string): acp.PromptRequest => ({
-        sessionId,
-        prompt: [{ type: 'text', text }, ...(images ? shell.attached(text) : [])],
-      })
-      const refused = (text: string, error: unknown) => {
-        process.stderr.write(`acp relay: steer refused, queued: ${reason(error)}\n`)
-        queue.push(text)
-      }
-      let extensionSteers: Promise<void> = Promise.resolve()
-      const steerByExtension = (text: string) =>
-        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-        (extensionSteers = extensionSteers.then(async () => {
-          if (!busy || interrupt !== undefined) return void queue.push(text)
-          const r = await ctx
-            .request<{ outcome?: string }>('_session/steering', prompted(text))
-            .catch((error: unknown) => refused(text, error))
-          if (r === undefined) return
-          if (r.outcome === 'injected') return void out({ relay: 'steered' })
-          if (r.outcome === 'startedNewTurn') await ctx.notify(acp.methods.agent.session.cancel, { sessionId }).catch(() => {})
-          queue.push(text)
-        }))
-      const steerByPrompt = async (text: string) => {
-        const r = await ctx.request(acp.methods.agent.session.prompt, prompted(text)).catch((error: unknown) => refused(text, error))
-        if (r === undefined || r.stopReason === 'cancelled') return
-        out({ relay: 'steered' })
-        if (spokeIdle) {
-          last = r
-          printEnded(sessionId, r)
-        }
-      }
-      const steer = (text: string) => {
-        const done: Promise<void> = (process.env.RELAY_STEER === 'steering' ? steerByExtension(text) : steerByPrompt(text)).finally(() =>
-          steering.delete(done),
-        )
-        steering.add(done)
-      }
-      shell.listen({
-        steer: (text) => {
-          if (busy && interrupt === undefined && process.env.RELAY_STEER) steer(text)
-          else queue.push(text)
-        },
-        interrupt: (text) => {
-          interrupt = interrupt === undefined ? text : `${interrupt}\n\n${text}`
-          void ctx.notify(acp.methods.agent.session.cancel, { sessionId })
-        },
-      })
-
-      while (queue.length > 0 || steering.size > 0) {
-        if (queue.length === 0) {
-          await Promise.all(steering)
-          continue
-        }
-        const text = queue.shift() as string
-        out({ relay: 'steered' })
-        for (const notification of toV2.promptStarted(sessionId)) out(notification)
-        busy = true
-        sentPrompt = true
-        spokeIdle = false
-        const r = await ctx
-          .request(acp.methods.agent.session.prompt, prompted(text))
-          .catch((error: unknown) => failedPrompt(sessionId, error))
-        busy = false
-        last = r
-        printEnded(sessionId, r)
-        if (interrupt !== undefined) {
-          out({ relay: 'interrupted' })
-          if (reopens) {
-            await ctx
-              .request(acp.methods.agent.session.close, { sessionId })
-              .catch((error: unknown) => fail(`could not stop the interrupted step: ${reason(error)}`))
-            const reopened = await ctx
-              .request(acp.methods.agent.session.resume, { sessionId, cwd, mcpServers: [] })
-              .catch((error: unknown) => fail(`could not reopen the session after an interrupt: ${reason(error)}`))
-            toV2.sessionOpened(sessionId, reopened)
-            await configure(reopened as { configOptions?: acp.SessionConfigOption[] | null }, false)
-          }
-          queue.unshift(interrupt)
-          interrupt = undefined
-        }
-      }
-      await Promise.race([close(), new Promise((resolve) => setTimeout(resolve, 2000))])
-      close = async () => {}
-      return last
-    })
+    .onNotification(acp.methods.client.session.update, (ctx) => onUpdate(base, ctx.params))
+    .connectWith(acp.ndJsonStream(shell.output, shell.input), (ctx) => drive({ ...base, ctx }))
   return { stopReason: last?.stopReason ?? null }
 }

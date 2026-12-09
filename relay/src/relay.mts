@@ -1,25 +1,15 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import { spawn } from 'node:child_process'
-import {
-  appendFileSync,
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs'
-import { dirname, join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { Readable, Writable } from 'node:stream'
-import * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable'
+import type * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type * as v1 from '@agentclientprotocol/sdk/unstable'
-import * as z from 'zod/v4'
 import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
 import { connectV2 } from './client-v2.mts'
+import { attached } from './images.mts'
+import { inboxLine } from './inbox-line.mts'
+import { type Saver, savedUpdate } from './saved.mts'
 
 type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
@@ -93,55 +83,6 @@ const reason = (error: unknown) => {
   return cause && !said.includes(cause) ? `${said}: ${cause}` : said
 }
 
-const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-}
-const realOrNone = (path: string) => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return undefined
-  }
-}
-const IMAGE_ROOTS = [process.cwd(), `/tmp/claude-${process.getuid?.() ?? ''}`].flatMap((root) => realOrNone(root) ?? [])
-const MAGIC: Record<string, (bytes: Buffer) => boolean> = {
-  'image/png': (b) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
-  'image/jpeg': (b) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
-  'image/gif': (b) => b.subarray(0, 4).toString('latin1') === 'GIF8',
-  'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
-}
-const attached = (text: string): ImageBlock[] => {
-  const paths = new Set([...text.matchAll(/(?:^|[\s'"`(<])(\/[^\s'"`<>()]+\.(?:png|jpe?g|gif|webp))\b/gi)].map((m) => m[1] as string))
-  const blocks: ImageBlock[] = []
-  for (const path of paths) {
-    if (blocks.length >= 4) break
-    const mimeType = IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? '']
-    const real = realOrNone(path)
-    if (!mimeType || !real || !IMAGE_ROOTS.some((root) => real.startsWith(`${root}/`))) continue
-    const bytes = readThroughOneOpenNoLinkNoPipe(real, 5 * 1024 * 1024)
-    if (bytes && MAGIC[mimeType]?.(bytes)) blocks.push({ type: 'image', mimeType, data: bytes.toString('base64') })
-  }
-  return blocks
-}
-
-const OPEN_NO_LINK_NO_PIPE = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW
-function readThroughOneOpenNoLinkNoPipe(path: string, maxBytes: number): Buffer | undefined {
-  let fd: number | undefined
-  try {
-    fd = openSync(path, OPEN_NO_LINK_NO_PIPE)
-    const stat = fstatSync(fd)
-    return stat.isFile() && stat.size <= maxBytes ? readFileSync(fd) : undefined
-  } catch {
-    return undefined
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
-}
-
 const dash = process.argv.indexOf('--')
 const [bin, ...args] = dash < 0 ? [] : process.argv.slice(dash + 1)
 if (bin === undefined) fail('usage: relay.mjs -- <agent command...>')
@@ -188,62 +129,7 @@ let asks = 0
 const questions = new Map<string, (answer: QuestionReply) => void>()
 const CANCEL: QuestionReply = { action: 'cancel' }
 const files = process.env.RELAY_FILES
-const EXTENSIONS: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/gif': 'gif',
-  'image/webp': 'webp',
-  'audio/wav': 'wav',
-  'audio/mpeg': 'mp3',
-  'audio/ogg': 'ogg',
-  'application/pdf': 'pdf',
-}
-let savedCount = 0
-function saved(block: v2.ContentBlock): v2.ContentBlock {
-  const media = v2.ContentBlock.isImage(block) || v2.ContentBlock.isAudio(block) ? block : undefined
-  const resource = v2.ContentBlock.isResource(block) && 'blob' in block.resource ? { ...block, resource: block.resource } : undefined
-  const bytes = media?.data ?? resource?.resource.blob ?? ''
-  if (!files || !bytes) return block
-  const mimeType = media?.mimeType ?? resource?.resource.mimeType
-  const data = Buffer.from(bytes, 'base64')
-  const path = join(files, `${RUN}-${++savedCount}.${EXTENSIONS[mimeType ?? ''] ?? 'bin'}`)
-  let relay: Record<string, unknown>
-  try {
-    mkdirSync(files, { recursive: true, mode: 0o700 })
-    writeFileSync(path, data, { mode: 0o600 })
-    relay = { saved: path, size: data.length }
-  } catch (error) {
-    relay = { notSaved: reason(error), size: data.length }
-  }
-  if (resource) return { ...resource, resource: { ...resource.resource, blob: '' }, _meta: { ...resource._meta, relay } }
-  return media ? { ...media, data: '', _meta: { ...media._meta, relay } } : block
-}
-function savedUpdate(update: v2.SessionUpdate): v2.SessionUpdate {
-  if (
-    v2.SessionUpdate.isAgentMessageChunk(update) ||
-    v2.SessionUpdate.isAgentThoughtChunk(update) ||
-    v2.SessionUpdate.isUserMessageChunk(update) ||
-    v2.SessionUpdate.isSessionMessageChunk(update)
-  )
-    return { ...update, content: saved(update.content) }
-  if (v2.SessionUpdate.isToolCallUpdate(update))
-    return update.content
-      ? { ...update, content: update.content.map((c) => (v2.ToolCallContent.isContent(c) ? { ...c, content: saved(c.content) } : c)) }
-      : update
-  if (v2.SessionUpdate.isToolCallContentChunk(update))
-    return v2.ToolCallContent.isContent(update.content)
-      ? { ...update, content: { ...update.content, content: saved(update.content.content) } }
-      : update
-  if (
-    v2.SessionUpdate.isSessionMessage(update) ||
-    v2.SessionUpdate.isUserMessage(update) ||
-    v2.SessionUpdate.isAgentMessage(update) ||
-    v2.SessionUpdate.isAgentThought(update)
-  )
-    return update.content ? { ...update, content: update.content.map(saved) } : update
-  return update
-}
-
+const saver: Saver = { files, run: RUN, reason, count: 0 }
 const closeQuestion = (id: string) => {
   const answerIt = questions.get(id)
   if (answerIt === undefined) return
@@ -265,74 +151,59 @@ const web = (url: unknown) => {
     return false
   }
 }
-const REPLY = z
-  .discriminatedUnion('action', [
-    z.object({ action: z.literal('accept'), content: z.record(z.string(), z.unknown()).catch({}) }),
-    z.object({ action: z.literal('decline') }),
-    z.object({ action: z.literal('cancel') }),
-  ])
-  .catch({ action: 'cancel' })
-const INBOX: z.ZodType<InboxLine> = z.union([
-  z.string(),
-  z.object({ question: z.string(), answer: REPLY }),
-  z.object({ answer: z.string(), optionId: z.string().nullable().default(null) }),
-  z.object({ interrupt: z.string() }),
-])
-const inboxLine = (text: string): { line: InboxLine } | { skipped: string } => {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return { skipped: 'not JSON' }
-  }
-  const parsed = INBOX.safeParse(value)
-  return parsed.success ? { line: parsed.data } : { skipped: 'not a steer, an interrupt or an answer' }
-}
 const choose = (options: readonly AskOption[], kind: string): Picked => {
   const option = options.find((o) => o.kind === kind)
   return { outcome: option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' } }
 }
 
+type Cursor = { offset: number; lines: number }
+
+const routeInbox = (value: InboxLine, handlers: Inbox): void => {
+  if (typeof value === 'string') {
+    handlers.steer(value)
+  } else if ('question' in value) {
+    questions.get(value.question)?.(value.answer)
+    questions.delete(value.question)
+  } else if ('answer' in value) {
+    asked.get(value.answer)?.(value.optionId)
+    asked.delete(value.answer)
+  } else {
+    for (const [id, answerIt] of asked) {
+      answerIt(null)
+      asked.delete(id)
+    }
+    for (const id of [...questions.keys()]) closeQuestion(id)
+    handlers.interrupt(value.interrupt)
+  }
+}
+
+const readInboxLine = (raw: string, lineNumber: number, handlers: Inbox): void => {
+  const read = inboxLine(raw)
+  if ('skipped' in read) {
+    trace('inbox', { skipped: read.skipped, line: raw })
+    process.stderr.write(`acp relay: skipped inbox line ${lineNumber}: ${read.skipped}\n`)
+    return
+  }
+  trace('inbox', read.line)
+  routeInbox(read.line, handlers)
+}
+
+const drainInbox = (inbox: string, handlers: Inbox, cursor: Cursor): void => {
+  if (!existsSync(inbox)) return
+  const text = readFileSync(inbox, 'utf8')
+  const end = text.lastIndexOf('\n')
+  if (end < cursor.offset) return
+  for (const raw of text.slice(cursor.offset, end).split('\n')) {
+    cursor.lines += 1
+    if (raw.trim()) readInboxLine(raw, cursor.lines, handlers)
+  }
+  cursor.offset = end + 1
+}
+
 const listen = (handlers: Inbox) => {
-  let offset = 0
-  let lines = 0
+  const cursor: Cursor = { offset: 0, lines: 0 }
   const inbox = process.env.RELAY_INBOX
-  if (inbox)
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-    setInterval(() => {
-      if (!existsSync(inbox)) return
-      const text = readFileSync(inbox, 'utf8')
-      const end = text.lastIndexOf('\n')
-      if (end < offset) return
-      for (const raw of text.slice(offset, end).split('\n')) {
-        lines += 1
-        if (!raw.trim()) continue
-        const read = inboxLine(raw)
-        if ('skipped' in read) {
-          trace('inbox', { skipped: read.skipped, line: raw })
-          process.stderr.write(`acp relay: skipped inbox line ${lines}: ${read.skipped}\n`)
-          continue
-        }
-        const value = read.line
-        trace('inbox', value)
-        if (typeof value === 'string') handlers.steer(value)
-        else if ('question' in value) {
-          questions.get(value.question)?.(value.answer)
-          questions.delete(value.question)
-        } else if ('answer' in value) {
-          asked.get(value.answer)?.(value.optionId)
-          asked.delete(value.answer)
-        } else {
-          for (const [id, answerIt] of asked) {
-            answerIt(null)
-            asked.delete(id)
-          }
-          for (const id of [...questions.keys()]) closeQuestion(id)
-          handlers.interrupt(value.interrupt)
-        }
-      }
-      offset = end + 1
-    }, 300).unref()
+  if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref()
 }
 
 const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<Picked> => {
@@ -381,7 +252,7 @@ const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   reason,
   stop,
   attached,
-  savedUpdate,
+  savedUpdate: (update) => savedUpdate(saver, update),
   ask,
   elicit,
   listen,

@@ -1,0 +1,26 @@
+import * as z from 'zod/v4'
+import type { InboxLine } from '../../hooks/harness/core/wire-relay.ts'
+
+const REPLY = z
+  .discriminatedUnion('action', [
+    z.object({ action: z.literal('accept'), content: z.record(z.string(), z.unknown()).catch({}) }),
+    z.object({ action: z.literal('decline') }),
+    z.object({ action: z.literal('cancel') }),
+  ])
+  .catch({ action: 'cancel' })
+const INBOX: z.ZodType<InboxLine> = z.union([
+  z.string(),
+  z.object({ question: z.string(), answer: REPLY }),
+  z.object({ answer: z.string(), optionId: z.string().nullable().default(null) }),
+  z.object({ interrupt: z.string() }),
+])
+export const inboxLine = (text: string): { line: InboxLine } | { skipped: string } => {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return { skipped: 'not JSON' }
+  }
+  const parsed = INBOX.safeParse(value)
+  return parsed.success ? { line: parsed.data } : { skipped: 'not a steer, an interrupt or an answer' }
+}

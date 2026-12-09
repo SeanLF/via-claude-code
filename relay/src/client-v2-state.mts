@@ -1,0 +1,108 @@
+import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
+import type { Shell } from './relay.mts'
+
+type Cancellable = { readonly terminal: Set<string>; readonly toolCall: Set<string> }
+export type State = {
+  sessionId: string | undefined
+  sentPrompt: boolean
+  working: boolean
+  latest: acp.IdleStateUpdate | undefined
+  readonly inserted: Set<string>
+  insertedBeforeLatest: Set<string>
+  check: () => void
+  readonly cancellable: Cancellable
+  readonly inFlight: Set<{ cancelled: boolean }>
+  spokeV1: boolean | undefined
+  interrupt: string | undefined
+  finishing: boolean
+  settling: boolean
+  finish: (idle: acp.IdleStateUpdate) => void
+  readonly queue: string[]
+  images: boolean
+}
+export type Link = { readonly ctx: acp.ClientContext; readonly shell: Shell; readonly st: State; readonly id: string }
+
+export const newState = (): State => ({
+  sessionId: undefined,
+  sentPrompt: false,
+  working: false,
+  latest: undefined,
+  inserted: new Set(),
+  insertedBeforeLatest: new Set(),
+  check: () => {},
+  cancellable: { terminal: new Set(), toolCall: new Set() },
+  inFlight: new Set(),
+  spokeV1: undefined,
+  interrupt: undefined,
+  finishing: false,
+  settling: false,
+  finish: () => {},
+  queue: [],
+  images: false,
+})
+
+export const cancelling = (st: State): void => {
+  for (const sent of st.inFlight) sent.cancelled = true
+}
+
+const markVersion = (st: State, message: acp.AnyMessage): void => {
+  if (st.spokeV1 !== undefined || !('result' in message)) return
+  const { result } = message as { result?: { protocolVersion?: unknown; info?: unknown } | null }
+  const version = result?.protocolVersion
+  st.spokeV1 = (typeof version === 'number' && version < acp.PROTOCOL_VERSION) || result?.info === undefined
+}
+
+export const watchedStream = (shell: Shell, st: State): acp.Stream => {
+  const raw = acp.ndJsonStream(shell.output, shell.input)
+  return {
+    writable: raw.writable,
+    readable: raw.readable.pipeThrough(
+      new TransformStream<acp.AnyMessage, acp.AnyMessage>({
+        transform(message, controller) {
+          markVersion(st, message)
+          controller.enqueue(message)
+        },
+      }),
+    ),
+  }
+}
+
+const trackUserMessage = (st: State, update: acp.SessionUpdate): void => {
+  if (!(acp.SessionUpdate.isUserMessage(update) || acp.SessionUpdate.isUserMessageChunk(update))) return
+  if (st.inserted.has(update.messageId)) return
+  st.inserted.add(update.messageId)
+  st.latest = undefined
+}
+
+const trackCancel = (ids: Set<string>, id: string, capabilities: { readonly cancel?: unknown } | null | undefined): void => {
+  if (capabilities?.cancel) ids.add(id)
+  else ids.delete(id)
+}
+
+const trackCancellable = (st: State, update: acp.SessionUpdate): void => {
+  if (acp.SessionUpdate.isTerminalUpdate(update) && update.capabilities !== undefined)
+    trackCancel(st.cancellable.terminal, update.terminalId, update.capabilities)
+  if (acp.SessionUpdate.isToolCallUpdate(update) && update.capabilities !== undefined)
+    trackCancel(st.cancellable.toolCall, update.toolCallId, update.capabilities)
+}
+
+const trackState = (st: State, update: acp.SessionUpdate): void => {
+  if (!acp.SessionUpdate.isStateUpdate(update)) return
+  if (acp.StateUpdate.isRunning(update) || acp.StateUpdate.isRequiresAction(update)) {
+    st.working = true
+    st.latest = undefined
+  } else if (acp.StateUpdate.isIdle(update) && st.working) {
+    st.working = false
+    st.latest = update
+    st.insertedBeforeLatest = new Set(st.inserted)
+    st.check()
+  }
+}
+
+export const onUpdate = (shell: Shell, st: State, notification: acp.UpdateSessionNotification): void => {
+  shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
+  if (notification.sessionId !== st.sessionId) return
+  trackUserMessage(st, notification.update)
+  trackCancellable(st, notification.update)
+  trackState(st, notification.update)
+}
