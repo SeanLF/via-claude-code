@@ -4,7 +4,66 @@ import { answeredBy, StepWriter } from '../run/core/writer'
 import { deliver, respond } from '../run/handback'
 import { type Channel, type Children, spawnMark } from './core/children'
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+type Ended = { readonly k: 'end'; readonly failure?: string; readonly cancelled?: boolean }
+type Item = NonNullable<ReturnType<typeof nextItem>>
+type Outcome = { failure: string | undefined; cancelled: boolean; readonly notices: string[] }
+
+function nextItem(channel: Channel | undefined) {
+  return channel?.queue.shift() ?? (channel === undefined ? ({ k: 'end' } as Ended) : undefined)
+}
+
+async function pause(channel: Channel, signal: AbortSignal, wait: (key: string) => Promise<void>): Promise<string | undefined> {
+  const wake = () => channel.wake?.()
+  signal.addEventListener('abort', wake, { once: true })
+  try {
+    await wait(channel.key)
+    return undefined
+  } catch {
+    return 'could not wait for its next event'
+  } finally {
+    signal.removeEventListener('abort', wake)
+  }
+}
+
+function finish(w: Children, channel: Channel | undefined, item: Ended, outcome: Outcome): void {
+  outcome.failure = item.failure ?? outcome.failure
+  outcome.cancelled = item.cancelled === true
+  if (channel) channel.read = true
+  if (channel?.closed) for (const [key, held] of w.channels) if (held === channel) w.channels.delete(key)
+}
+
+function* relay(w: Children, writer: StepWriter, item: Exclude<Item, Ended>, notices: string[]): Generator<TurnStepChunk | Mark> {
+  if (item.k === 'spawn') {
+    const grand = w.channels.get(item.child)
+    writer.boundary()
+    if (grand) yield spawnMark(grand)
+  } else if (item.k === 'told') yield* writer.told(item.t)
+  else if (item.k === 'message') writer.message()
+  else if (item.k === 'text') yield writer.text(item.t)
+  else if (item.k === 'thinking') yield writer.thinking(item.t)
+  else if (item.k === 'plan') yield* writer.plan(item.entries, null)
+  else if (item.k === 'call')
+    yield writer.call(item.id, { kind: item.kind, title: item.title, ...(item.path ? { path: item.path } : {}) }, null)
+  else if (item.k === 'called') yield { kind: 'call-end', id: item.id, output: item.output, failed: item.failed }
+  else if (item.k === 'notice') notices.push(item.t)
+}
+
+function closing(name: string, writer: StepWriter, outcome: Outcome, model: string | undefined) {
+  const { failure, cancelled } = outcome
+  const tail = failure
+    ? `The ${name} subagent failed: ${failure}`
+    : cancelled
+      ? `The ${name} subagent was cancelled before it finished.`
+      : answeredBy(`${name} subagent`, model)
+  const report = writer.report.trim()
+  const said = report || (failure || cancelled ? '' : `The ${name} subagent ended without a message.`)
+  const noted = outcome.notices.join('\n')
+  return {
+    signed: [said, noted, tail].filter(Boolean).join('\n\n'),
+    say: `${report && writer.spoke ? '\n\n' : said ? `${said}\n\n` : ''}${noted ? `${noted}\n\n` : ''}${tail}`,
+  }
+}
+
 // biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function* childRun(
   w: Children,
@@ -18,56 +77,23 @@ export async function* childRun(
   const key = w.nested.get(agentId)
   const channel = key === undefined ? undefined : w.channels.get(key)
   const writer = new StepWriter()
-  let failure: string | undefined
-  let cancelled = false
-  const notices: string[] = []
+  const outcome: Outcome = { failure: undefined, cancelled: false, notices: [] }
   for (;;) {
-    const item = channel?.queue.shift() ?? (channel === undefined ? ({ k: 'end' } as const) : undefined)
+    const item = nextItem(channel)
     if (item === undefined) {
       if (signal.aborted) break
-      const wake = () => channel?.wake?.()
-      signal.addEventListener('abort', wake, { once: true })
-      try {
-        await wait((channel as Channel).key)
-      } catch {
-        failure = 'could not wait for its next event'
-        break
-      } finally {
-        signal.removeEventListener('abort', wake)
-      }
+      outcome.failure = await pause(channel as Channel, signal, wait)
+      if (outcome.failure !== undefined) break
       continue
     }
     if (item.k === 'end') {
-      failure = item.failure ?? failure
-      cancelled = item.cancelled === true
-      if (channel) channel.read = true
-      if (channel?.closed) for (const [key, held] of w.channels) if (held === channel) w.channels.delete(key)
+      finish(w, channel, item, outcome)
       break
     }
-    if (item.k === 'spawn') {
-      const grand = w.channels.get(item.child)
-      writer.boundary()
-      if (grand) yield spawnMark(grand)
-    } else if (item.k === 'told') yield* writer.told(item.t)
-    else if (item.k === 'message') writer.message()
-    else if (item.k === 'text') yield writer.text(item.t)
-    else if (item.k === 'thinking') yield writer.thinking(item.t)
-    else if (item.k === 'plan') yield* writer.plan(item.entries, null)
-    else if (item.k === 'call')
-      yield writer.call(item.id, { kind: item.kind, title: item.title, ...(item.path ? { path: item.path } : {}) }, null)
-    else if (item.k === 'called') yield { kind: 'call-end', id: item.id, output: item.output, failed: item.failed }
-    else if (item.k === 'notice') notices.push(item.t)
+    yield* relay(w, writer, item, outcome.notices)
   }
-  const tail = failure
-    ? `The ${name} subagent failed: ${failure}`
-    : cancelled
-      ? `The ${name} subagent was cancelled before it finished.`
-      : answeredBy(`${name} subagent`, channel?.model)
-  const report = writer.report.trim()
-  const said = report || (failure || cancelled ? '' : `The ${name} subagent ended without a message.`)
-  const noted = notices.join('\n')
-  const signed = [said, noted, tail].filter(Boolean).join('\n\n')
-  yield writer.say(`${report && writer.spoke ? '\n\n' : said ? `${said}\n\n` : ''}${noted ? `${noted}\n\n` : ''}${tail}`)
+  const { signed, say } = closing(name, writer, outcome, channel?.model)
+  yield writer.say(say)
   if (handback) return yield* deliver(name, e, writer.index + 1, signed, null)
   return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], signed)
 }

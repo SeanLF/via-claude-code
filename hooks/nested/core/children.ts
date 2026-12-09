@@ -31,49 +31,49 @@ export const put = (channel: Channel, item: Queued) => {
   channel.wake?.()
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-export function route(w: Children, agentId: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Mark[] {
-  const key = (session: string) => `${agentId}/${session}`
-  const id = event.k === 'child' ? event.id : event.child
-  if (event.k === 'child') w.parents.set(key(id), event.parent)
-  let channel = w.channels.get(key(id))
-  const marks: Mark[] = []
-  const working = (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'running')
+const isWorking = (event: Extract<Norm, { k: 'child' | 'of' }>) =>
+  (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'running')
+
+function channelFor(w: Children, key: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Channel | undefined {
+  const channel = w.channels.get(key)
+  const working = isWorking(event)
   const announced = event.k === 'child' && event.title !== undefined
-  if (channel === undefined ? working || announced || event.k === 'of' : channel.ended && working) {
-    const assignment = `${key(id)}#${channel ? Number(channel.key.slice(channel.key.lastIndexOf('#') + 1)) + 1 : 1}`
-    channel = {
-      key: assignment,
-      type,
-      title: channel?.title ?? 'subagent',
-      ...(channel?.role ? { role: channel.role } : {}),
-      ...(channel?.model ? { model: channel.model } : {}),
-      queue: [],
-      spawned: false,
-      ended: false,
-      read: false,
-      closed: false,
-    }
-    w.channels.set(key(id), channel)
-    w.channels.set(assignment, channel)
+  const opens = channel === undefined ? working || announced || event.k === 'of' : channel.ended && working
+  if (!opens) return channel
+  const assignment = `${key}#${channel ? Number(channel.key.slice(channel.key.lastIndexOf('#') + 1)) + 1 : 1}`
+  const next: Channel = {
+    key: assignment,
+    type,
+    title: channel?.title ?? 'subagent',
+    ...(channel?.role ? { role: channel.role } : {}),
+    ...(channel?.model ? { model: channel.model } : {}),
+    queue: [],
+    spawned: false,
+    ended: false,
+    read: false,
+    closed: false,
   }
-  if (channel === undefined) return marks
-  if (event.k === 'child' && !channel.spawned) {
-    if (event.title !== undefined) channel.title = event.title
-    if (event.description !== undefined) channel.role = event.description
+  w.channels.set(key, next)
+  w.channels.set(assignment, next)
+  return next
+}
+
+function spawnsOn(event: Extract<Norm, { k: 'child' | 'of' }>, told: string | undefined): boolean {
+  return told !== undefined || (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'idle')
+}
+
+function announce(w: Children, agentId: string, key: string, channel: Channel): Mark[] {
+  channel.spawned = true
+  const owner = w.parents.get(key)
+  const parent = owner === undefined ? undefined : w.channels.get(`${agentId}/${owner}`)
+  if (parent?.spawned && !parent.ended && !parent.read) {
+    put(parent, { k: 'spawn', child: channel.key })
+    return []
   }
-  const told = event.k === 'of' && event.norm.k === 'told' ? event.norm.t : undefined
-  if (!channel.spawned) {
-    if (told !== undefined) channel.prompt = told
-    if (told !== undefined || (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'idle')) {
-      channel.spawned = true
-      const owner = w.parents.get(key(id))
-      const parent = owner === undefined ? undefined : w.channels.get(key(owner))
-      if (parent?.spawned && !parent.ended && !parent.read) put(parent, { k: 'spawn', child: channel.key })
-      else marks.push(spawnMark(channel))
-    }
-    if (told !== undefined) return marks
-  }
+  return [spawnMark(channel)]
+}
+
+function file(channel: Channel, event: Extract<Norm, { k: 'child' | 'of' }>): void {
   if (event.k === 'of') {
     if (event.norm.k === 'model') channel.model = event.norm.name
     put(channel, event.norm)
@@ -81,6 +81,29 @@ export function route(w: Children, agentId: string, type: string, event: Extract
     channel.ended = true
     put(channel, { k: 'end', ...(event.failure ? { failure: event.failure } : {}), ...(event.cancelled ? { cancelled: true } : {}) })
   }
+}
+
+function describe(channel: Channel, event: Extract<Norm, { k: 'child' | 'of' }>): void {
+  if (event.k !== 'child' || channel.spawned) return
+  if (event.title !== undefined) channel.title = event.title
+  if (event.description !== undefined) channel.role = event.description
+}
+
+export function route(w: Children, agentId: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Mark[] {
+  const id = event.k === 'child' ? event.id : event.child
+  const key = `${agentId}/${id}`
+  if (event.k === 'child') w.parents.set(key, event.parent)
+  const channel = channelFor(w, key, type, event)
+  if (channel === undefined) return []
+  describe(channel, event)
+  const told = event.k === 'of' && event.norm.k === 'told' ? event.norm.t : undefined
+  let marks: Mark[] = []
+  if (!channel.spawned) {
+    if (told !== undefined) channel.prompt = told
+    if (spawnsOn(event, told)) marks = announce(w, agentId, key, channel)
+    if (told !== undefined) return marks
+  }
+  file(channel, event)
   return marks
 }
 
