@@ -73,7 +73,7 @@ function heldOf(line: string, adapter: PromptAdapter): Held {
 }
 
 function whyRefused(h: Held, adapter: PromptAdapter): string | undefined {
-  if (!(h.key in VALUE)) return unknownKey(adapter)
+  if (!Object.hasOwn(VALUE, h.key)) return unknownKey(adapter)
   if (!VALUE[h.key as PromptKey].test(h.value))
     return h.key === 'config'
       ? 'expected <option>=<value>, such as fast-mode=on, or <option>= to drop it.'

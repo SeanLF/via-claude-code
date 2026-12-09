@@ -349,3 +349,7 @@ test('tools: write is the same as no tools line where read is the only restricti
   expect(promptOf('tools: write\ngo', codex).error).toBeUndefined()
   expect(promptOf('tools: edit\ngo', opencode).error).toContain('read, write')
 })
+
+test('a pi-constructor line is refused as an unknown key, not thrown on', () => {
+  expect(promptOf('pi-constructor: x\ngo', pi).error).toContain('"pi-constructor: x": unknown key')
+})
