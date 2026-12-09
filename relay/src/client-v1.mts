@@ -135,12 +135,13 @@ const refused = (chat: Chat, text: string, error: unknown): void => {
 const extensionSteer = async (chat: Chat, text: string): Promise<void> => {
   const { ctx, shell } = chat.run
   if (!chat.run.turn.busy || chat.interrupt !== undefined) return void chat.queue.push(text)
-  const r = await ctx
+  const reply = await ctx
     .request<{ outcome?: string }>('_session/steering', prompted(chat, text))
     .catch((error: unknown) => refused(chat, text, error))
-  if (r === undefined) return
-  if (r.outcome === 'injected') return void shell.out({ relay: 'steered' })
-  if (r.outcome === 'startedNewTurn') await ctx.notify(acp.methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {})
+  if (reply === undefined) return
+  if (reply.outcome === 'injected') return void shell.out({ relay: 'steered' })
+  if (reply.outcome === 'startedNewTurn')
+    await ctx.notify(acp.methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {})
   chat.queue.push(text)
 }
 
@@ -149,12 +150,14 @@ const steerByExtension = (chat: Chat, text: string): Promise<void> =>
 
 const steerByPrompt = async (chat: Chat, text: string): Promise<void> => {
   const { ctx, shell, turn } = chat.run
-  const r = await ctx.request(acp.methods.agent.session.prompt, prompted(chat, text)).catch((error: unknown) => refused(chat, text, error))
-  if (r === undefined || r.stopReason === 'cancelled') return
+  const response = await ctx
+    .request(acp.methods.agent.session.prompt, prompted(chat, text))
+    .catch((error: unknown) => refused(chat, text, error))
+  if (response === undefined || response.stopReason === 'cancelled') return
   shell.out({ relay: 'steered' })
   if (turn.spokeIdle) {
-    chat.last = r
-    printEnded(chat.run, chat.link.sessionId, r)
+    chat.last = response
+    printEnded(chat.run, chat.link.sessionId, response)
   }
 }
 
@@ -206,12 +209,12 @@ const promptOnce = async (chat: Chat, text: string): Promise<void> => {
   turn.busy = true
   turn.sentPrompt = true
   turn.spokeIdle = false
-  const r = await ctx
+  const response = await ctx
     .request(acp.methods.agent.session.prompt, prompted(chat, text))
     .catch((error: unknown) => failedPrompt(chat.run, sessionId, error))
   turn.busy = false
-  chat.last = r
-  printEnded(chat.run, sessionId, r)
+  chat.last = response
+  printEnded(chat.run, sessionId, response)
   if (chat.interrupt !== undefined) await afterInterrupt(chat)
 }
 

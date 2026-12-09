@@ -32,8 +32,8 @@ export const muse = {
       file: '.config/muse/settings.json',
       pick: (text: string) => {
         try {
-          const s = JSON.parse(text) as { model?: unknown }
-          return typeof s.model === 'string' ? s.model : undefined
+          const settings = JSON.parse(text) as { model?: unknown }
+          return typeof settings.model === 'string' ? settings.model : undefined
         } catch {
           return undefined
         }

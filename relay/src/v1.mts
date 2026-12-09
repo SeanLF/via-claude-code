@@ -194,28 +194,28 @@ const subagentUpdate = (n: v1.SessionNotification, u: Of<'subagent_update'>): Sa
 }
 
 const translate = (n: v1.SessionNotification, session: Session): Said => {
-  const u = n.update
-  switch (u.sessionUpdate) {
+  const update = n.update
+  switch (update.sessionUpdate) {
     case 'user_message_chunk':
     case 'agent_message_chunk':
     case 'agent_thought_chunk':
-      return say(n, { ...u, messageId: messageId(session, u.sessionUpdate, u.messageId) })
+      return say(n, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) })
     case 'tool_call':
     case 'tool_call_update':
       closeMessages(session)
-      return say(n, toolCallUpdate(u), u._meta)
+      return say(n, toolCallUpdate(update), update._meta)
     case 'plan':
-      return planUpdate(n, u)
+      return planUpdate(n, update)
     case 'available_commands_update':
-      return commandsUpdate(n, u)
+      return commandsUpdate(n, update)
     case 'config_option_update':
-      return configUpdate(n, session, u)
+      return configUpdate(n, session, update)
     case 'current_mode_update':
-      return modeUpdate(n, session, u)
+      return modeUpdate(n, session, update)
     case 'subagent_update':
-      return subagentUpdate(n, u)
+      return subagentUpdate(n, update)
     case 'cursor_update':
-      return say(n, received(u))
+      return say(n, received(update))
     case 'plan_update':
     case 'plan_removed':
     case 'session_info_update':
@@ -226,9 +226,9 @@ const translate = (n: v1.SessionNotification, session: Session): Said => {
     case 'session_message':
     case 'session_message_chunk':
     case 'prompt_suggestions_update':
-      return say(n, u)
+      return say(n, update)
     default:
-      return u satisfies never
+      return update satisfies never
   }
 }
 

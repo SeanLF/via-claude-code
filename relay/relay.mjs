@@ -10862,28 +10862,28 @@ var subagentUpdate = (n, u) => {
   ];
 };
 var translate = (n, session) => {
-  const u = n.update;
-  switch (u.sessionUpdate) {
+  const update = n.update;
+  switch (update.sessionUpdate) {
     case "user_message_chunk":
     case "agent_message_chunk":
     case "agent_thought_chunk":
-      return say(n, { ...u, messageId: messageId(session, u.sessionUpdate, u.messageId) });
+      return say(n, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) });
     case "tool_call":
     case "tool_call_update":
       closeMessages(session);
-      return say(n, toolCallUpdate(u), u._meta);
+      return say(n, toolCallUpdate(update), update._meta);
     case "plan":
-      return planUpdate(n, u);
+      return planUpdate(n, update);
     case "available_commands_update":
-      return commandsUpdate(n, u);
+      return commandsUpdate(n, update);
     case "config_option_update":
-      return configUpdate(n, session, u);
+      return configUpdate(n, session, update);
     case "current_mode_update":
-      return modeUpdate(n, session, u);
+      return modeUpdate(n, session, update);
     case "subagent_update":
-      return subagentUpdate(n, u);
+      return subagentUpdate(n, update);
     case "cursor_update":
-      return say(n, received(u));
+      return say(n, received(update));
     case "plan_update":
     case "plan_removed":
     case "session_info_update":
@@ -10894,9 +10894,9 @@ var translate = (n, session) => {
     case "session_message":
     case "session_message_chunk":
     case "prompt_suggestions_update":
-      return say(n, u);
+      return say(n, update);
     default:
-      return u;
+      return update;
   }
 };
 function translator() {
@@ -11021,22 +11021,22 @@ var refused = (chat, text, error2) => {
 var extensionSteer = async (chat, text) => {
   const { ctx, shell } = chat.run;
   if (!chat.run.turn.busy || chat.interrupt !== void 0) return void chat.queue.push(text);
-  const r = await ctx.request("_session/steering", prompted(chat, text)).catch((error2) => refused(chat, text, error2));
-  if (r === void 0) return;
-  if (r.outcome === "injected") return void shell.out({ relay: "steered" });
-  if (r.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {
+  const reply = await ctx.request("_session/steering", prompted(chat, text)).catch((error2) => refused(chat, text, error2));
+  if (reply === void 0) return;
+  if (reply.outcome === "injected") return void shell.out({ relay: "steered" });
+  if (reply.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {
   });
   chat.queue.push(text);
 };
 var steerByExtension = (chat, text) => chat.extensionSteers = chat.extensionSteers.then(() => extensionSteer(chat, text));
 var steerByPrompt = async (chat, text) => {
   const { ctx, shell, turn } = chat.run;
-  const r = await ctx.request(methods.agent.session.prompt, prompted(chat, text)).catch((error2) => refused(chat, text, error2));
-  if (r === void 0 || r.stopReason === "cancelled") return;
+  const response = await ctx.request(methods.agent.session.prompt, prompted(chat, text)).catch((error2) => refused(chat, text, error2));
+  if (response === void 0 || response.stopReason === "cancelled") return;
   shell.out({ relay: "steered" });
   if (turn.spokeIdle) {
-    chat.last = r;
-    printEnded(chat.run, chat.link.sessionId, r);
+    chat.last = response;
+    printEnded(chat.run, chat.link.sessionId, response);
   }
 };
 var steer = (chat, text) => {
@@ -11081,10 +11081,10 @@ var promptOnce = async (chat, text) => {
   turn.busy = true;
   turn.sentPrompt = true;
   turn.spokeIdle = false;
-  const r = await ctx.request(methods.agent.session.prompt, prompted(chat, text)).catch((error2) => failedPrompt(chat.run, sessionId, error2));
+  const response = await ctx.request(methods.agent.session.prompt, prompted(chat, text)).catch((error2) => failedPrompt(chat.run, sessionId, error2));
   turn.busy = false;
-  chat.last = r;
-  printEnded(chat.run, sessionId, r);
+  chat.last = response;
+  printEnded(chat.run, sessionId, response);
   if (chat.interrupt !== void 0) await afterInterrupt(chat);
 };
 var converse = async (chat) => {
