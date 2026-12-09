@@ -1,7 +1,7 @@
-import { cap, clip, compactionOutput, diffOf, diffRows, relative, tail } from '../acp/events'
-import { isRecord } from '../acp/json'
+import { isRecord } from '../../shared/json'
 import type { Adapter, Norm } from '../adapter'
-import type { PiEvent } from '../wire'
+import { cap, clip, compactionOutput, diffOf, diffRows, relative, tail } from '../core/events'
+import type { PiEvent } from '../core/pi-wire'
 
 const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 

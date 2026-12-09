@@ -1,9 +1,9 @@
-import type { Children } from './acp/children'
-import type { Steps } from './acp/steps'
-import type { Adapter } from './adapter'
-import type { Installs } from './install'
-import type { Records } from './record'
-import type { Asking, Handed, Inbox } from './steer'
+import type { Records } from './agents/record'
+import type { Adapter } from './harness/adapter'
+import type { Installs } from './harness/install'
+import type { Children } from './nested/core/children'
+import type { Asking, Handed, Inbox } from './questions/steer'
+import type { Steps } from './run/core/steps'
 
 export type Turn = { prompt: string; done?: true; wake?: true }
 

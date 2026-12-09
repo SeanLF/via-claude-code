@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
+import { dataDir } from '../shared/data'
 import type { Adapter } from './adapter'
-import { dataDir } from './data'
-import { lockedVersion } from './lock'
+import { lockedVersion } from './core/lock'
 
 type Engine = Pick<EngineInterface, 'process' | 'env' | 'fs' | 'plugin'>
 export type Installs = {

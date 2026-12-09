@@ -1,4 +1,4 @@
-import type { Usage } from './norm'
+import type { Usage } from '../../harness/core/norm'
 import type { StepChunk, StepUsage } from './step'
 import { answeredBy, type StepWriter } from './writer'
 

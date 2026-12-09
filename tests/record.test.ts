@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { createRecord, type Records, recordOf, updateRecord } from '../hooks/record'
+import { createRecord, type Records, recordOf, updateRecord } from '../hooks/agents/record'
 
 type Engine = Parameters<typeof createRecord>[1]
 

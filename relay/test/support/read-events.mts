@@ -1,11 +1,11 @@
 import { build } from 'esbuild'
-import type { Norm } from '../../../hooks/acp/norm.ts'
+import type { Norm } from '../../../hooks/harness/core/norm.ts'
 import type { Printed } from './relay-run.mts'
 
 type RelayEvents = (from?: string) => (line: string) => Norm[]
 
 const bundled = await build({
-  entryPoints: [new URL('../../../hooks/acp/events.ts', import.meta.url).pathname],
+  entryPoints: [new URL('../../../hooks/harness/core/events.ts', import.meta.url).pathname],
   bundle: true,
   write: false,
   format: 'esm',

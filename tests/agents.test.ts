@@ -1,5 +1,5 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
-import type { AgentRecord } from '../hooks/record'
+import type { AgentRecord } from '../hooks/agents/record'
 import { agentInfo, agentStore, ENV, hang, lines, NODE, node, pinned, pluginData, ROOT, run, type Spawn } from './helpers'
 
 const TOOL = 'mcp__via__agents'

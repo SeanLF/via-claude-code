@@ -1,5 +1,5 @@
 import type { Plugin, TestBody } from 'claude-code/testing'
-import type { RelayLine } from '../hooks/acp/wire-relay'
+import type { RelayLine } from '../hooks/harness/core/wire-relay'
 
 type On = Parameters<TestBody>[1]
 

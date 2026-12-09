@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { relayEvents } from '../hooks/acp/events'
-import type { Norm } from '../hooks/acp/norm'
+import { relayEvents } from '../hooks/harness/core/events'
+import type { Norm } from '../hooks/harness/core/norm'
 
 const ROOT = 'root'
 const CHILD = 'child'

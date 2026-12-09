@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { pi } from '../../hooks/adapters/pi'
+import { pi } from '../../hooks/harness/adapters/pi'
 import { arrange, DATA, lines, run, runTurn, type Spawn, split } from '../helpers'
 
 const CWD = '/work/repo'

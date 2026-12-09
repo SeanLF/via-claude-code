@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { type Asking, type Pending, showQuestions } from '../hooks/steer'
+import { type Asking, type Pending, showQuestions } from '../hooks/questions/steer'
 
 import { agentInfo, arrange, bottom, DATA, ENV, hang, hold, lines, node, run, type Spawn, split, type Write } from './helpers'
 

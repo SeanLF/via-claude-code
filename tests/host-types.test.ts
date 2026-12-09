@@ -8,7 +8,7 @@ import type {
   TurnUsage,
 } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
-import type { Exit, Feed, Piece, StepChunk, StepResult, StepUsage, Timer } from '../hooks/acp/step'
+import type { Exit, Feed, Piece, StepChunk, StepResult, StepUsage, Timer } from '../hooks/run/core/step'
 
 type Fits<From, To> = [From] extends [To] ? true : never
 

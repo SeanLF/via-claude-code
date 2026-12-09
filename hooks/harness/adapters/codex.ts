@@ -1,8 +1,8 @@
-import type { Choice } from '../../types'
-import { relayEvents } from '../acp/events'
-import { isRecord } from '../acp/json'
-import { type AcpMode, type AcpSpec, acpForget, acpMode, acpStart } from '../acp/spec'
+import type { Choice } from '../../../types'
+import { isRecord } from '../../shared/json'
 import type { Adapter, Mode } from '../adapter'
+import { relayEvents } from '../core/events'
+import { type AcpMode, type AcpSpec, acpForget, acpMode, acpStart } from '../spec'
 
 export const CODEX: AcpSpec = {
   name: 'codex',

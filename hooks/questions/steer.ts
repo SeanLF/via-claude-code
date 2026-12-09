@@ -1,5 +1,11 @@
 import type { EngineInterface, MatchedHook, Timer } from 'claude-code'
-import { isRecord } from './acp/json'
+import type { Ask, Question } from '../harness/adapter'
+import type { InboxLine } from '../harness/core/wire-relay'
+import { dropHanded, jobRunning, owe, questionClosed, type Send } from '../run/core/steps'
+import { dataDir } from '../shared/data'
+import { isRecord } from '../shared/json'
+import { unhidden } from '../shared/text'
+import type { World } from '../world'
 import {
   type Asked,
   handoffText,
@@ -11,13 +17,7 @@ import {
   type Shown,
   shownOf,
   wholeQuestions,
-} from './acp/questions'
-import { dropHanded, jobRunning, owe, questionClosed, type Send } from './acp/steps'
-import { unhidden } from './acp/text'
-import type { InboxLine } from './acp/wire-relay'
-import type { Ask, Question } from './adapter'
-import { dataDir } from './data'
-import type { World } from './world'
+} from './core/questions'
 
 export type Inbox = { name: string; path: string; files: string; lines: string[]; interrupt?: string }
 

@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
-import { drawCall, drawGroup } from '../hooks/acp/render'
-import { NO_OUTPUT } from '../hooks/acp/step'
-import { pi } from '../hooks/adapters/pi'
-import { run as runHook } from '../hooks/run'
+import { pi } from '../hooks/harness/adapters/pi'
+import { NO_OUTPUT } from '../hooks/run/core/step'
+import { drawCall, drawGroup } from '../hooks/run/render'
+import { run as runHook } from '../hooks/run/run'
 import { testWorld } from './helpers'
 
 const START = { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } }

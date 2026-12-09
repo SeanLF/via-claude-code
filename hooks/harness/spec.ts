@@ -1,5 +1,5 @@
 import type { ProcessSpawnRequest } from 'claude-code'
-import type { Mode } from './norm'
+import type { Mode } from './core/norm'
 
 export type Policy = 'allow' | 'deny' | 'ask'
 

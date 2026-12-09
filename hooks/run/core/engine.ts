@@ -1,4 +1,4 @@
-import type { Ask, Norm } from './norm'
+import type { Ask, Norm } from '../../harness/core/norm'
 import { finish } from './report'
 import { closeOpen, type RunPorts, runState, take } from './run-state'
 import type { Feed, StepChunk, StepUsage, Timer } from './step'

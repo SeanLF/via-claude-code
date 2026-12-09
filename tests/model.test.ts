@@ -1,10 +1,10 @@
 import type { AgentSpawnInput, SessionMessage } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
-import { agy } from '../hooks/adapters/agy'
-import { codex } from '../hooks/adapters/codex'
-import { opencode } from '../hooks/adapters/opencode'
-import { pi } from '../hooks/adapters/pi'
-import { helpOf } from '../hooks/prompt'
+import { agy } from '../hooks/harness/adapters/agy'
+import { codex } from '../hooks/harness/adapters/codex'
+import { opencode } from '../hooks/harness/adapters/opencode'
+import { pi } from '../hooks/harness/adapters/pi'
+import { helpOf } from '../hooks/harness/prompt'
 
 type On = Parameters<TestBody>[1]
 

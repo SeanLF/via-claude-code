@@ -1,7 +1,7 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
-import { relayEvents } from '../../hooks/acp/events'
-import { opencode, opencodeRun } from '../../hooks/adapters/opencode'
-import { run as runHook } from '../../hooks/run'
+import { opencode, opencodeRun } from '../../hooks/harness/adapters/opencode'
+import { relayEvents } from '../../hooks/harness/core/events'
+import { run as runHook } from '../../hooks/run/run'
 import { agentInfo, agentStore, diffContent, idle, pluginData, ROOT, run, runTurn, STEP, testWorld } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]

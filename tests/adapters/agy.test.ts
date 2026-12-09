@@ -1,5 +1,5 @@
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
-import type { AgentRecord } from '../../hooks/record'
+import type { AgentRecord } from '../../hooks/agents/record'
 import { agentInfo, agentStore, DATA, diffContent, idle, pluginData, ROOT, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]

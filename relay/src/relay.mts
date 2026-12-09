@@ -16,7 +16,7 @@ import { Readable, Writable } from 'node:stream'
 import * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type * as v1 from '@agentclientprotocol/sdk/unstable'
 import * as z from 'zod/v4'
-import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/acp/wire-relay.ts'
+import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
 import { connectV2 } from './client-v2.mts'
 

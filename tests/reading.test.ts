@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { advance, oweAt, oweNow, type Reading, reading, take } from '../hooks/acp/reading'
+import { advance, oweAt, oweNow, type Reading, reading, take } from '../hooks/run/core/reading'
 
 type Item = { log: number } | { mark: number }
 type Op = { k: 'append' } | { k: 'take'; ahead: number } | { k: 'owe-now'; n: number } | { k: 'owe-at-end' } | { k: 'advance' }

@@ -1,8 +1,8 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import { answerCall, CHILD_CALL, pump, startJob, waitStep } from '../hooks/acp/steps'
-import { pi } from '../hooks/adapters/pi'
-import { turnStep } from '../hooks/turn'
+import { pi } from '../hooks/harness/adapters/pi'
+import { answerCall, CHILD_CALL, pump, startJob, waitStep } from '../hooks/run/core/steps'
+import { turnStep } from '../hooks/run/turn'
 import type { World } from '../hooks/world'
 import {
   agentInfo,

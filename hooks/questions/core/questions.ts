@@ -1,5 +1,5 @@
-import { isRecord } from './json'
-import type { Question } from './norm'
+import type { Question } from '../../harness/core/norm'
+import { isRecord } from '../../shared/json'
 
 export const LET_CLAUDE = 'Let Claude answer'
 export const DECLINE = 'Decline'

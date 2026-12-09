@@ -1,6 +1,6 @@
 import type { TurnStepResult } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
-import * as steps from '../hooks/acp/steps'
+import * as steps from '../hooks/run/core/steps'
 
 async function finish(stream: ReturnType<typeof steps.pump>): Promise<TurnStepResult> {
   for (;;) {

@@ -1,4 +1,4 @@
-import type { Ask, Norm } from './norm'
+import type { Ask, Norm } from '../../harness/core/norm'
 import type { Totals } from './report'
 import type { StepChunk, StepUsage } from './step'
 import type { Mark } from './steps'

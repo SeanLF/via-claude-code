@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { agy } from '../hooks/adapters/agy'
-import { codex } from '../hooks/adapters/codex'
-import { opencode } from '../hooks/adapters/opencode'
-import { pi } from '../hooks/adapters/pi'
-import { descriptionOf, helpOf, nearestModels, promptOf } from '../hooks/prompt'
+import { agy } from '../hooks/harness/adapters/agy'
+import { codex } from '../hooks/harness/adapters/codex'
+import { opencode } from '../hooks/harness/adapters/opencode'
+import { pi } from '../hooks/harness/adapters/pi'
+import { descriptionOf, helpOf, nearestModels, promptOf } from '../hooks/harness/prompt'
 import { unwrapped } from '../hooks/register'
 
 const HELP = helpOf(pi, [])

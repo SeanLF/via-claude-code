@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
-import type { Adapter } from './adapter'
-import { relayReady } from './install'
+import type { Adapter } from '../harness/adapter'
+import { relayReady } from '../harness/install'
+import type { World } from '../world'
 import { type AgentRecord, forgetRecord, freshRecord, listRecords } from './record'
-import type { World } from './world'
 
 type Engine = Pick<EngineInterface, 'store' | 'ui' | 'process' | 'env' | 'fs' | 'plugin' | 'clock'>
 

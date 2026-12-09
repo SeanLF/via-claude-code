@@ -1,5 +1,5 @@
-import { cap } from './events'
-import type { Question } from './norm'
+import { cap } from '../../harness/core/events'
+import type { Question } from '../../harness/core/norm'
 import { advance, oweAt, oweNow, type Reading, reading, take } from './reading'
 import { NO_OUTPUT, type StepChunk, type StepResult, type StepUsage, type Timer } from './step'
 

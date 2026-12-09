@@ -1,7 +1,7 @@
 import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
-import { codexMode } from '../../hooks/adapters/codex'
+import { codexMode } from '../../hooks/harness/adapters/codex'
 import { agentInfo, agentStore, DATA, idle, pluginData, ROOT, run, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]

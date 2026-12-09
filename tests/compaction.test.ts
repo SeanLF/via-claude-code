@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-import { compactionOutput, relayEvents } from '../hooks/acp/events'
-import { drawCall } from '../hooks/acp/render'
-import { pi } from '../hooks/adapters/pi'
+import { pi } from '../hooks/harness/adapters/pi'
+import { compactionOutput, relayEvents } from '../hooks/harness/core/events'
+import { drawCall } from '../hooks/run/render'
 import { arrange, runTurn } from './helpers'
 
 const update = (u: Record<string, unknown>) => JSON.stringify({ sessionId: 's', update: u })

@@ -10,7 +10,7 @@ import {
   StateUpdate,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2/unstable'
-import type { RelayKind, RelayLine, RelayLineOf } from '../../../hooks/acp/wire-relay.ts'
+import type { RelayKind, RelayLine, RelayLineOf } from '../../../hooks/harness/core/wire-relay.ts'
 import { backstop } from './backstop.mts'
 
 const relay = new URL('../../relay.mjs', import.meta.url).pathname

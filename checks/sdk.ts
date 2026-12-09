@@ -9,6 +9,7 @@ import type {
   TerminalOutput,
 } from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent'
+import type { PiEvent } from '../hooks/harness/core/pi-wire'
 import type {
   ContentRead,
   DiffChangeRead,
@@ -18,8 +19,7 @@ import type {
   TerminalExitRead,
   TerminalOutputRead,
   UsageRead,
-} from '../hooks/acp/wire'
-import type { PiEvent } from '../hooks/wire'
+} from '../hooks/harness/core/wire'
 
 type None<T> = [T] extends [never] ? true : T
 type Real<T> = 0 extends 1 & T ? 'unresolved' : true

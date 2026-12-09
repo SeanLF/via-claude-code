@@ -1,6 +1,6 @@
-import type { Norm } from './norm'
-import type { Timer } from './step'
-import { CHILD_CALL, type Mark } from './steps'
+import type { Norm } from '../../harness/core/norm'
+import type { Timer } from '../../run/core/step'
+import { CHILD_CALL, type Mark } from '../../run/core/steps'
 
 type Queued =
   | Norm

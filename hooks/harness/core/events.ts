@@ -1,6 +1,6 @@
-import { isRecord } from './json'
+import { isRecord } from '../../shared/json'
+import { unhidden } from '../../shared/text'
 import type { Ask, Norm, Question } from './norm'
-import { unhidden } from './text'
 import type { SessionUpdate, UsageRead } from './wire'
 import type { AskOption, Heard, RelayKind, Unchecked } from './wire-relay'
 

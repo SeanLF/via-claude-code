@@ -1,8 +1,8 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
-import { type Channel, type Children, spawnMark } from './acp/children'
-import type { Mark } from './acp/steps'
-import { answeredBy, StepWriter } from './acp/writer'
-import { deliver, respond } from './handback'
+import type { Mark } from '../run/core/steps'
+import { answeredBy, StepWriter } from '../run/core/writer'
+import { deliver, respond } from '../run/handback'
+import { type Channel, type Children, spawnMark } from './core/children'
 
 export async function* childRun(
   w: Children,

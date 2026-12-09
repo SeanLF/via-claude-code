@@ -1,6 +1,6 @@
 import type { AgentInfo, SessionMessage, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody } from 'claude-code/testing'
-import type { AgentRecord } from '../hooks/record'
+import type { AgentRecord } from '../hooks/agents/record'
 import type { World } from '../hooks/world'
 
 type TestDollar = Parameters<TestBody>[0]

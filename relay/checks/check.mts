@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { RelayKind } from '../../hooks/acp/wire-relay.ts'
+import type { RelayKind } from '../../hooks/harness/core/wire-relay.ts'
 import { backstop } from '../test/support/backstop.mts'
 import {
   alive,
