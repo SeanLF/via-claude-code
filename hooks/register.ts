@@ -1,5 +1,5 @@
 // biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
-import type { EngineInterface, Register } from 'claude-code'
+import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, Register } from 'claude-code'
 import { AGENTS_SPEC, agentsCall } from './agents/agents'
 import { createRecord, recordOf, updateRecord } from './agents/record'
 import type { Adapter } from './harness/adapter'
@@ -39,35 +39,55 @@ function fromCoordinator(text: string): string | undefined {
 }
 const OPEN = '<teammate-message'
 const CLOSE = '</teammate-message>'
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+const skipSpace = (text: string, from: number): number => {
+  let at = from
+  while (at < text.length && /\s/.test(text[at] as string)) at += 1
+  return at
+}
+
+const quoteAfter = (quote: string, c: string): string => {
+  if (quote) return c === quote ? '' : quote
+  return c === '"' || c === "'" ? c : ''
+}
+
+function tagEnd(text: string, from: number): number {
+  let quote = ''
+  let end = from
+  for (; end < text.length; end += 1) {
+    const c = text[end] as string
+    if (!quote && c === '>') break
+    quote = quoteAfter(quote, c)
+  }
+  return end
+}
+
+const trimmedBody = (body: string): string => body.replace(/^\r?\n/, '').replace(/\r?\n$/, '')
+
+function messageAt(text: string, at: number): { body: string; next: number } | undefined {
+  if (!text.startsWith(OPEN, at) || !/[\s>]/.test(text[at + OPEN.length] ?? '')) return undefined
+  const end = tagEnd(text, at + OPEN.length)
+  const close = text.indexOf(CLOSE, end + 1)
+  if (end >= text.length || close < 0) return undefined
+  return { body: trimmedBody(text.slice(end + 1, close)), next: close + CLOSE.length }
+}
+
+function messagesIn(text: string): string[] | undefined {
+  const inner: string[] = []
+  let at = skipSpace(text, 0)
+  while (at < text.length) {
+    const taken = messageAt(text, at)
+    if (taken === undefined) return undefined
+    inner.push(taken.body)
+    at = skipSpace(text, taken.next)
+  }
+  return inner
+}
+
 export function unwrapped(text: string): string {
   const sent = fromCoordinator(text)
   if (sent !== undefined) return sent
-  const inner: string[] = []
-  let at = 0
-  for (;;) {
-    while (at < text.length && /\s/.test(text[at] as string)) at += 1
-    if (at === text.length) break
-    if (!text.startsWith(OPEN, at) || !/[\s>]/.test(text[at + OPEN.length] ?? '')) return text
-    let quote = ''
-    let end = at + OPEN.length
-    for (; end < text.length; end += 1) {
-      const c = text[end] as string
-      if (quote) quote = c === quote ? '' : quote
-      else if (c === '"' || c === "'") quote = c
-      else if (c === '>') break
-    }
-    const close = text.indexOf(CLOSE, end + 1)
-    if (end >= text.length || close < 0) return text
-    inner.push(
-      text
-        .slice(end + 1, close)
-        .replace(/^\r?\n/, '')
-        .replace(/\r?\n$/, ''),
-    )
-    at = close + CLOSE.length
-  }
-  return inner.length > 0 ? inner.join('\n\n') : text
+  const inner = messagesIn(text)
+  return inner !== undefined && inner.length > 0 ? inner.join('\n\n') : text
 }
 
 const STEP = 'mcp__plugin_via_step__step'
@@ -104,6 +124,68 @@ const modeAsks = (v: { decision: string; rule?: string; hook?: string; setting?:
 
 function handsBack(e: { permissionMode?: string; isTeammate?: boolean; workflow?: unknown; fork?: boolean }): boolean {
   return e.permissionMode === 'auto' && !e.isTeammate && e.workflow === undefined && !e.fork
+}
+
+type Spawn = {
+  world: World
+  e: AgentSpawnInput
+  next: (e: AgentSpawnInput) => Promise<AgentSpawnResult>
+}
+
+type Host = Pick<EngineInterface, 'plugin' | 'session' | 'store' | 'ui'>
+
+async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter, key: string): Promise<AgentSpawnResult> {
+  world.spawns.delete(e.tool_use_id)
+  if (!e.background) {
+    const channel = world.channels.get(key)
+    if (channel) channel.read = true
+    return { deny: "via shows a harness's subagent only as a background agent, and background tasks are off" }
+  }
+  const model = world.channels.get(key)?.model
+  const started = await next({ ...e, model: model ?? adapter.name, ...(model ? { description: `${e.description} · ${model}` } : {}) })
+  if (started.agentId) {
+    world.nested.set(started.agentId, key)
+    world.background.add(started.agentId)
+    await createRecord(world, $, started.agentId, {
+      harness: adapter.name,
+      nested: true,
+      handback: handsBack(e),
+      mode: e.permissionMode ?? 'default',
+      description: e.description,
+    })
+  }
+  return started
+}
+
+async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId: string): Promise<void> {
+  world.seeds.set(agentId, e.prompt)
+  if (e.background) world.background.add(agentId)
+  else world.background.delete(agentId)
+  const terms = { harness: adapter.name, handback: handsBack(e), mode: e.permissionMode ?? 'default' }
+  const cwd = await $.session.cwd().catch(() => undefined)
+  const kept = await recordOf(world, $, agentId)
+  if (kept !== undefined && !kept.rebuilt)
+    await updateRecord(world, $, agentId, { ...terms, description: e.description || kept.description, cwd: kept.cwd ?? cwd })
+  else await createRecord(world, $, agentId, { ...terms, description: e.description, cwd })
+}
+
+async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter | undefined): Promise<AgentSpawnResult> {
+  const { world, e, next } = spawn
+  const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
+  const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
+  const started = await next(
+    adapter && choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,
+  )
+  if (started.agentId && adapter) await keepSpawn(spawn, $, adapter, started.agentId)
+  return started
+}
+
+async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
+  const { world, e } = spawn
+  const [plugin, name = ''] = (e.subagentType ?? '').split(':')
+  const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
+  const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
+  return adapter && key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter)
 }
 
 // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
@@ -201,53 +283,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-  on('agent.spawn', async ($, e, next) => {
-    const [plugin, name = ''] = (e.subagentType ?? '').split(':')
-    const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-    const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
-    if (adapter && key !== undefined) {
-      world.spawns.delete(e.tool_use_id)
-      if (!e.background) {
-        const channel = world.channels.get(key)
-        if (channel) channel.read = true
-        return { deny: "via shows a harness's subagent only as a background agent, and background tasks are off" }
-      }
-      const model = world.channels.get(key)?.model
-      const started = await next({ ...e, model: model ?? adapter.name, ...(model ? { description: `${e.description} · ${model}` } : {}) })
-      if (started.agentId) {
-        world.nested.set(started.agentId, key)
-        world.background.add(started.agentId)
-        await createRecord(world, $, started.agentId, {
-          harness: adapter.name,
-          nested: true,
-          handback: handsBack(e),
-          mode: e.permissionMode ?? 'default',
-          description: e.description,
-        })
-      }
-      return started
-    }
-    const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
-    const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
-    const started = await next(
-      adapter && choice
-        ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) }
-        : e,
-    )
-    if (started.agentId && adapter) {
-      world.seeds.set(started.agentId, e.prompt)
-      if (e.background) world.background.add(started.agentId)
-      else world.background.delete(started.agentId)
-      const terms = { harness: adapter.name, handback: handsBack(e), mode: e.permissionMode ?? 'default' }
-      const cwd = await $.session.cwd().catch(() => undefined)
-      const kept = await recordOf(world, $, started.agentId)
-      if (kept !== undefined && !kept.rebuilt)
-        await updateRecord(world, $, started.agentId, { ...terms, description: e.description || kept.description, cwd: kept.cwd ?? cwd })
-      else await createRecord(world, $, started.agentId, { ...terms, description: e.description, cwd })
-    }
-    return started
-  })
+  on('agent.spawn', ($, e, next) => spawned({ world, e, next }, $))
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
