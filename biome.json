@@ -29,16 +29,38 @@
       "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off", "noMisleadingCharacterClass": "off" } } }
     },
     {
-      "includes": ["hooks/acp/**"],
+      "includes": ["hooks/acp/**", "!hooks/acp/render.ts", "!hooks/acp/spec.ts"],
       "linter": {
         "rules": {
           "style": {
             "noRestrictedImports": {
               "level": "error",
               "options": {
+                "paths": {
+                  "claude-code": "hooks/acp is the core: it speaks its own step types (hooks/acp/step.ts); Claude Code's types stay in the edge."
+                },
                 "patterns": [
-                  { "group": ["../*"], "message": "hooks/acp is the generic ACP client: it imports only 'claude-code' and its own files." }
+                  { "group": ["../*"], "message": "hooks/acp is the core: it imports none of via's code, only its own files." },
+                  {
+                    "group": ["claude-code/*"],
+                    "message": "hooks/acp is the core: it speaks its own step types (hooks/acp/step.ts); Claude Code's types stay in the edge."
+                  }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["hooks/acp/render.ts", "hooks/acp/spec.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [{ "group": ["../*"], "message": "hooks/acp is the core: it imports none of via's code, only its own files." }]
               }
             }
           }

@@ -1,9 +1,9 @@
-import type { Timer, TurnStepChunk, TurnStepResult, TurnUsage } from 'claude-code'
 import type { Question } from './norm'
 import { NO_OUTPUT } from './render'
+import type { StepChunk, StepResult, StepUsage, Timer } from './step'
 
 export type Mark =
-  | { kind: 'call-start'; id: string; input: CallInput; usage: TurnUsage | null }
+  | { kind: 'call-start'; id: string; input: CallInput; usage: StepUsage | null }
   | { kind: 'call-end'; id: string; output: string; failed: boolean }
   | { kind: 'question-closed'; id: string }
   | { kind: 'spawn'; child: string; type: string; title: string; prompt?: string }
@@ -11,12 +11,12 @@ export type Mark =
 export type Send = Extract<Mark, { kind: 'send' }>
 export type CallInput = { kind: string; title: string; path?: string; question?: Question }
 
-type Item = TurnStepChunk | Mark
-type Life = { k: 'running' } | { k: 'ended'; result: TurnStepResult }
+type Item = StepChunk | Mark
+type Life = { k: 'running' } | { k: 'ended'; result: StepResult }
 
 export type Job = {
   readonly turnId: string
-  readonly gen: AsyncGenerator<Item, TurnStepResult>
+  readonly gen: AsyncGenerator<Item, StepResult>
   readonly abort: AbortController
   readonly log: Item[]
   readonly taken: Set<number>
@@ -27,12 +27,12 @@ export type Job = {
   pulling?: Promise<void>
 }
 
-export function startJob(turnId: string, run: (signal: AbortSignal) => AsyncGenerator<Item, TurnStepResult>): Job {
+export function startJob(turnId: string, run: (signal: AbortSignal) => AsyncGenerator<Item, StepResult>): Job {
   const abort = new AbortController()
   return { turnId, gen: run(abort.signal), abort, log: [], taken: new Set(), owed: [], cursor: 0, life: { k: 'running' }, count: 0 }
 }
 
-export function jobResult(job: Job): TurnStepResult | undefined {
+export function jobResult(job: Job): StepResult | undefined {
   return job.life.k === 'ended' ? job.life.result : undefined
 }
 
@@ -71,7 +71,7 @@ export const CHILD_CALL = 'toolu_via_child_'
 export const STEP_CALL = 'toolu_step_'
 export const SEND_CALL = 'toolu_via_send_'
 
-function ended(turnId: string): TurnStepResult {
+function ended(turnId: string): StepResult {
   return { turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
 }
 
@@ -179,7 +179,7 @@ export async function* pump(
   e: { turnId: string; index: number; agentId?: string },
   signal: AbortSignal,
   wait: () => Promise<void>,
-): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+): AsyncGenerator<StepChunk, StepResult> {
   const unlend = lend(job, signal)
   const blocks = new Map<number, number>()
   const block = (index: number) => {
