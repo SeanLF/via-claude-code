@@ -36,6 +36,7 @@ function isHeader(line: string, adapter: PromptAdapter): boolean {
   return ALIAS_LINE.exec(line)?.[1] === adapter.name
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function promptOf(text: string, adapter: PromptAdapter): PromptSpec {
   const lines = text.trimStart().split('\n')
   let end = 0
@@ -87,6 +88,7 @@ export function promptOf(text: string, adapter: PromptAdapter): PromptSpec {
   return help ? { prompt, help } : { prompt, ...asked }
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function helpOf(adapter: HelpAdapter, models: readonly string[]): string {
   const name = adapter.name
   const shown = models.slice(0, LISTED)

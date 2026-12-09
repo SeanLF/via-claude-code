@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import { spawn } from 'node:child_process'
 import {
   appendFileSync,
@@ -297,6 +298,7 @@ const listen = (handlers: Inbox) => {
   let lines = 0
   const inbox = process.env.RELAY_INBOX
   if (inbox)
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
     setInterval(() => {
       if (!existsSync(inbox)) return
       const text = readFileSync(inbox, 'utf8')

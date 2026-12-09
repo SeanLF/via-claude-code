@@ -57,6 +57,7 @@ export function closeOpen(s: RunState, why: string): Mark[] {
   return marks
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export function take(s: RunState, c: RunPorts, event: Norm): (StepChunk | Mark)[] {
   switch (event.k) {
     case 'message':

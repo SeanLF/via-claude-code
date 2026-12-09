@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import { cap } from '../../harness/core/events'
 import type { Question } from '../../harness/core/norm'
 import { advance, oweAt, oweNow, type Reading, reading, take } from './reading'
@@ -196,6 +197,9 @@ function next(job: Job): Item | undefined {
   return item
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function* pump(
   w: Steps,
   job: Job,
@@ -313,6 +317,8 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
 
 export const CALL_HOLD_MS = 15 * 60_000
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function answerCall(
   w: Steps,
   toolUseId: string | undefined,

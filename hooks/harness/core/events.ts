@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import { isRecord } from '../../shared/json'
 import { unhidden } from '../../shared/text'
 import type { Ask, Norm, Question } from './norm'
@@ -49,6 +50,7 @@ export function diffOf(path: string, oldText: string, newText: string): string {
 const sized = (bytes: number) =>
   bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function blockText(block: unknown, from: string): string {
   if (!isRecord(block)) return ''
   if (block.type === 'text') return typeof block.text === 'string' ? block.text : ''
@@ -213,6 +215,7 @@ const appended = (before: Uint8Array | undefined, more: Uint8Array): Uint8Array 
   return all.slice(-TERMINAL_BYTES)
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 function sessionEvents(cwdOf: () => string, from: string) {
   let context = 0
   let speaking: string | undefined
@@ -253,6 +256,8 @@ function sessionEvents(cwdOf: () => string, from: string) {
         terminals.set(item.terminalId, (terminals.get(item.terminalId) ?? new Set()).add(call))
   }
   const terminalsOf = (call: string) => [...terminals].flatMap(([terminal, owners]) => (owners.has(call) ? [terminal] : []))
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
   const read = (u: SessionUpdate, report: Record<string, unknown> = {}): Norm[] => {
     const cwd = cwdOf()
     switch (u.sessionUpdate) {
@@ -438,6 +443,7 @@ const SHOWN: ReadonlySet<string> = new Set(['message', 'text', 'thinking', 'plan
 const ENDS: readonly RelayKind[] = ['interrupted', 'error', 'done']
 const unknownKind = (_: never): Norm[] => []
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
   let live = false
   let working = false
@@ -467,6 +473,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       .map((block) => blockText(block, from))
       .filter(Boolean)
       .join('')
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   const keep = (u: Extract<SessionUpdate, { sessionUpdate: 'session_message' | 'session_message_chunk' }>, session: string) => {
     kept = true
     if (typeof u.messageId !== 'string') return
@@ -485,6 +492,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
     }
     if (!m.said) waiting.add(key)
   }
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   const flush = (): Norm[] => {
     const out: Norm[] = []
     for (const key of waiting) {
@@ -518,6 +526,7 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
       ...(why ? [{ k: 'unfinished', why } as const] : []),
     ]
   }
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   const relayLine = (e: Heard): Norm[] => {
     if (!ENDS.includes(e.relay)) moving = new Set()
     switch (e.relay) {
@@ -557,6 +566,8 @@ export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
         return unknownKind(e)
     }
   }
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
   const read = (line: string): Norm[] => {
     let e: unknown
     try {

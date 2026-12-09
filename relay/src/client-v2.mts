@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import { readFileSync } from 'node:fs'
 import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type { AskedCall, Driver } from './relay.mts'
@@ -26,6 +27,7 @@ const asked = (request: acp.RequestPermissionRequest): AskedCall => {
   return { title: request.title }
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export const connectV2: Driver = async (shell) => {
   const { out, fail, end, reason, cwd, prompt, forget } = shell
   let sessionId: string | undefined
@@ -66,6 +68,7 @@ export const connectV2: Driver = async (shell) => {
       acp.methods.client.elicitation.create,
       (ctx) => shell.elicit(ctx.params, ctx.signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse,
     )
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const notification = ctx.params
       out(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
@@ -94,6 +97,8 @@ export const connectV2: Driver = async (shell) => {
         check()
       }
     })
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+    // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
     .connectWith(stream, async (ctx) => {
       const init = await ctx
         .request(acp.methods.agent.initialize, {
@@ -183,6 +188,7 @@ export const connectV2: Driver = async (shell) => {
       const running = configOptions.find((o) => o.configId === 'model')
       const forModel =
         running && 'currentValue' in running && typeof running.currentValue === 'string' ? ` for ${running.currentValue}` : ''
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
       const setOption = async (configId: string, value: unknown) => {
         if (typeof value !== 'string') fail(`${configId} must be a string`)
         const option = configOptions.find((o) => o.configId === configId)

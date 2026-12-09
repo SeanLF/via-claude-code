@@ -39,6 +39,7 @@ async function handbackOf($: Engine, agentId: string, record: AgentRecord): Prom
   return record.handback || (await handbackAsked($, agentId))
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 async function foundAbove(
   $: Engine,
   folder: string,
@@ -70,6 +71,7 @@ async function readOnlyGuard($: Engine, adapter: Adapter): Promise<Readonly<Reco
   return (listed?.exitCode === 0 ? guard.env(listed.stdout) : undefined) ?? guard.why
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function* replay(
   w: World,
   $: Engine,
@@ -87,6 +89,7 @@ async function* replay(
   return yield* respond(e, textChunks(said), said)
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function* nestedStep(
   w: World,
   $: Engine,
@@ -141,6 +144,9 @@ export async function* turnStep(w: World, $: Engine, e: Step, next: Parameters<S
   return yield* pump(w, started, e, next.signal, joining($, agentId, e.turnId))
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function* begin(
   w: World,
   adapter: Adapter,

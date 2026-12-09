@@ -50,6 +50,7 @@ function titleOf(tool: string, args: Record<string, unknown>): string {
   }
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 function outputOf(tool: string, args: Record<string, unknown>, result: unknown, failed: boolean, cwd: string): string {
   const r = isRecord(result) ? result : {}
   const path = relative(text(args.path), cwd)
@@ -119,10 +120,13 @@ export const pi = {
     env: { PI_INBOX: inbox ?? '' },
     input: prompt,
   }),
+  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
   events: () => {
     let cwd = ''
     const args = new Map<string, Record<string, unknown>>()
     let compactions = 0
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+    // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
     return (line): Norm[] => {
       const raw = parse(line)
       if (raw?.type === 'session' && typeof raw.cwd === 'string') cwd = raw.cwd.replace(/\/+$/, '')

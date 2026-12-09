@@ -81,6 +81,7 @@ export function drawGroup(props: RenderPropsOf['ToolGroup']): RenderElement {
   }
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function drawCall(props: RenderPropsOf['ToolUse']): RenderElement {
   const input = (typeof props.input === 'object' && props.input !== null ? props.input : {}) as {
     kind?: unknown

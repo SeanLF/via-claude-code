@@ -121,6 +121,7 @@ const closeMessages = (session: Session) => {
   Object.assign(session.open, noneOpen())
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export function translator(): Translator {
   const sessions = new Map<string, Session>()
 
@@ -163,6 +164,7 @@ export function translator(): Translator {
     ...(u.rawOutput != null && { rawOutput: u.rawOutput }),
   })
 
+  // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
   const translate = (n: v1.SessionNotification, session: Session): v2.UpdateSessionNotification[] => {
     const u = n.update
     const say = (update: v2.SessionUpdate, report?: { readonly [key: string]: unknown } | null): v2.UpdateSessionNotification[] => [

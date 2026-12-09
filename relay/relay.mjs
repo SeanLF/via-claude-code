@@ -14935,15 +14935,18 @@ var connectV1 = async (shell) => {
       queue.push(text);
     };
     let extensionSteers = Promise.resolve();
-    const steerByExtension = (text) => extensionSteers = extensionSteers.then(async () => {
-      if (!busy || interrupt !== void 0) return void queue.push(text);
-      const r = await ctx.request("_session/steering", prompted(text)).catch((error2) => refused(text, error2));
-      if (r === void 0) return;
-      if (r.outcome === "injected") return void out2({ relay: "steered" });
-      if (r.outcome === "startedNewTurn") await ctx.notify(methods2.agent.session.cancel, { sessionId }).catch(() => {
-      });
-      queue.push(text);
-    });
+    const steerByExtension = (text) => (
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+      extensionSteers = extensionSteers.then(async () => {
+        if (!busy || interrupt !== void 0) return void queue.push(text);
+        const r = await ctx.request("_session/steering", prompted(text)).catch((error2) => refused(text, error2));
+        if (r === void 0) return;
+        if (r.outcome === "injected") return void out2({ relay: "steered" });
+        if (r.outcome === "startedNewTurn") await ctx.notify(methods2.agent.session.cancel, { sessionId }).catch(() => {
+        });
+        queue.push(text);
+      })
+    );
     const steerByPrompt = async (text) => {
       const r = await ctx.request(methods2.agent.session.prompt, prompted(text)).catch((error2) => refused(text, error2));
       if (r === void 0 || r.stopReason === "cancelled") return;

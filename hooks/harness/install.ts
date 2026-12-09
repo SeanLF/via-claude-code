@@ -60,6 +60,7 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
   const done = `${dir}/${INSTALLED}`
   let installing = w.installs.get(dir)
   if (!installing) {
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
     installing = (async () => {
       const flags = ['--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']
       let argv: string[]

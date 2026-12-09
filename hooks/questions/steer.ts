@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import type { EngineInterface, MatchedHook, Timer } from 'claude-code'
 import type { Ask, Question } from '../harness/adapter'
 import type { InboxLine } from '../harness/core/wire-relay'
@@ -75,6 +76,7 @@ export function undeliveredNotice(inbox: Inbox | undefined, steered: number, nam
 
 type SendHook = MatchedHook<'tool.call', { tool: 'SendMessage' }>
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export async function sendMessage(w: World, $: Parameters<SendHook>[0], e: Parameters<SendHook>[1], next: Parameters<SendHook>[2]) {
   const to = typeof e.to === 'string' ? e.to : undefined
   const message = typeof e.message === 'string' ? e.message : undefined
@@ -121,6 +123,8 @@ export function typed(content: readonly unknown[]): string {
 const VERB: Record<string, string> = { execute: 'run', edit: 'edit', delete: 'delete', move: 'move', fetch: 'fetch', read: 'read' }
 const shown = (text: string) => unhidden(text.replace(/\r?\n/g, ' ⏎ ')).trim()
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function answerAsk(
   $: Pick<EngineInterface, 'ui' | 'fs'>,
   inboxes: Map<string, Inbox>,
@@ -146,6 +150,7 @@ export async function answerAsk(
   await answered($, inboxes, agentId, inbox, { answer: ask.id, optionId })
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function answered($: Pick<EngineInterface, 'fs'>, inboxes: Map<string, Inbox>, agentId: string, inbox: Inbox, line: InboxLine) {
   if (inboxes.get(agentId) !== inbox) return
   inbox.lines = [...inbox.lines, JSON.stringify(line)]
@@ -276,6 +281,7 @@ type Outcome = { reply: Reply } | { hand: { why: string; handed: Asked[]; conten
 const NO_ONE = 'no one can be asked in this session'
 const ASKS = 3
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 async function fromPerson($: Pick<EngineInterface, 'ui'>, w: Asking, plan: Plan, stop: AbortSignal): Promise<Outcome> {
   if (!w.interactive) return plan.offer ? { hand: { why: NO_ONE, handed: plan.asked, content: {} } } : { reply: CANCEL }
   let note = ''
@@ -302,6 +308,8 @@ async function fromPerson($: Pick<EngineInterface, 'ui'>, w: Asking, plan: Plan,
 const isQuestion = (q: unknown): q is Question =>
   isRecord(q) && typeof q.id === 'string' && typeof q.message === 'string' && (q.mode === 'form' || q.mode === 'url')
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function answerQuestion(
   $: Pick<EngineInterface, 'fs' | 'ui' | 'agent'>,
   w: Pick<World, 'calls' | 'inboxes' | 'jobs' | 'handed' | 'records'> & Asking,
@@ -360,6 +368,7 @@ export async function answerQuestion(
   return { result: saidOf(reply) }
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function answerHanded(
   $: Pick<EngineInterface, 'fs'>,
   w: Pick<World, 'inboxes' | 'handed' | 'jobs'>,

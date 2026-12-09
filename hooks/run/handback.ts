@@ -32,6 +32,7 @@ export async function handbackAsked($: Pick<EngineInterface, 'session'>, agentId
   return Array.isArray(rows) && rows.some((m) => m.role === 'user' && m.text.includes(HANDBACK_TOOL))
 }
 
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function* deliver(
   name: string,
   e: { turnId: string; index: number },

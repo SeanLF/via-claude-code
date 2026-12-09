@@ -31,6 +31,7 @@ export const put = (channel: Channel, item: Queued) => {
   channel.wake?.()
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function route(w: Children, agentId: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Mark[] {
   const key = (session: string) => `${agentId}/${session}`
   const id = event.k === 'child' ? event.id : event.child

@@ -59,6 +59,7 @@ export function optionsOf(a: Asked, offer: boolean): string[] {
   return labels.length < 2 ? [...labels, DECLINE] : labels
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function planOf(q: Question, harness: string, offer: boolean): Plan | undefined {
   if (q.mode !== 'form') return undefined
   const schema = q.requestedSchema
@@ -89,6 +90,7 @@ export function planOf(q: Question, harness: string, offer: boolean): Plan | und
   const asked = fields.filter((f) => !sinks.has(f.name))
   if (asked.length === 0 || asked.length > MAX_QUESTIONS) return undefined
   const titles = new Set<string>()
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   const plan: Asked[] = asked.map(({ field, ...f }, i) => {
     const title = typeof field.title === 'string' && field.title ? field.title : ''
     const description = typeof field.description === 'string' ? field.description : ''
@@ -126,6 +128,7 @@ export function shownOf(plan: Plan, note = ''): Shown[] {
 }
 
 type Value = { value?: unknown; text?: string } | { error: string }
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 function fieldValue(a: Asked, said: string): Value {
   const text = said.trim()
   const label = (l: string) => l.toLowerCase()
@@ -176,6 +179,7 @@ function put(content: Record<string, unknown>, a: Asked, v: { value?: unknown; t
 
 export function readAnswers(plan: Plan, answers: Readonly<Record<string, unknown>>, shown: Shown[]): Read {
   const read: Read = { content: {}, handed: [], errors: [] }
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   plan.asked.forEach((a, i) => {
     const said = answers[shown[i]?.question ?? a.title]
     const text = typeof said === 'string' ? said : Array.isArray(said) ? said.join(', ') : ''
@@ -226,6 +230,7 @@ export function handoffText(o: { harness: string; to: string; why: string; hande
   const lines = [
     `The ${o.harness} agent "${o.to}" needs an answer to its harness's question${one ? '' : 's'}: ${o.why}.`,
     '',
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
     ...o.handed.flatMap((a, i) => {
       const how =
         a.kind === 'text'

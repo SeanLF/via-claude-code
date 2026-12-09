@@ -12,6 +12,7 @@ const CAPABILITIES: acp.ClientCapabilities = {
 }
 const JSON_RPC_INTERNAL_ERROR = -32603
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export const connectV1: Driver = async (shell) => {
   const { out, fail, end, reason, cwd, prompt, forget } = shell
   let busy = false
@@ -41,6 +42,8 @@ export const connectV1: Driver = async (shell) => {
       for (const notification of toV2.update(ctx.params))
         out(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
     })
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+    // biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
     .connectWith(acp.ndJsonStream(shell.output, shell.input), async (ctx) => {
       const init = await ctx.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
@@ -103,6 +106,7 @@ export const connectV1: Driver = async (shell) => {
       } catch {
         fail('RELAY_OPTIONS is not a JSON object')
       }
+      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
       const configure = async (session: { configOptions?: acp.SessionConfigOption[] | null }, first: boolean) => {
         if (modeId)
           await ctx
@@ -119,6 +123,7 @@ export const connectV1: Driver = async (shell) => {
         const running = configOptions.find((o) => o.id === 'model')
         const forModel =
           running && 'currentValue' in running && typeof running.currentValue === 'string' ? ` for ${running.currentValue}` : ''
+        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
         const setOption = async (configId: string, value: unknown) => {
           if (typeof value !== 'string') fail(`${configId} must be a string`)
           const option = configOptions.find((o) => o.id === configId)
@@ -178,6 +183,7 @@ export const connectV1: Driver = async (shell) => {
       }
       let extensionSteers: Promise<void> = Promise.resolve()
       const steerByExtension = (text: string) =>
+        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
         (extensionSteers = extensionSteers.then(async () => {
           if (!busy || interrupt !== undefined) return void queue.push(text)
           const r = await ctx

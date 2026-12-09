@@ -4,6 +4,8 @@ import { answeredBy, StepWriter } from '../run/core/writer'
 import { deliver, respond } from '../run/handback'
 import { type Channel, type Children, spawnMark } from './core/children'
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function* childRun(
   w: Children,
   agentId: string,

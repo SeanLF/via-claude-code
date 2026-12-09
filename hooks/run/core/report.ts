@@ -5,6 +5,7 @@ import { answeredBy, type StepWriter } from './writer'
 export type Totals = { -readonly [K in keyof Usage]: Usage[K] }
 export type Finished = { signed: string; usage: StepUsage | null; chunks: StepChunk[] }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function finish(args: {
   readonly name: string
   readonly requested: () => string | undefined

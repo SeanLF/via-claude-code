@@ -40,6 +40,8 @@ type Opening = { command: string; note?: string } | { why: string }
 
 type Services = Map<string, Promise<boolean>>
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 async function opening($: Engine, w: World, agentId: string, record: AgentRecord, services: Services = new Map()): Promise<Opening> {
   const adapter = w.adapters.get(record.harness)
   if (adapter === undefined) return { why: `via no longer drives ${record.harness}.` }
@@ -98,6 +100,8 @@ async function list($: Engine, w: World): Promise<string> {
 type Outcome = { result: string; isError?: true }
 const failed = (result: string): Outcome => ({ result, isError: true })
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 async function forget($: Engine, w: World, agentId: string, record: AgentRecord): Promise<Outcome> {
   const adapter = w.adapters.get(record.harness)
   if (adapter === undefined) return failed(`via no longer drives ${record.harness}, so it cannot delete this agent's session.`)

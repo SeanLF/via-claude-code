@@ -8,6 +8,7 @@ export default function (pi: ExtensionAPI) {
   pi.on('session_start', (_event, ctx) => {
     if (!path || timer) return
     offset = 0
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
     timer = setInterval(() => {
       if (!existsSync(path)) return
       const text = readFileSync(path, 'utf8')

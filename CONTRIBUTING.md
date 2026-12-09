@@ -36,6 +36,10 @@
 - The core speaks its own step and feed types (`run/core/step.ts`); `tests/host-types.test.ts` keeps them and Claude Code's assignable, checked by `pnpm validate`.
 - What crosses a process boundary is a contract: the relay's lines and the inbox (`wire-relay.ts`; the relay checks each inbox line with zod), ACP and pi's events (`checks/sdk.ts`, run by `pnpm check:types`, checks `harness/core/wire.ts` against the ACP SDK and `pi-wire.ts` against pi's; the SDK checks what an agent sends against its own schemas), and Claude Code's step types. The hooks read the relay's lines through `Unchecked<>`, each field `unknown` until read: the plugin has no runtime dependencies (`package.json` lists none), so no schema library.
 
+## Size and complexity
+
+Source (`hooks/`, `relay/src/`, `mcp/`, `pi-extension/`) meets Biome's limits at their documented defaults: cognitive complexity 15, 50 lines per function and 300 per file (blank lines not counted), 4 parameters. Tests don't: a test is one scenario read top to bottom. Code over a limit when the limits were set carries a `biome-ignore` naming #97, ranked there by churn and complexity; fixing one deletes its ignore, and a new one needs a reason of its own. Lint holds new functions and files to the limits; a marked one can still grow, so don't add to it.
+
 ## Tests
 
 - TypeScript, type-checked with the code (CI too); fixtures typed against the ACP SDK.

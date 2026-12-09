@@ -1,3 +1,4 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import type { EngineInterface, Register } from 'claude-code'
 import { AGENTS_SPEC, agentsCall } from './agents/agents'
 import { createRecord, recordOf, updateRecord } from './agents/record'
@@ -38,6 +39,7 @@ function fromCoordinator(text: string): string | undefined {
 }
 const OPEN = '<teammate-message'
 const CLOSE = '</teammate-message>'
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
 export function unwrapped(text: string): string {
   const sent = fromCoordinator(text)
   if (sent !== undefined) return sent
@@ -104,6 +106,7 @@ function handsBack(e: { permissionMode?: string; isTeammate?: boolean; workflow?
   return e.permissionMode === 'auto' && !e.isTeammate && e.workflow === undefined && !e.fork
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export const register: Register = (on, options) => {
   const asked = options.timeoutMinutes
   const world: World = {
@@ -198,6 +201,7 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
   on('agent.spawn', async ($, e, next) => {
     const [plugin, name = ''] = (e.subagentType ?? '').split(':')
     const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined

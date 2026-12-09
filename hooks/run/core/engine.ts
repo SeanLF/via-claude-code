@@ -33,6 +33,8 @@ export type EngineInput = {
   readonly signal: AbortSignal
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
 export async function* engine(feed: Feed, host: EngineHost, input: EngineInput): AsyncGenerator<StepChunk | Mark, RunResult> {
   const s = runState(input.block, input.session)
   const c = input.ports
