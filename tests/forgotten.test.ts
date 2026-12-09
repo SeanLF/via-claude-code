@@ -1,5 +1,5 @@
-import { expect, type TestBody, test } from 'claude-code/testing'
-import { arrange, expectPiSpawn, lines, ROOT, run, type Spawn, STEP, split } from './helpers'
+import { expect, mock, type TestBody, test } from 'claude-code/testing'
+import { agentStore, arrange, ENV, expectPiSpawn, lines, ROOT, run, type Spawn, STEP, split } from './helpers'
 
 type On = Parameters<TestBody>[1]
 
@@ -106,4 +106,21 @@ test('a handback agent forgotten in another session hands back the forgotten ans
   expect(spawns).toHaveLength(1)
 
   expect(store.held.has('agent:a1')).toBe(false)
+})
+
+test('resuming an agent forgotten in another session does not write its record back to the store', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on)
+  forgottenStore(on, store.held)
+  on('session.cwd', () => ({ value: '/work' }))
+  on('agent.spawn', () => ({ model: 'gpt', agentId: 'c1' }))
+  const spawn = { tool_use_id: 'toolu_1', subagentType: 'via:codex', prompt: 'go', description: 'd' }
+  const engine = { provider: { plugin: 'engine', tier: 'core' }, parentModel: 'haiku', background: true, fork: false } as const
+  await $.agent.spawn({ ...spawn, ...engine })
+  store.seed('c1', { harness: 'codex', session: 'cs-1' })
+  await $.agent.spawn({ ...spawn, ...engine, resume: 'c1' } as never)
+  store.held.delete('agent:c1')
+  store.held.set('forgotten-ids', ['c1'])
+  await $.agent.spawn({ ...spawn, ...engine, resume: 'c1' } as never)
+  expect(store.held.has('agent:c1')).toBe(false)
 })

@@ -107,7 +107,13 @@ export function updateRecord(world: Records, $: Store, agentId: string, change: 
   Object.assign(held, change)
   if (held.rebuilt || held.forgotten) return Promise.resolve()
   const snapshot = stored(held)
-  return persist(world, $, () => $.store.set(keyOf(agentId), snapshot))
+  return persist(world, $, async () => {
+    if (await forgottenElsewhere(world, $, agentId)) {
+      held.forgotten = true
+      return
+    }
+    await $.store.set(keyOf(agentId), snapshot)
+  })
 }
 
 export async function freshRecord(world: Records, $: Store, agentId: string): Promise<AgentRecord | undefined> {
