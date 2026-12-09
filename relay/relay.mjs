@@ -15783,6 +15783,7 @@ var ask = (call, options) => {
     title: call.title || known?.title || call.fallbackTitle || "",
     kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
+    ...typeof raw?.message === "string" && raw.message ? { message: raw.message.length > 500 ? `${raw.message.slice(0, 500)}\u2026` : raw.message } : {},
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
   return new Promise(

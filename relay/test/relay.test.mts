@@ -424,6 +424,23 @@ test('with RELAY_POLICY=ask the request reaches the plugin as an ask, and its an
   assert.equal(answer(run.events), 'chose allow_once')
 })
 
+test('a permission request carrying rawInput.message prints that message, capped at 500 characters', async () => {
+  const box = sandbox()
+  const run = startRelay({
+    agent,
+    prompt: 'hi',
+    cwd: box.work,
+    env: { FAKE_ASK: '1', FAKE_ASK_MESSAGE: 'm'.repeat(600), RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
+  })
+  await run.until((line) => relayEvent([line], 'ask') !== undefined)
+  const ask = relayEvent(run.events, 'ask')
+  assert.ok(ask)
+  assert.equal(get(ask, 'message'), `${'m'.repeat(500)}…`)
+  send(box.inbox, { answer: ask.id, optionId: 'allow_once' })
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.equal(answer(run.events), 'chose allow_once')
+})
+
 test('a permission request that names its tool call by id alone shows that call', async () => {
   const b = sandbox()
   const run = startRelay({

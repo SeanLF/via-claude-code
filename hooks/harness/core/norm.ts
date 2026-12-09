@@ -41,6 +41,7 @@ export type Ask = {
   readonly title: string
   readonly kind: string
   readonly command?: string
+  readonly message?: string
   readonly options: readonly { readonly optionId: string; readonly name: string; readonly kind: string }[]
 }
 

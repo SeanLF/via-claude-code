@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { type Asking, type Pending, showQuestions } from '../hooks/questions/steer'
+import type { Ask } from '../hooks/harness/adapter'
+import { type Asking, answerAsk, type Inbox, type Pending, showQuestions } from '../hooks/questions/steer'
 
 import {
   agentInfo,
@@ -318,6 +319,115 @@ test('an interrupt that lands after pi finished keeps the answer and names the i
   expect(result.answer).toContain('all done')
   expect(result.answer).toContain('Not delivered before pi finished')
   expect(result.answer).toContain('too late')
+})
+
+async function answeredAsk(ask: Ask, harness: string, answer: string) {
+  const inbox: Inbox = { name: harness, path: `${DATA}/inbox/${harness}-a1.jsonl`, files: `${DATA}/files/${harness}-a1`, lines: [] }
+  const inboxes = new Map([['a1', inbox]])
+  const shown: { question: string; labels: string[] }[] = []
+  const writes: Write[] = []
+  const dollar = {
+    ui: {
+      notify: async () => undefined,
+      ask: async (question: string, labels: readonly string[]) => {
+        shown.push({ question, labels: [...labels] })
+        return answer
+      },
+    },
+    fs: {
+      write: async (path: string, text: string) => {
+        writes.push({ path, text })
+        return undefined
+      },
+    },
+  } as never
+  await answerAsk(dollar, { inboxes, agentId: 'a1', inbox, ask, harness })
+  return { shown, writes }
+}
+
+test('a pi confirm with a message asks with that message under its title', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-1',
+      title: 'Delete the staging database',
+      kind: 'other',
+      message: 'It removes every staging table.\nThis cannot be undone.',
+      options: [
+        { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'no', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'Yes',
+  )
+  expect(asked.shown).toEqual([
+    {
+      question: 'pi asks: Delete the staging database?\n\nIt removes every staging table. ⏎ This cannot be undone.',
+      labels: ['Yes', 'No'],
+    },
+  ])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-1', optionId: 'yes' }))
+})
+
+test('a pi select shows every choice by name and the second choice picked goes back', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-2',
+      title: 'Choose an environment',
+      kind: 'other',
+      options: [
+        { optionId: 'choice-0', name: 'staging', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'prod', kind: 'allow_once' },
+        { optionId: 'choice-2', name: 'dev', kind: 'allow_once' },
+      ],
+    },
+    'pi',
+    'prod',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['staging', 'prod', 'dev'])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-2', optionId: 'choice-1' }))
+})
+
+test('a pi select of six shows three choices and Deny, and a typed fifth name picks that choice', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-3',
+      title: 'Choose an environment',
+      kind: 'other',
+      options: [
+        { optionId: 'choice-0', name: 'alpha', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'beta', kind: 'allow_once' },
+        { optionId: 'choice-2', name: 'gamma', kind: 'allow_once' },
+        { optionId: 'choice-3', name: 'delta', kind: 'allow_once' },
+        { optionId: 'choice-4', name: 'epsilon', kind: 'allow_once' },
+        { optionId: 'choice-5', name: 'zeta', kind: 'allow_once' },
+      ],
+    },
+    'pi',
+    '  EPSILON  ',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['alpha', 'beta', 'gamma', 'Deny'])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-3', optionId: 'choice-4' }))
+})
+
+test("a codex-style ask still shows its first allow and its deny in today's words", async () => {
+  const asked = await answeredAsk(
+    {
+      id: '7-k1-1',
+      title: 'Run command',
+      kind: 'execute',
+      command: 'rm -rf build',
+      options: [
+        { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'approved-for-session', name: 'Always', kind: 'allow_always' },
+        { optionId: 'abort', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'codex',
+    'Yes',
+  )
+  expect(asked.shown).toEqual([{ question: 'codex wants to run `rm -rf build`. Allow it?', labels: ['Yes', 'No'] }])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-1', optionId: 'approved' }))
 })
 
 test('a dialog whose question the harness closed is answered at once with no answers, though the person never answered', async () => {

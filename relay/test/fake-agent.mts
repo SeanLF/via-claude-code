@@ -225,7 +225,13 @@ await acp
         toolCall:
           process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1' || process.env.FAKE_ASK_OTHER_SESSION === '1'
             ? { toolCallId: 'ask-1', status: 'pending' }
-            : { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+            : {
+                toolCallId: 'ask-1',
+                title: 'rm -rf build',
+                kind: 'execute',
+                status: 'pending',
+                ...(process.env.FAKE_ASK_MESSAGE ? { rawInput: { method: 'confirm', message: process.env.FAKE_ASK_MESSAGE } } : {}),
+              },
         options: [
           { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
           { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },

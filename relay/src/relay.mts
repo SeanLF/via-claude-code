@@ -222,7 +222,7 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
   if (policy === 'deny' || !process.env.RELAY_INBOX) return choose(options, 'reject_once')
   const id = `${RUN}-${++asks}`
   const known = call.sessionId === undefined ? undefined : toolCalls.known(call.sessionId, call.toolCallId)
-  const raw = (call.rawInput ?? known?.rawInput) as { command?: unknown } | undefined
+  const raw = (call.rawInput ?? known?.rawInput) as { command?: unknown; message?: unknown } | undefined
   out({
     relay: 'ask',
     id,
@@ -233,6 +233,9 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
       : Array.isArray(raw?.command)
         ? { command: raw.command.join(' ') }
         : {}),
+    ...(typeof raw?.message === 'string' && raw.message
+      ? { message: raw.message.length > 500 ? `${raw.message.slice(0, 500)}…` : raw.message }
+      : {}),
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind })),
   })
   return new Promise<Picked>((resolve) =>
