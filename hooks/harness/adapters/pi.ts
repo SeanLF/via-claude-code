@@ -84,43 +84,43 @@ function outputOf(done: Finished): string {
   return tool === 'bash' ? tail(output, 2000) : cap(output, 2000)
 }
 
-type PiHandlers = { [K in PiEvent['type']]: (e: Extract<PiEvent, { type: K }>) => Norm[] }
+type PiHandlers = { [K in PiEvent['type']]: (event: Extract<PiEvent, { type: K }>) => Norm[] }
 
 const messageStart = (e: Extract<PiEvent, { type: 'message_start' }>): Norm[] =>
   e.message?.role === 'assistant' ? [{ k: 'message' }, { k: 'model', name: `${e.message.provider}/${e.message.model}` }] : []
 
-function messageEnd(e: Extract<PiEvent, { type: 'message_end' }>): Norm[] {
-  if (e.message?.role === 'user') return [{ k: 'steered' }]
-  if (e.message?.role !== 'assistant') return []
-  const messageUsage = e.message.usage
+function messageEnd(event: Extract<PiEvent, { type: 'message_end' }>): Norm[] {
+  if (event.message?.role === 'user') return [{ k: 'steered' }]
+  if (event.message?.role !== 'assistant') return []
+  const messageUsage = event.message.usage
   const usage = {
     input: messageUsage?.input ?? 0,
     cacheRead: messageUsage?.cacheRead ?? 0,
     cacheWrite: messageUsage?.cacheWrite ?? 0,
     output: messageUsage?.output ?? 0,
   }
-  return e.message.stopReason === 'error'
+  return event.message.stopReason === 'error'
     ? [
         { k: 'usage', usage },
-        { k: 'error', message: e.message.errorMessage ?? 'unknown error' },
+        { k: 'error', message: event.message.errorMessage ?? 'unknown error' },
       ]
     : [{ k: 'usage', usage }]
 }
 
-function messageUpdate(e: Extract<PiEvent, { type: 'message_update' }>): Norm[] {
-  const assistantEvent = e.assistantMessageEvent
+function messageUpdate(event: Extract<PiEvent, { type: 'message_update' }>): Norm[] {
+  const assistantEvent = event.assistantMessageEvent
   if (assistantEvent?.type === 'text_delta' && typeof assistantEvent.delta === 'string') return [{ k: 'text', t: assistantEvent.delta }]
   if (assistantEvent?.type === 'thinking_delta' && typeof assistantEvent.delta === 'string')
     return [{ k: 'thinking', t: assistantEvent.delta }]
   return []
 }
 
-function compactionEnd(e: Extract<PiEvent, { type: 'compaction_end' }>, id: string): Norm[] {
-  const result = e.result
-  const why = e.reason === 'threshold' ? undefined : e.reason
+function compactionEnd(event: Extract<PiEvent, { type: 'compaction_end' }>, id: string): Norm[] {
+  const result = event.result
+  const why = event.reason === 'threshold' ? undefined : event.reason
   const output = result
     ? compactionOutput({ before: result.tokensBefore, after: result.estimatedTokensAfter, why, summary: result.summary })
-    : e.errorMessage || (e.aborted ? 'Stopped.' : 'pi could not compact.')
+    : event.errorMessage || (event.aborted ? 'Stopped.' : 'pi could not compact.')
   return [{ k: 'called', id, output, failed: result === undefined }]
 }
 
@@ -140,20 +140,25 @@ function piEvents() {
   let cwd = ''
   const args = new Map<string, Record<string, unknown>>()
   let compactions = 0
-  const toolStart = (e: Extract<PiEvent, { type: 'tool_execution_start' }>): Norm[] => {
-    const given = isRecord(e.args) ? e.args : {}
-    const tool = text(e.toolName)
-    if (typeof e.toolCallId !== 'string') return [{ k: 'tool', t: `\n▸ ${clip(`${tool}: ${JSON.stringify(given)}`)}\n` }]
-    args.set(e.toolCallId, given)
-    return [toolCall(e.toolCallId, tool, given, cwd)]
+  const toolStart = (event: Extract<PiEvent, { type: 'tool_execution_start' }>): Norm[] => {
+    const given = isRecord(event.args) ? event.args : {}
+    const tool = text(event.toolName)
+    if (typeof event.toolCallId !== 'string') return [{ k: 'tool', t: `\n▸ ${clip(`${tool}: ${JSON.stringify(given)}`)}\n` }]
+    args.set(event.toolCallId, given)
+    return [toolCall(event.toolCallId, tool, given, cwd)]
   }
-  const toolEnd = (e: Extract<PiEvent, { type: 'tool_execution_end' }>): Norm[] => {
-    if (typeof e.toolCallId !== 'string') return []
-    const given = args.get(e.toolCallId) ?? {}
-    args.delete(e.toolCallId)
-    const failed = e.isError === true
+  const toolEnd = (event: Extract<PiEvent, { type: 'tool_execution_end' }>): Norm[] => {
+    if (typeof event.toolCallId !== 'string') return []
+    const given = args.get(event.toolCallId) ?? {}
+    args.delete(event.toolCallId)
+    const failed = event.isError === true
     return [
-      { k: 'called', id: e.toolCallId, output: outputOf({ tool: text(e.toolName), args: given, result: e.result, failed, cwd }), failed },
+      {
+        k: 'called',
+        id: event.toolCallId,
+        output: outputOf({ tool: text(event.toolName), args: given, result: event.result, failed, cwd }),
+        failed,
+      },
     ]
   }
   const handlers: PiHandlers = {
@@ -172,7 +177,7 @@ function piEvents() {
     const raw = parse(line)
     if (raw?.type === 'session' && typeof raw.cwd === 'string') cwd = raw.cwd.replace(/\/+$/, '')
     if (raw === undefined || !Object.hasOwn(handlers, raw.type as string)) return []
-    const handle = handlers[(raw as PiEvent).type] as (e: PiEvent) => Norm[]
+    const handle = handlers[(raw as PiEvent).type] as (event: PiEvent) => Norm[]
     return handle(raw as PiEvent)
   }
 }

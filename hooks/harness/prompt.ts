@@ -41,25 +41,25 @@ const unknownKey = (adapter: PromptAdapter) =>
 
 type Held = { readonly key: string; readonly value: string; readonly label: string }
 
-function configWhy(h: Held, adapter: PromptAdapter): string | undefined {
-  return adapter.options ? undefined : `${h.label} is not supported: ${adapter.name} takes no config options.`
+function configWhy(held: Held, adapter: PromptAdapter): string | undefined {
+  return adapter.options ? undefined : `${held.label} is not supported: ${adapter.name} takes no config options.`
 }
 
-function thinkingWhy(h: Held, adapter: PromptAdapter): string | undefined {
-  if (adapter.thinking.length === 0) return `${h.label} is not supported: ${adapter.name} takes no thinking level.`
-  if (adapter.thinking !== 'offered' && !adapter.thinking.includes(h.value))
-    return `${h.label} must be one of ${adapter.thinking.join(', ')}; got ${JSON.stringify(h.value)}.`
+function thinkingWhy(held: Held, adapter: PromptAdapter): string | undefined {
+  if (adapter.thinking.length === 0) return `${held.label} is not supported: ${adapter.name} takes no thinking level.`
+  if (adapter.thinking !== 'offered' && !adapter.thinking.includes(held.value))
+    return `${held.label} must be one of ${adapter.thinking.join(', ')}; got ${JSON.stringify(held.value)}.`
   return undefined
 }
 
-function toolsWhy(h: Held, adapter: PromptAdapter): string | undefined {
+function toolsWhy(held: Held, adapter: PromptAdapter): string | undefined {
   if (adapter.readOnly === 'none') return `${adapter.name} cannot enforce read-only tools, so a tools line is refused.`
-  if (adapter.tools && !adapter.tools.includes(h.value))
-    return `${h.label} must be one of ${adapter.tools.join(', ')}; got ${JSON.stringify(h.value)}.`
+  if (adapter.tools && !adapter.tools.includes(held.value))
+    return `${held.label} must be one of ${adapter.tools.join(', ')}; got ${JSON.stringify(held.value)}.`
   return undefined
 }
 
-const WHY: Partial<Record<PromptKey, (h: Held, adapter: PromptAdapter) => string | undefined>> = {
+const WHY: Partial<Record<PromptKey, (held: Held, adapter: PromptAdapter) => string | undefined>> = {
   config: configWhy,
   thinking: thinkingWhy,
   tools: toolsWhy,
@@ -72,24 +72,24 @@ function heldOf(line: string, adapter: PromptAdapter): Held {
   return { key, value: neutral?.[2] ?? alias?.[3] ?? '', label: neutral ? key : `${adapter.name}-${key}` }
 }
 
-function whyRefused(h: Held, adapter: PromptAdapter): string | undefined {
-  if (!Object.hasOwn(VALUE, h.key)) return unknownKey(adapter)
-  if (!VALUE[h.key as PromptKey].test(h.value))
-    return h.key === 'config'
+function whyRefused(held: Held, adapter: PromptAdapter): string | undefined {
+  if (!Object.hasOwn(VALUE, held.key)) return unknownKey(adapter)
+  if (!VALUE[held.key as PromptKey].test(held.value))
+    return held.key === 'config'
       ? 'expected <option>=<value>, such as fast-mode=on, or <option>= to drop it.'
       : 'expected one whitespace-free value.'
-  return WHY[h.key as PromptKey]?.(h, adapter)
+  return WHY[held.key as PromptKey]?.(held, adapter)
 }
 
 type Asked = Omit<PromptSpec, 'prompt' | 'error' | 'help'>
 
-function keep(asked: Asked, h: Held): void {
-  if (h.key === 'config') {
-    const at = h.value.indexOf('=')
-    asked.config = { ...asked.config, [h.value.slice(0, at)]: h.value.slice(at + 1) }
-  } else if (h.key === 'thinking') asked.thinking ??= h.value
-  else if (h.key === 'tools') asked.tools ??= h.value
-  else asked.model ??= h.value
+function keep(asked: Asked, held: Held): void {
+  if (held.key === 'config') {
+    const at = held.value.indexOf('=')
+    asked.config = { ...asked.config, [held.value.slice(0, at)]: held.value.slice(at + 1) }
+  } else if (held.key === 'thinking') asked.thinking ??= held.value
+  else if (held.key === 'tools') asked.tools ??= held.value
+  else asked.model ??= held.value
 }
 
 function headerEnd(lines: readonly string[], adapter: PromptAdapter): number {

@@ -22,10 +22,13 @@ export const unfinished = (stopReason: unknown) => (typeof stopReason === 'strin
 
 const tokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
-export function compactionOutput(c: { before?: number; after?: number; why?: string; summary?: string }): string {
-  const sizes = c.before !== undefined ? `${tokens(c.before)}${c.after !== undefined ? ` → ${tokens(c.after)}` : ''} tokens` : ''
-  const head = [sizes, c.why].filter(Boolean).join(' · ')
-  return [head, c.summary?.trim()].filter(Boolean).join('\n\n')
+export function compactionOutput(compaction: { before?: number; after?: number; why?: string; summary?: string }): string {
+  const sizes =
+    compaction.before !== undefined
+      ? `${tokens(compaction.before)}${compaction.after !== undefined ? ` → ${tokens(compaction.after)}` : ''} tokens`
+      : ''
+  const head = [sizes, compaction.why].filter(Boolean).join(' · ')
+  return [head, compaction.summary?.trim()].filter(Boolean).join('\n\n')
 }
 
 export const diffRows = (path: string, changed: string[]) =>
@@ -118,9 +121,9 @@ export function partsOf(content: unknown, cwd: string, from: string): string[] {
   return parts
 }
 
-export function outputOf(u: { readonly content?: unknown; readonly rawOutput?: unknown }, cwd: string, from: string): string {
-  const parts = partsOf(u.content, cwd, from)
-  const raw = u.rawOutput
+export function outputOf(update: { readonly content?: unknown; readonly rawOutput?: unknown }, cwd: string, from: string): string {
+  const parts = partsOf(update.content, cwd, from)
+  const raw = update.rawOutput
   if (parts.length === 0 && raw !== undefined && raw !== null) {
     if (typeof raw === 'string') parts.push(raw)
     else if (isRecord(raw) && typeof raw.output === 'string') parts.push(raw.output)
@@ -149,9 +152,9 @@ export function noticeText(title: unknown, description: unknown, severity: unkno
   return `${severityLabel(severity)}${head}${detail}`
 }
 
-export function ask(e: Extract<Heard, { relay: 'ask' }>): Ask | undefined {
-  if (typeof e.id !== 'string' || !Array.isArray(e.options)) return undefined
-  const options = e.options
+export function ask(event: Extract<Heard, { relay: 'ask' }>): Ask | undefined {
+  if (typeof event.id !== 'string' || !Array.isArray(event.options)) return undefined
+  const options = event.options
     .filter(isRecord)
     .map((o): Unchecked<AskOption> => o)
     .flatMap((o) =>
@@ -160,10 +163,10 @@ export function ask(e: Extract<Heard, { relay: 'ask' }>): Ask | undefined {
         : [],
     )
   return {
-    id: e.id,
-    title: typeof e.title === 'string' ? e.title : '',
-    kind: typeof e.kind === 'string' ? e.kind : 'other',
-    ...(typeof e.command === 'string' ? { command: e.command } : {}),
+    id: event.id,
+    title: typeof event.title === 'string' ? event.title : '',
+    kind: typeof event.kind === 'string' ? event.kind : 'other',
+    ...(typeof event.command === 'string' ? { command: event.command } : {}),
     options,
   }
 }
@@ -187,23 +190,23 @@ function shownSchema(value: unknown, key = ''): unknown {
   return shown
 }
 
-export function question(e: Extract<Heard, { relay: 'question' }>): Question | undefined {
-  if (typeof e.id !== 'string' || typeof e.message !== 'string') return undefined
-  const message = unhidden(e.message)
-  if (e.mode === 'url') {
+export function question(event: Extract<Heard, { relay: 'question' }>): Question | undefined {
+  if (typeof event.id !== 'string' || typeof event.message !== 'string') return undefined
+  const message = unhidden(event.message)
+  if (event.mode === 'url') {
     let host: string
     try {
-      const url = new URL(String(e.url))
+      const url = new URL(String(event.url))
       if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
       host = url.host
     } catch {
       return undefined
     }
-    return typeof e.url === 'string' && typeof e.elicitationId === 'string'
-      ? { id: e.id, message: `${message} (opens ${host})`, mode: 'url', url: e.url, elicitationId: e.elicitationId }
+    return typeof event.url === 'string' && typeof event.elicitationId === 'string'
+      ? { id: event.id, message: `${message} (opens ${host})`, mode: 'url', url: event.url, elicitationId: event.elicitationId }
       : undefined
   }
-  return e.mode === 'form' && isRecord(e.requestedSchema)
-    ? { id: e.id, mode: 'form', message, requestedSchema: shownSchema(e.requestedSchema) as Record<string, unknown> }
+  return event.mode === 'form' && isRecord(event.requestedSchema)
+    ? { id: event.id, mode: 'form', message, requestedSchema: shownSchema(event.requestedSchema) as Record<string, unknown> }
     : undefined
 }

@@ -30,7 +30,7 @@ export type SessionInput = { readonly update: SessionUpdate; readonly cwd: strin
 
 export type Update<K extends SessionUpdate['sessionUpdate']> = Extract<SessionUpdate, { sessionUpdate: K }>
 type Handlers = {
-  [K in SessionUpdate['sessionUpdate']]?: (s: SessionState, u: Update<K>, cwd: string, report: Record<string, unknown>) => Norm[]
+  [K in SessionUpdate['sessionUpdate']]?: (state: SessionState, update: Update<K>, cwd: string, report: Record<string, unknown>) => Norm[]
 }
 
 export function sessionState(from: string): SessionState {
@@ -80,11 +80,11 @@ const chunkText = (state: SessionState, content: unknown) => {
   return isRecord(content) && content.type !== 'text' && block ? `\n${block}\n` : block
 }
 
-const speak = (s: SessionState, id: string, text: string): Norm[] => {
+const speak = (state: SessionState, id: string, text: string): Norm[] => {
   if (!text) return []
   const out: Norm[] = []
-  if (id !== s.speaking) {
-    s.speaking = id
+  if (id !== state.speaking) {
+    state.speaking = id
     out.push({ k: 'message' })
   }
   out.push({ k: 'text', t: text })
@@ -103,62 +103,62 @@ const refer = (state: SessionState, call: string, items: unknown) => {
 const terminalsOf = (s: SessionState, call: string) =>
   [...s.terminals].flatMap(([terminal, owners]) => (owners.has(call) ? [terminal] : []))
 
-const agentMessageChunk = (s: SessionState, u: Update<'agent_message_chunk'>): Norm[] => {
-  const text = chunkText(s, u.content)
-  if (typeof u.messageId !== 'string' || !text) return []
-  s.spoken.add(u.messageId)
-  return speak(s, u.messageId, text)
+const agentMessageChunk = (state: SessionState, update: Update<'agent_message_chunk'>): Norm[] => {
+  const text = chunkText(state, update.content)
+  if (typeof update.messageId !== 'string' || !text) return []
+  state.spoken.add(update.messageId)
+  return speak(state, update.messageId, text)
 }
 
-const agentMessage = (s: SessionState, u: Update<'agent_message'>): Norm[] => {
-  if (typeof u.messageId !== 'string' || s.spoken.has(u.messageId)) return []
-  const text = (Array.isArray(u.content) ? u.content : []).map((content) => chunkText(s, content)).join('')
+const agentMessage = (state: SessionState, update: Update<'agent_message'>): Norm[] => {
+  if (typeof update.messageId !== 'string' || state.spoken.has(update.messageId)) return []
+  const text = (Array.isArray(update.content) ? update.content : []).map((content) => chunkText(state, content)).join('')
   if (!text) return []
-  s.spoken.add(u.messageId)
-  return speak(s, u.messageId, text)
+  state.spoken.add(update.messageId)
+  return speak(state, update.messageId, text)
 }
 
-const agentThoughtChunk = (s: SessionState, u: Update<'agent_thought_chunk'>): Norm[] => {
-  const text = thoughtText(u.content)
-  if (typeof u.messageId !== 'string' || !text) return []
-  s.thought.add(u.messageId)
+const agentThoughtChunk = (state: SessionState, update: Update<'agent_thought_chunk'>): Norm[] => {
+  const text = thoughtText(update.content)
+  if (typeof update.messageId !== 'string' || !text) return []
+  state.thought.add(update.messageId)
   return [{ k: 'thinking', t: text }]
 }
 
-const agentThought = (s: SessionState, u: Update<'agent_thought'>): Norm[] => {
-  if (typeof u.messageId !== 'string' || s.thought.has(u.messageId)) return []
-  const text = (Array.isArray(u.content) ? u.content : []).map(thoughtText).join('')
+const agentThought = (state: SessionState, update: Update<'agent_thought'>): Norm[] => {
+  if (typeof update.messageId !== 'string' || state.thought.has(update.messageId)) return []
+  const text = (Array.isArray(update.content) ? update.content : []).map(thoughtText).join('')
   if (!text) return []
-  s.thought.add(u.messageId)
+  state.thought.add(update.messageId)
   return [{ k: 'thinking', t: text }]
 }
 
-const toolCallContentChunk = (s: SessionState, u: Update<'tool_call_content_chunk'>, cwd: string): Norm[] => {
-  if (typeof u.toolCallId !== 'string' || s.ended.has(u.toolCallId)) return []
-  const id = u.toolCallId
-  refer(s, id, [u.content])
-  const before = s.streamed.get(id) ?? s.reported.get(id) ?? ''
-  const more = before.length >= STREAMED_CHARS ? '' : partsOf([u.content], cwd, s.from).join('\n')
-  s.streamed.set(id, more ? (before ? `${before}\n${more}` : more) : before)
+const toolCallContentChunk = (state: SessionState, update: Update<'tool_call_content_chunk'>, cwd: string): Norm[] => {
+  if (typeof update.toolCallId !== 'string' || state.ended.has(update.toolCallId)) return []
+  const id = update.toolCallId
+  refer(state, id, [update.content])
+  const before = state.streamed.get(id) ?? state.reported.get(id) ?? ''
+  const more = before.length >= STREAMED_CHARS ? '' : partsOf([update.content], cwd, state.from).join('\n')
+  state.streamed.set(id, more ? (before ? `${before}\n${more}` : more) : before)
   return []
 }
 
-const terminalUpdate = (s: SessionState, u: Update<'terminal_update'>): Norm[] => {
-  if (typeof u.terminalId !== 'string') return []
-  const terminal = u.terminalId
-  const snapshot = isRecord(u.output) ? u.output.data : undefined
-  if (u.output === null) s.terminalBytes.delete(terminal)
-  if (typeof snapshot === 'string') s.terminalBytes.set(terminal, appended(undefined, bytesOf(snapshot)))
-  const code = isRecord(u.exitStatus) ? u.exitStatus.exitCode : undefined
-  if (u.exitStatus === null) s.terminalExit.delete(terminal)
-  if (typeof code === 'number') s.terminalExit.set(terminal, code)
+const terminalUpdate = (state: SessionState, update: Update<'terminal_update'>): Norm[] => {
+  if (typeof update.terminalId !== 'string') return []
+  const terminal = update.terminalId
+  const snapshot = isRecord(update.output) ? update.output.data : undefined
+  if (update.output === null) state.terminalBytes.delete(terminal)
+  if (typeof snapshot === 'string') state.terminalBytes.set(terminal, appended(undefined, bytesOf(snapshot)))
+  const code = isRecord(update.exitStatus) ? update.exitStatus.exitCode : undefined
+  if (update.exitStatus === null) state.terminalExit.delete(terminal)
+  if (typeof code === 'number') state.terminalExit.set(terminal, code)
   return []
 }
 
-const terminalOutputChunk = (s: SessionState, u: Update<'terminal_output_chunk'>): Norm[] => {
-  if (typeof u.terminalId !== 'string') return []
-  const terminal = u.terminalId
-  s.terminalBytes.set(terminal, appended(s.terminalBytes.get(terminal), bytesOf(u.data)))
+const terminalOutputChunk = (state: SessionState, update: Update<'terminal_output_chunk'>): Norm[] => {
+  if (typeof update.terminalId !== 'string') return []
+  const terminal = update.terminalId
+  state.terminalBytes.set(terminal, appended(state.terminalBytes.get(terminal), bytesOf(update.data)))
   return []
 }
 
@@ -191,21 +191,21 @@ const noteContent = (state: SessionState, id: string, call: Update<'tool_call_up
   if (now) state.reported.set(id, now)
 }
 
-const callOf = (s: SessionState, id: string, cwd: string): Norm => {
-  const path = s.paths.get(id)
+const callOf = (state: SessionState, id: string, cwd: string): Norm => {
+  const path = state.paths.get(id)
   return {
     k: 'call',
     id,
-    kind: s.kinds.get(id) ?? 'other',
-    title: clip(relative(s.titles.get(id) ?? 'tool', cwd)),
+    kind: state.kinds.get(id) ?? 'other',
+    title: clip(relative(state.titles.get(id) ?? 'tool', cwd)),
     ...(path ? { path } : {}),
   }
 }
 
-const opened = (s: SessionState, id: string, cwd: string): Norm[] => {
-  if (s.shown.has(id)) return []
-  s.shown.add(id)
-  return [callOf(s, id, cwd)]
+const opened = (state: SessionState, id: string, cwd: string): Norm[] => {
+  if (state.shown.has(id)) return []
+  state.shown.add(id)
+  return [callOf(state, id, cwd)]
 }
 
 const printedBy = (s: SessionState, id: string) =>
@@ -240,34 +240,34 @@ const release = (state: SessionState, id: string) => {
   }
 }
 
-const closed = (s: SessionState, id: string, u: Update<'tool_call_update'>, cwd: string): Norm[] => {
-  s.ended.add(id)
-  const output = outputBy(s, id, u, cwd)
+const closed = (state: SessionState, id: string, update: Update<'tool_call_update'>, cwd: string): Norm[] => {
+  state.ended.add(id)
+  const output = outputBy(state, id, update, cwd)
   const called: Norm = {
     k: 'called',
     id,
-    output: output || (u.status === 'cancelled' ? 'cancelled' : ''),
-    failed: u.status !== 'completed',
+    output: output || (update.status === 'cancelled' ? 'cancelled' : ''),
+    failed: update.status !== 'completed',
   }
-  s.streamed.delete(id)
-  release(s, id)
+  state.streamed.delete(id)
+  release(state, id)
   return [called]
 }
 
-const toolCallUpdate = (s: SessionState, u: Update<'tool_call_update'>, cwd: string, report: Record<string, unknown>): Norm[] => {
-  if (typeof u.toolCallId !== 'string' || s.ended.has(u.toolCallId)) return []
-  const id = u.toolCallId
-  noteCall(s, id, u)
-  noteOutput(s, id, u, report)
-  noteContent(s, id, u, cwd)
-  if (u.status === 'in_progress') return opened(s, id, cwd)
-  if (u.status === 'completed' || u.status === 'failed' || u.status === 'cancelled')
-    return [...opened(s, id, cwd), ...closed(s, id, u, cwd)]
+const toolCallUpdate = (state: SessionState, update: Update<'tool_call_update'>, cwd: string, report: Record<string, unknown>): Norm[] => {
+  if (typeof update.toolCallId !== 'string' || state.ended.has(update.toolCallId)) return []
+  const id = update.toolCallId
+  noteCall(state, id, update)
+  noteOutput(state, id, update, report)
+  noteContent(state, id, update, cwd)
+  if (update.status === 'in_progress') return opened(state, id, cwd)
+  if (update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled')
+    return [...opened(state, id, cwd), ...closed(state, id, update, cwd)]
   return []
 }
 
-const notice = (_: SessionState, u: Update<'notice'>): Norm[] => {
-  const text = noticeText(u.title, u.description, u.severity)
+const notice = (_: SessionState, update: Update<'notice'>): Norm[] => {
+  const text = noticeText(update.title, update.description, update.severity)
   return text ? [{ k: 'notice', t: text }] : []
 }
 
@@ -276,9 +276,9 @@ const planUpdate = (_: SessionState, u: Update<'plan_update'>): Norm[] =>
 
 type CompactionUpdate = Update<'compaction_summary_chunk' | 'compaction_update'>
 
-const compactionStart = (s: SessionState, id: string): Norm[] => {
-  if (s.compactions.has(id)) return []
-  s.compactions.set(id, { before: s.context, summary: '' })
+const compactionStart = (state: SessionState, id: string): Norm[] => {
+  if (state.compactions.has(id)) return []
+  state.compactions.set(id, { before: state.context, summary: '' })
   return [{ k: 'call', id, kind: 'compact', title: 'conversation' }]
 }
 
@@ -287,30 +287,31 @@ const summaryText = (event: CompactionUpdate) => {
   return blocks.map((b) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
 }
 
-const compactionEnd = (s: SessionState, u: CompactionUpdate, id: string, c: Compaction): Norm[] => {
-  if (u.sessionUpdate !== 'compaction_update' || u.status === 'in_progress' || s.ended.has(id)) return []
-  s.ended.add(id)
-  const failed = u.status !== 'completed'
+const compactionEnd = (state: SessionState, update: CompactionUpdate, id: string, entry: Compaction): Norm[] => {
+  if (update.sessionUpdate !== 'compaction_update' || update.status === 'in_progress' || state.ended.has(id)) return []
+  state.ended.add(id)
+  const failed = update.status !== 'completed'
   const output = failed
-    ? (typeof u.error === 'string' && u.error) || `Compaction ${u.status}.`
-    : compactionOutput({ before: c.before || undefined, summary: c.summary })
+    ? (typeof update.error === 'string' && update.error) || `Compaction ${update.status}.`
+    : compactionOutput({ before: entry.before || undefined, summary: entry.summary })
   return [{ k: 'called', id, output, failed }]
 }
 
-const compaction = (s: SessionState, u: CompactionUpdate): Norm[] => {
-  if (typeof u.compactionId !== 'string') return []
-  const id = `compaction:${u.compactionId}`
-  const started = compactionStart(s, id)
-  const entry = s.compactions.get(id) ?? { before: s.context, summary: '' }
-  const said = summaryText(u)
-  entry.summary = u.sessionUpdate === 'compaction_summary_chunk' ? entry.summary + said : u.summary === undefined ? entry.summary : said
-  return [...started, ...compactionEnd(s, u, id, entry)]
+const compaction = (state: SessionState, update: CompactionUpdate): Norm[] => {
+  if (typeof update.compactionId !== 'string') return []
+  const id = `compaction:${update.compactionId}`
+  const started = compactionStart(state, id)
+  const entry = state.compactions.get(id) ?? { before: state.context, summary: '' }
+  const said = summaryText(update)
+  entry.summary =
+    update.sessionUpdate === 'compaction_summary_chunk' ? entry.summary + said : update.summary === undefined ? entry.summary : said
+  return [...started, ...compactionEnd(state, update, id, entry)]
 }
 
-const usageUpdate = (s: SessionState, u: Update<'usage_update'>): Norm[] => {
-  if (typeof u.used !== 'number') return []
-  s.context = u.used
-  return [{ k: 'usage', usage: { input: u.used, cacheRead: 0, cacheWrite: 0, output: 0 } }]
+const usageUpdate = (state: SessionState, update: Update<'usage_update'>): Norm[] => {
+  if (typeof update.used !== 'number') return []
+  state.context = update.used
+  return [{ k: 'usage', usage: { input: update.used, cacheRead: 0, cacheWrite: 0, output: 0 } }]
 }
 
 const handlers: Handlers = {
@@ -329,11 +330,11 @@ const handlers: Handlers = {
   usage_update: usageUpdate,
 }
 
-export function sessionStep(s: SessionState, input: SessionInput): Norm[] {
+export function sessionStep(state: SessionState, input: SessionInput): Norm[] {
   const update = input.update
   if (!Object.hasOwn(handlers, update.sessionUpdate)) return []
   const handle = handlers[update.sessionUpdate] as
-    | ((s: SessionState, update: SessionUpdate, cwd: string, report: Record<string, unknown>) => Norm[])
+    | ((state: SessionState, update: SessionUpdate, cwd: string, report: Record<string, unknown>) => Norm[])
     | undefined
-  return handle?.(s, update, input.cwd, input.report) ?? []
+  return handle?.(state, update, input.cwd, input.report) ?? []
 }

@@ -67,9 +67,9 @@ export function acpMode(spec: AcpSpec, readOnly: boolean, mode: Mode): AcpMode {
 
 export function acpForget(
   spec: AcpSpec,
-  c: { root: string; session: string; command?: readonly string[] },
+  config: { root: string; session: string; command?: readonly string[] },
 ): { argv: readonly string[]; env: Record<string, string> } {
-  return { argv: relayArgv(c.root, c.command ?? spec.command), env: { RELAY_DELETE: c.session, ...(spec.env ?? {}) } }
+  return { argv: relayArgv(config.root, config.command ?? spec.command), env: { RELAY_DELETE: config.session, ...(spec.env ?? {}) } }
 }
 
 export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {

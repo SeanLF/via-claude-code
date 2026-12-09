@@ -38,10 +38,10 @@ export type Adapter = {
   }
   sessionOf?(agentId: string): string
   readonly forget?: {
-    request(c: { root: string; session: string; installed?: string }): { argv: readonly string[]; env: Record<string, string> }
+    request(config: { root: string; session: string; installed?: string }): { argv: readonly string[]; env: Record<string, string> }
     readonly note?: string
   }
-  start(c: {
+  start(config: {
     choice: Choice
     prompt: string
     session?: string

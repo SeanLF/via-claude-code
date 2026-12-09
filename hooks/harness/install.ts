@@ -49,36 +49,36 @@ type Target = {
 
 const FLAGS = ['--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']
 
-async function prepared($: Engine, t: Target): Promise<string[]> {
-  if (t.latest) {
-    await $.fs.write(`${t.dir}/package.json`, '{ "private": true }\n')
-    return ['npm', 'install', ...FLAGS, `${t.install.package}@latest`]
+async function prepared($: Engine, target: Target): Promise<string[]> {
+  if (target.latest) {
+    await $.fs.write(`${target.dir}/package.json`, '{ "private": true }\n')
+    return ['npm', 'install', ...FLAGS, `${target.install.package}@latest`]
   }
-  for (const file of PINNED) await $.fs.write(`${t.dir}/${file}`, await $.fs.read(`${$.plugin.root}/${t.install.folder}/${file}`))
+  for (const file of PINNED) await $.fs.write(`${target.dir}/${file}`, await $.fs.read(`${$.plugin.root}/${target.install.folder}/${file}`))
   return ['npm', 'ci', ...FLAGS]
 }
 
-async function installed($: Engine, t: Target): Promise<string> {
-  if (!t.latest && (await isFile($, t.done))) return t.entry
-  const argv = await prepared($, t)
+async function installed($: Engine, target: Target): Promise<string> {
+  if (!target.latest && (await isFile($, target.done))) return target.entry
+  const argv = await prepared($, target)
   const ran = await $.process
-    .run(argv, { cwd: t.dir, timeoutMs: 300_000 })
+    .run(argv, { cwd: target.dir, timeoutMs: 300_000 })
     .catch((error: unknown) => ({ exitCode: -1, stderr: String(error) }))
-  if (ran.exitCode !== 0 && t.latest && (await isFile($, t.entry))) return t.entry
+  if (ran.exitCode !== 0 && target.latest && (await isFile($, target.entry))) return target.entry
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim().split('\n').slice(-3).join(' ') || `npm ci exited with ${ran.exitCode}`)
-  if (!t.latest) {
-    await $.fs.write(t.done, '')
-    void prune($, t.root, t.pin)
+  if (!target.latest) {
+    await $.fs.write(target.done, '')
+    void prune($, target.root, target.pin)
   }
-  return t.entry
+  return target.entry
 }
 
-export async function relayReady(w: Installs, $: Engine, adapter: Adapter, latest: boolean): Promise<{ installed?: string } | string> {
-  w.node ??= $.process.run(['node', '-p', "process.versions.node + ' ' + process.features.typescript"], { timeoutMs: 15_000 }).then(
+export async function relayReady(world: Installs, $: Engine, adapter: Adapter, latest: boolean): Promise<{ installed?: string } | string> {
+  world.node ??= $.process.run(['node', '-p', "process.versions.node + ' ' + process.features.typescript"], { timeoutMs: 15_000 }).then(
     (r) => (r.exitCode === 0 ? r.stdout.trim() : undefined),
     () => undefined,
   )
-  const [version, typescript] = (await w.node)?.split(' ') ?? []
+  const [version, typescript] = (await world.node)?.split(' ') ?? []
   if (typescript !== 'strip' && typescript !== 'transform')
     return `via needs a Node that runs TypeScript by default, 22.18 or later (23.6 or later on Node 23), on PATH to run ${adapter.name}${version ? `, not ${version}` : ''}. Install a current Node LTS and restart Claude Code.`
   const install = adapter.relay?.install
@@ -94,15 +94,15 @@ export async function relayReady(w: Installs, $: Engine, adapter: Adapter, lates
   const dir = `${root}/${latest ? 'latest' : pin}`
   const entry = `${dir}/${install.entry}`
   const done = `${dir}/${INSTALLED}`
-  let installing = w.installs.get(dir)
+  let installing = world.installs.get(dir)
   if (!installing) {
     installing = installed($, { install, latest, root, dir, entry, done, pin })
-    w.installs.set(dir, installing)
+    world.installs.set(dir, installing)
   }
   return installing.then(
     (installed) => ({ installed }),
     (error: unknown) => {
-      w.installs.delete(dir)
+      world.installs.delete(dir)
       return `${adapter.name} could not install ${latest ? `${name}@latest` : pin} (npm ci): ${String((error as { message?: unknown })?.message ?? error)}`
     },
   )
