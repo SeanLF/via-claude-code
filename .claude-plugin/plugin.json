@@ -30,6 +30,11 @@
     "claude-code": ">=2.1.323"
   },
   "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org"
+    ]
+  },
   "userConfig": {
     "defaultModel": {
       "type": "string",
@@ -59,7 +64,10 @@
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/mcp/step.mts"
-      ]
+      ],
+      "network": {
+        "hosts": []
+      }
     }
   }
 }
