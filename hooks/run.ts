@@ -1,9 +1,8 @@
 import type { EngineInterface, ProcessSpawnRequest, Timer, TurnStepChunk, TurnUsage } from 'claude-code'
 import type { Choice } from '../types'
-import type { Norm } from './acp/norm'
-import { finish, type Totals } from './acp/report'
+import { finish } from './acp/report'
+import { closeOpen, type RunPorts, runState, take } from './acp/run-state'
 import type { Mark } from './acp/steps'
-import { StepWriter } from './acp/writer'
 import type { Adapter, Ask, Mode } from './adapter'
 import { closeChildren, route } from './children'
 import { dataDir } from './data'
@@ -34,117 +33,6 @@ export type RunInput = {
   installed?: string
   models?: readonly string[]
   save(session: string): Promise<void>
-}
-
-type RunState = {
-  readonly writer: StepWriter
-  issued?: string
-  latest: string | undefined
-  answeredBy: string
-  readonly notices: string[]
-  error: string
-  lost: boolean
-  steered: number
-  readonly compacting: Set<string>
-  compacted: boolean
-  readonly asks: Ask[]
-  readonly open: Map<string, string>
-  readonly last: Totals
-}
-type Context = { readonly w: World; readonly agentId: string; readonly adapter: Adapter; readonly type: string; readonly inbox?: Inbox }
-
-const usageOf = (s: RunState, adapter: Adapter): TurnUsage => ({
-  model: s.answeredBy || adapter.name,
-  input_tokens: s.last.input,
-  output_tokens: s.last.output,
-  cache_read_input_tokens: s.last.cacheRead,
-  cache_creation_input_tokens: s.last.cacheWrite,
-})
-
-function closeOpen(s: RunState, why: string): Mark[] {
-  const marks = [...s.open.keys()].map((id): Mark => ({ kind: 'call-end', id, output: why, failed: true }))
-  s.open.clear()
-  return marks
-}
-
-function take(s: RunState, c: Context, event: Norm): (TurnStepChunk | Mark)[] {
-  switch (event.k) {
-    case 'message':
-      s.writer.message()
-      return []
-    case 'session':
-      s.issued = event.id
-      s.latest = event.id
-      return []
-    case 'model':
-      s.answeredBy = event.name
-      return []
-    case 'usage':
-      Object.assign(s.last, event.usage)
-      s.error = ''
-      return []
-    case 'steered':
-      s.steered += 1
-      return []
-    case 'interrupted':
-      if (c.inbox) c.inbox.interrupt = undefined
-      return closeOpen(s, 'interrupted')
-    case 'ask':
-      s.asks.push(event.ask)
-      return []
-    case 'question-closed':
-      return [{ kind: 'question-closed', id: event.id }]
-    case 'question':
-      return [
-        s.writer.call(
-          event.question.id,
-          { kind: 'question', title: event.question.message, question: event.question },
-          usageOf(s, c.adapter),
-        ),
-      ]
-    case 'notice':
-      s.notices.push(event.t)
-      return []
-    case 'error':
-      s.error = `${c.adapter.name}'s model call failed: ${event.message}`
-      return []
-    case 'unfinished':
-      s.error = `${c.adapter.name} did not finish: ${event.why}.`
-      return []
-    case 'lost':
-      s.lost = true
-      return []
-    case 'text':
-      return [s.writer.text(event.t)]
-    case 'thinking':
-      return [s.writer.thinking(event.t)]
-    case 'call': {
-      s.open.set(event.id, event.title)
-      if (event.kind === 'compact') s.compacting.add(event.id)
-      const input = { kind: event.kind, title: event.title, ...(event.path ? { path: event.path } : {}) }
-      return [s.writer.call(event.id, input, usageOf(s, c.adapter))]
-    }
-    case 'plan':
-      return s.writer.plan(event.entries, usageOf(s, c.adapter))
-    case 'called':
-      if (!s.open.delete(event.id)) return []
-      if (s.compacting.has(event.id) && !event.failed) s.compacted = true
-      return [{ kind: 'call-end', id: event.id, output: event.output, failed: event.failed }]
-    case 'child':
-    case 'of': {
-      const marks = route(c.w, c.agentId, c.type, event)
-      if (marks.length > 0) s.writer.boundary()
-      return marks
-    }
-    case 'told':
-      return s.writer.told(event.t)
-    case 'tool':
-      return [s.writer.say(event.t)]
-    default: {
-      const unreachable: never = event
-      return unreachable
-    }
-  }
 }
 
 async function relayed(
@@ -184,21 +72,15 @@ export async function* run(
     mode,
     installed,
   })
-  const s: RunState = {
-    writer: new StepWriter(block),
-    latest: session,
-    answeredBy: '',
-    notices: [],
-    error: '',
-    lost: false,
-    steered: 0,
-    compacting: new Set(),
-    compacted: false,
-    asks: [],
-    open: new Map(),
-    last: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+  const s = runState(block, session)
+  const type = `${$.plugin.name}:${adapter.name}`
+  const c: RunPorts = {
+    name: adapter.name,
+    interrupted: () => {
+      if (inbox) inbox.interrupt = undefined
+    },
+    route: (event) => route(w, agentId, type, event),
   }
-  const c: Context = { w, agentId, adapter, type: `${$.plugin.name}:${adapter.name}`, ...(inbox ? { inbox } : {}) }
   const parse = adapter.events(session)
   const takeLine = (line: string) => parse(line).flatMap((event) => take(s, c, event))
   let buffer = ''
