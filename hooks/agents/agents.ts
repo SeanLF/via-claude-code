@@ -11,7 +11,7 @@ export const AGENTS_TOOL = 'agents'
 export const AGENTS_SPEC = {
   name: AGENTS_TOOL,
   description: [
-    "via's recent agents (Codex, OpenCode, agy and pi runs from Agent calls with a via: type), newest first.",
+    "via's recent agents (Codex, OpenCode, agy, pi and muse runs from Agent calls with a via: type), newest first.",
     "- list: each agent: harness, title, whether it is running (here or in another Claude Code session), and the shell command that opens its session in the harness's own UI (or why it cannot be opened now).",
     '- open (agent): that command alone. Run it in a terminal pane for the person to watch or take over; via opens nothing.',
     "- forget (agent): deletes the agent's harness session and via's record of it, once the person says yes in a dialog. The agent can no longer be resumed.",

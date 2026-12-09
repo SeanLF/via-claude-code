@@ -2,6 +2,7 @@ import type { AgentSpawnInput, SessionMessage } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { agy } from '../hooks/harness/adapters/agy'
 import { codex } from '../hooks/harness/adapters/codex'
+import { muse } from '../hooks/harness/adapters/muse'
 import { opencode } from '../hooks/harness/adapters/opencode'
 import { pi } from '../hooks/harness/adapters/pi'
 import { helpOf } from '../hooks/harness/prompt'
@@ -103,6 +104,9 @@ test('each harness lists its models in its own order, model ids only', () => {
   expect(pi.catalogue.ids(table)).toEqual(['openrouter/cohere/north:free'])
   expect(agy.catalogue.ids('gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n')).toEqual(['gemini-3.8-flash-high', ''])
   expect(opencode.catalogue.ids('opencode/beam-free\nopenrouter/x/y\n')).toEqual(['opencode/beam-free', 'openrouter/x/y', ''])
+  expect(muse.catalogue.ids('muse-ember-1.1\nmuse-spark-1.3\n')).toEqual(['muse-ember-1.1', 'muse-spark-1.3'])
+  expect(muse.catalogue.preferred?.pick('{"model":"muse-spark-1.3"}')).toBe('muse-spark-1.3')
+  expect(muse.catalogue.preferred?.pick('not json')).toBeUndefined()
 })
 
 const SOL = JSON.stringify({ models: [{ slug: 'gpt-6.1-sol', visibility: 'list', priority: 1 }] })
