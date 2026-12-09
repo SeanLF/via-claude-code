@@ -1,0 +1,194 @@
+import type { EngineInterface, On } from 'claude-code'
+import { AGENTS_SPEC, agentsCall } from './agents/agents'
+import { updateRecord } from './agents/record'
+import { HARNESSES } from './harness/harnesses'
+import { cachedModels, refreshModels } from './harness/models'
+import { descriptionOf } from './harness/prompt'
+import { waitChild } from './nested/core/children'
+import { answerQuestion, awayWait, sendMessage, showQuestions } from './questions/steer'
+import { answerCall, CHILD_CALL, endJob, SEND_CALL, STEP_CALL, waitStep } from './run/core/steps'
+import { respond, textChunks } from './run/handback'
+import { drawCall, drawGroup } from './run/render'
+import { notActivePrompt } from './run/run'
+import { adapterOf, turnStep } from './run/turn'
+import type { World } from './world'
+
+const AGENTS = 'mcp__via__agents'
+const CLAUDE = /claude|opus|sonnet|haiku|fable/i
+const KEPT = 4
+const DROPPED = "Earlier steps of this run were dropped from Claude Code's copy; the harness still has them."
+
+const RAISED = String(1e9)
+export async function sizeWindow($: Pick<EngineInterface, 'env' | 'session'>, main: string): Promise<void> {
+  const now = await $.env.get('CLAUDE_CODE_MAX_CONTEXT_TOKENS')
+  if (now !== undefined && now !== RAISED) return
+  if (!CLAUDE.test(main)) {
+    if (now === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
+    return
+  }
+  if (now === undefined) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', RAISED)
+  const window = await $.session.usage().then(
+    (usage) => String(usage.context.window),
+    () => RAISED,
+  )
+  if (window === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
+}
+
+async function onPath($: Pick<EngineInterface, 'env' | 'fs'>, bin: string): Promise<boolean> {
+  const path = (await $.env.get('PATH')) ?? ''
+  const dirs = path.split(path.includes(';') ? ';' : ':').filter(Boolean)
+  const found = await Promise.all(
+    dirs.flatMap((dir) =>
+      [bin, `${bin}.exe`].map((name) =>
+        $.fs.stat(`${dir}/${name}`).then(
+          (s) => s.kind === 'file',
+          () => false,
+        ),
+      ),
+    ),
+  )
+  return found.includes(true)
+}
+
+const modeAsks = (v: { decision: string; rule?: string; hook?: string; setting?: string; plugin?: string }) =>
+  v.decision === 'ask' && !v.rule && !v.hook && !v.setting && !v.plugin
+
+export function onStarting(on: On, world: World): void {
+  on('engine.create', async (_, e, next) => {
+    const built = await next(e)
+    return {
+      ...built,
+      viaSteps: {
+        wait: ({ agentId, turnId }: { agentId: string; turnId: string }) =>
+          waitStep(world, agentId, turnId, (wake) => built.clock.after(5_000, wake)),
+      },
+      viaChildren: {
+        wait: ({ key }: { key: string }) => waitChild(world, key, (wake) => built.clock.after(5_000, wake)),
+      },
+      viaQuestions: {
+        away: ({ id, ms }: { id: number; ms: number }) => awayWait(world, id, ms, (after, wake) => built.clock.after(after, wake)),
+      },
+    }
+  })
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    world.interactive = e.isInteractive
+    await $.session
+      .model()
+      .then((main) => sizeWindow($, main))
+      .catch(() => undefined)
+    await $.tool
+      .register({ ...AGENTS_SPEC, isDeferred: true })
+      .catch((error: unknown) => $.ui.log(`via could not add its agents tool: ${String(error)}`))
+    for (const adapter of world.adapters.values()) {
+      if (!(await onPath($, adapter.bin))) continue
+      const models = await cachedModels($, adapter, world.defaultModel)
+      void refreshModels($, adapter).catch(() => undefined)
+      await $.agent.register({
+        name: adapter.name,
+        description: descriptionOf(adapter, models),
+        prompt: notActivePrompt(adapter.name),
+        tools: [world.tool, 'Agent', 'SendMessage'],
+        model: adapter.name,
+      })
+    }
+    return started
+  })
+}
+
+export function onChecks(on: On, world: World, step: string): void {
+  on('tool.check', { tool: 'Agent' }, async (_, e, next) => {
+    const verdict = await next(e)
+    const own = e.agentId !== undefined && world.records.has(e.agentId) && e.tool_use_id?.startsWith(CHILD_CALL)
+    return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call for its harness's subagent" } : verdict
+  })
+  on('tool.check', { tool: step as 'Bash' }, async (_, e, next) => {
+    const verdict = await next(e)
+    const own = e.tool_use_id?.startsWith(STEP_CALL) === true && (e.input as { kind?: unknown } | undefined)?.kind === 'question'
+    return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call, asking you the harness's question" } : verdict
+  })
+  on('tool.check', { tool: 'SendMessage' }, async (_, e, next) => {
+    const verdict = await next(e)
+    const own = e.agentId !== undefined && world.records.has(e.agentId) && e.tool_use_id?.startsWith(SEND_CALL) === true
+    return own && modeAsks(verdict) ? { decision: 'allow', reason: "via's own call, handing its harness's question to you" } : verdict
+  })
+}
+
+export function onLifecycle(on: On, world: World): void {
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId === undefined || !(await adapterOf(world, $, e.agentId))) return next(e)
+    if (e.trigger === 'precompute') return { skip: 'via compacts without a summary.' }
+    const from = e.messages.findIndex((m, i) => i >= e.messages.length - KEPT && m.role === 'assistant')
+    const note = { role: 'user' as const, text: DROPPED, toolUses: [] }
+    return { messages: from === -1 ? [note] : [note, ...e.messages.slice(from)] }
+  })
+
+  on('classic.PostModelSwitch', async ($, e, next) => {
+    const done = await next(e)
+    await sizeWindow($, e.to_model).catch(() => undefined)
+    return done
+  })
+
+  on('turn.complete', async (_, e, next) => {
+    world.turns.delete(e.turnId)
+    for (const [agentId, job] of world.jobs) if (job.turnId === e.turnId) endJob(world, agentId)
+    return next(e)
+  })
+}
+
+export function onTools(on: On, world: World, step: string): void {
+  if (HARNESSES.some((adapter) => adapter.steer))
+    on('tool.call', { tool: 'SendMessage' }, async ($, e, next) => sendMessage(world, $, e, next))
+
+  on('tool.call', { tool: step as 'Bash' }, ($, e, next) =>
+    e.tool_use_id !== undefined && world.calls.get(e.tool_use_id)?.question
+      ? answerQuestion($, {
+          w: world,
+          toolUseId: e.tool_use_id,
+          question: (e as { question?: unknown }).question,
+          form: (question) => next({ ...e, question } as typeof e),
+        })
+      : answerCall(world, {
+          toolUseId: e.tool_use_id,
+          signal: next.signal,
+          wait: (agentId, turnId) => $.viaSteps.wait({ agentId, turnId }),
+          now: () => $.clock.now(),
+        }),
+  ).catch(() => ({
+    deny: 'via could not report this harness tool call.',
+  }))
+  on('tool.call', { tool: AGENTS as 'Bash' }, ($, e) => agentsCall($, world, e as { action?: unknown; agent?: unknown }))
+  on('tool.call', { tool: 'AskUserQuestion' }, ($, e, next) => showQuestions(world, $, e, next))
+}
+
+export function onRender(on: On, world: World): void {
+  on('ui.render', { component: 'ToolUse' }, (_, e, next) => (e.props.tool === world.tool ? drawCall(e.props) : next(e)))
+  const others = new Set<string>()
+  on('ui.render', { component: 'ToolGroup' }, (_, e, next) => {
+    const { calls, isCallsOnly, isExpanded } = e.props
+    const ours = calls.length > 0 && calls.every((call) => call.tool === world.tool)
+    const failed = calls.some((call) => call.isErrored || call.isInterrupted)
+    const group = calls[0]?.tool_use_id
+    if (ours && isCallsOnly === false && !failed && group !== undefined) others.add(group)
+    const plain = isCallsOnly === true || (failed && !(group !== undefined && others.has(group)))
+    return !isExpanded && ours && plain ? drawGroup(e.props) : next(e)
+  })
+  on('ui.render', { component: 'ToolResult' }, (_, e, next) => (e.props.tool === world.tool ? { type: 'Box', children: [] } : next(e)))
+}
+
+export function onTurnStep(on: On, world: World): void {
+  on('turn.step', async function* ($, e, next) {
+    return yield* turnStep(world, $, e, next)
+  }).catch(async function* ($, e, next) {
+    const agentId = e.agentId
+    const record = agentId === undefined ? undefined : world.records.get(agentId)
+    const adapter = record === undefined ? undefined : world.adapters.get(record.harness)
+    if (agentId === undefined || !record || !adapter) return yield* next(e)
+    const why = next.error.message ? `${next.error.kind}: ${next.error.message}` : next.error.kind
+    $.ui.log(`via's step for ${adapter.name} failed (${why})`)
+    endJob(world, agentId)
+    const report = `The ${adapter.name}${record.nested ? ' subagent' : ''} failed: via could not render its next step.`
+    if (record.nested && !record.report) await updateRecord(world, $, agentId, { report })
+    return yield* respond(e, textChunks(report), report)
+  })
+}

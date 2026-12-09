@@ -20,8 +20,15 @@ test('a child whose wait fails ends its answer with the failure, never by throwi
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', title: 'List acp' })
   w.nested.set('n1', 'a1/c#1')
   const { result } = await drain(
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, async () => {
-      throw new Error('engine refused the wait')
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: false,
+      wait: async () => {
+        throw new Error('engine refused the wait')
+      },
     }),
   )
   expect(result.stopReason).toBe('end_turn')

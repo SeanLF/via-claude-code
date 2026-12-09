@@ -33,14 +33,9 @@ export async function handbackAsked($: Pick<EngineInterface, 'session'>, agentId
   return Array.isArray(rows) && rows.some((m) => m.role === 'user' && m.text.includes(HANDBACK_TOOL))
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function* deliver(
-  name: string,
-  e: { turnId: string; index: number },
-  block: number,
-  report: string,
-  usage: TurnUsage | null,
-): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+export type DeliverInput = { e: { turnId: string; index: number }; block: number; report: string; usage: TurnUsage | null }
+
+export async function* deliver(name: string, { e, block, report, usage }: DeliverInput): AsyncGenerator<TurnStepChunk, TurnStepResult> {
   const input = { message: report }
   const id = `toolu_${name}_${e.turnId.replace(/[^A-Za-z0-9_]/g, '_')}`
   return yield* respond(

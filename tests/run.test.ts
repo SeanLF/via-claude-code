@@ -664,19 +664,23 @@ test('an Esc that finds the run parked between steps ends the run, so its harnes
   const esc = new AbortController()
   esc.abort()
   expect(
-    await answerCall(
-      w,
-      'toolu_1',
-      esc.signal,
-      () => new Promise<void>(() => {}),
-      () => Promise.resolve(0),
-    ),
+    await answerCall(w, {
+      toolUseId: 'toolu_1',
+      signal: esc.signal,
+      wait: () => new Promise<void>(() => {}),
+      now: () => Promise.resolve(0),
+    }),
   ).toEqual({
     result: 'The harness run ended before this call finished.',
   })
   await Promise.resolve()
   expect(cleaned).toBe(true)
-  const next = pump(w, job, { turnId: 't1', index: 1, agentId: 'a1' }, new AbortController().signal, () => new Promise(() => {}))
+  const next = pump(w, {
+    job,
+    e: { turnId: 't1', index: 1, agentId: 'a1' },
+    signal: new AbortController().signal,
+    wait: () => new Promise(() => {}),
+  })
   let r = await next.next()
   while (!r.done) r = await next.next()
   expect(r.value.stopReason).toBe('end_turn')

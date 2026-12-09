@@ -1,7 +1,24 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
-import { cap } from '../../harness/core/events'
 import type { Question } from '../../harness/core/norm'
-import { advance, oweAt, oweNow, type Reading, reading, take } from './reading'
+import {
+  closedAt,
+  drained,
+  endedBefore,
+  endOf,
+  fail,
+  type Item,
+  type Life,
+  lend,
+  next,
+  over,
+  oweAfterRead,
+  type Pulled,
+  pull,
+  pulled,
+  reason,
+  type Turn,
+  unreadable,
+} from './pull'
+import { oweNow, type Reading, reading, take } from './reading'
 import { NO_OUTPUT, type StepChunk, type StepResult, type StepUsage, type Timer } from './step'
 
 export type Mark =
@@ -12,11 +29,6 @@ export type Mark =
   | { kind: 'send'; to: string; summary: string; message: string; question?: string }
 export type Send = Extract<Mark, { kind: 'send' }>
 export type CallInput = { kind: string; title: string; path?: string; question?: Question }
-
-type Item = StepChunk | Mark
-type Life = { k: 'running' } | Ended
-type Ended = { k: 'ended'; how: 'finished' | 'stopped' | 'failed'; result: StepResult }
-type End = { how: 'finished'; result: StepResult } | { how: 'stopped' } | { how: 'failed'; why: string }
 
 export type Job = {
   readonly turnId: string
@@ -46,10 +58,6 @@ export function owe(job: Job, ...marks: Mark[]): void {
   job.reading = oweNow(job.reading, marks)
 }
 
-function oweAfterRead(job: Job, mark: Mark): void {
-  job.reading = oweAt(job.reading, mark, job.log.length)
-}
-
 type Line = { id: string; send: Send; sent?: true }
 export type Steps<Handed extends Line = Line> = {
   tool: string
@@ -72,88 +80,6 @@ export function dropHanded(w: Pick<Steps, 'handed'>, job: Job | undefined, agent
 export const CHILD_CALL = 'toolu_via_child_'
 export const STEP_CALL = 'toolu_step_'
 export const SEND_CALL = 'toolu_via_send_'
-
-function ended(turnId: string): StepResult {
-  return { turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
-}
-
-const notFollowed = (why: string) => `The harness run could not be followed: ${why}.`
-
-function reason(error: unknown): string {
-  let text = ''
-  try {
-    text = String(error instanceof Error ? error.message : error).trim()
-  } catch {}
-  return cap(text || 'an error with no message', 300)
-}
-
-const endedBefore = (job: Job) =>
-  job.life.k === 'ended' && job.life.how === 'failed' ? job.life.result.answer : 'The harness run ended before this call finished.'
-
-type Pulled = 'read' | 'waited' | { readonly failed: string }
-
-function settle(job: Job, end: End): Ended {
-  if (job.life.k === 'running') {
-    const result =
-      end.how === 'finished'
-        ? end.result
-        : end.how === 'failed'
-          ? { ...ended(job.turnId), answer: notFollowed(end.why) }
-          : ended(job.turnId)
-    job.life = { k: 'ended', how: end.how, result }
-  }
-  if (end.how !== 'finished') {
-    job.abort.abort()
-    void job.gen.return(undefined as never).catch(() => {})
-  }
-  return job.life
-}
-
-function over(job: Job): boolean {
-  if (job.life.k === 'running' && job.abort.signal.aborted) settle(job, { how: 'stopped' })
-  return job.life.k === 'ended'
-}
-
-function fail(job: Job, why: string): string {
-  return settle(job, { how: 'failed', why }).result.answer
-}
-
-function pull(job: Job): Promise<void> {
-  job.pulling ??= job.gen.next().then(
-    (r) => {
-      job.pulling = undefined
-      if (r.done) settle(job, { how: 'finished', result: r.value ?? ended(job.turnId) })
-      else job.log.push(r.value)
-    },
-    (error: unknown) => {
-      job.pulling = undefined
-      if (!over(job)) fail(job, `reading its output failed: ${reason(error)}`)
-      throw error
-    },
-  )
-  return job.pulling
-}
-
-function pulled(job: Job, wait: () => Promise<void>): Promise<Pulled> {
-  return Promise.race([
-    pull(job).then(
-      () => 'read' as const,
-      (error: unknown) => ({ failed: `reading its output failed: ${reason(error)}` }),
-    ),
-    wait().then(
-      () => 'waited' as const,
-      (error: unknown) => ({ failed: `the wait for its output failed: ${reason(error)}` }),
-    ),
-  ])
-}
-
-function endOf(log: readonly Item[], id: string): Extract<Mark, { kind: 'call-end' }> | undefined {
-  return log.findLast((c): c is Extract<Mark, { kind: 'call-end' }> => c.kind === 'call-end' && c.id === id)
-}
-
-function closedAt(log: readonly Item[], id: string, from: number): number {
-  return log.findIndex((c, i) => i >= from && c.kind === 'question-closed' && c.id === id)
-}
 
 export async function waitStep(w: Steps, agentId: string, turnId: string, after: (wake: () => void) => Timer): Promise<void> {
   const job = w.jobs.get(agentId)
@@ -184,22 +110,8 @@ export function endJob(w: Steps, agentId: string): void {
   void job.gen.return(undefined as never).catch(() => {})
 }
 
-function lend(job: Job, signal: AbortSignal): () => void {
-  const forward = () => job.abort.abort()
-  if (signal.aborted) forward()
-  signal.addEventListener('abort', forward, { once: true })
-  return () => signal.removeEventListener('abort', forward)
-}
-
-function next(job: Job): Item | undefined {
-  const { item, reading } = advance(job.reading, job.log)
-  job.reading = reading
-  return item
-}
-
 type Move = { chunks: StepChunk[]; result?: StepResult }
 type Lane = { w: Steps; job: Job; e: Turn; block: (index: number) => number }
-type Turn = { turnId: string; index: number; agentId?: string }
 
 const callId = (prefix: string, turnId: string, count: number) => `${prefix}${turnId.replace(/[^A-Za-z0-9_]/g, '_')}_${count}`
 
@@ -214,19 +126,6 @@ function toolMove(e: Turn, block: number, { id, name, input, usage }: ToolUse): 
     ],
     result: { turnId: e.turnId, index: e.index, answer: '', toolUses: [{ name, input }], stopReason: 'tool_use', usage },
   }
-}
-
-function drained(w: Steps, job: Job, e: Turn): StepResult {
-  if (w.jobs.get(e.agentId ?? '') === job) {
-    w.jobs.delete(e.agentId ?? '')
-    w.handed.delete(e.agentId ?? '')
-  }
-  return { ...(jobResult(job) ?? ended(e.turnId)), turnId: e.turnId, index: e.index }
-}
-
-async function unreadable(job: Job, wait: () => Promise<void>): Promise<string | undefined> {
-  const got = await pulled(job, wait)
-  return typeof got === 'object' && !over(job) ? fail(job, got.failed) : undefined
 }
 
 function sendMove({ w, job, e, block }: Lane, c: Send): Move {
@@ -266,14 +165,9 @@ function move(lane: Lane, c: Item): Move {
   return { chunks: ['index' in c ? { ...c, index: block(c.index) } : c] }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function* pump(
-  w: Steps,
-  job: Job,
-  e: Turn,
-  signal: AbortSignal,
-  wait: () => Promise<void>,
-): AsyncGenerator<StepChunk, StepResult> {
+export type PumpInput = { job: Job; e: Turn; signal: AbortSignal; wait: () => Promise<void> }
+
+export async function* pump(w: Steps, { job, e, signal, wait }: PumpInput): AsyncGenerator<StepChunk, StepResult> {
   const unlend = lend(job, signal)
   const blocks = new Map<number, number>()
   const block = (index: number) => {
@@ -410,14 +304,14 @@ async function holdCall(
   }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function answerCall(
-  w: Steps,
-  toolUseId: string | undefined,
-  signal: AbortSignal,
-  wait: (agentId: string, turnId: string) => Promise<void>,
-  now: () => Promise<number>,
-): Promise<Answer> {
+export type AnswerCallInput = {
+  toolUseId: string | undefined
+  signal: AbortSignal
+  wait: (agentId: string, turnId: string) => Promise<void>
+  now: () => Promise<number>
+}
+
+export async function answerCall(w: Steps, { toolUseId, signal, wait, now }: AnswerCallInput): Promise<Answer> {
   const call = callOf(w, toolUseId)
   if (call === undefined) return { deny: 'This tool only reports a tool call an agent harness made; it does nothing when called.' }
   const unlend = lend(call.job, signal)

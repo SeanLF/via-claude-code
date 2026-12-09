@@ -64,15 +64,18 @@ function closing(name: string, writer: StepWriter, outcome: Outcome, model: stri
   }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
+export type ChildRunInput = {
+  agentId: string
+  name: string
+  e: { turnId: string; index: number }
+  signal: AbortSignal
+  handback: boolean
+  wait: (key: string) => Promise<void>
+}
+
 export async function* childRun(
   w: Children,
-  agentId: string,
-  name: string,
-  e: { turnId: string; index: number },
-  signal: AbortSignal,
-  handback: boolean,
-  wait: (key: string) => Promise<void>,
+  { agentId, name, e, signal, handback, wait }: ChildRunInput,
 ): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
   const key = w.nested.get(agentId)
   const channel = key === undefined ? undefined : w.channels.get(key)
@@ -94,6 +97,6 @@ export async function* childRun(
   }
   const { signed, say } = closing(name, writer, outcome, channel?.model)
   yield writer.say(say)
-  if (handback) return yield* deliver(name, e, writer.index + 1, signed, null)
+  if (handback) return yield* deliver(name, { e, block: writer.index + 1, report: signed, usage: null })
   return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], signed)
 }

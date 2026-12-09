@@ -232,7 +232,14 @@ test("a child's progress and step rows stream before its final message", async (
   send({ k: 'call', id: 'read', kind: 'read', title: 'Read hooks/children.ts' })
   send({ k: 'called', id: 'read', output: 'source', failed: false })
   const job = startJob('t1', () =>
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: false,
+      wait: () => new Promise(() => {}),
+    }),
   )
   const steps = {
     ...w,
@@ -246,23 +253,25 @@ test("a child's progress and step rows stream before its final message", async (
   const signal = new AbortController().signal
   const wait = () => new Promise<void>(() => {})
   const now = () => Promise.resolve(0)
-  const first = await drain(pump(steps, job, step, signal, wait))
+  const first = await drain(pump(steps, { job, e: step, signal, wait }))
   expect(first.out[0]).toEqual({ kind: 'thinking', index: 0, text: 'Checking the call sites.' })
   expect(first.result.toolUses[0]?.input).toEqual({ kind: 'plan', title: 'Plan' })
   const planCall = first.out.find((c) => c.kind === 'tool')
-  expect(await answerCall(steps, planCall?.kind === 'tool' ? planCall.id : undefined, signal, wait, now)).toEqual({
+  expect(await answerCall(steps, { toolUseId: planCall?.kind === 'tool' ? planCall.id : undefined, signal, wait, now })).toEqual({
     result: '◐ Read the code',
   })
-  const second = await drain(pump(steps, job, { ...step, index: 1 }, signal, wait))
+  const second = await drain(pump(steps, { job, e: { ...step, index: 1 }, signal, wait }))
   expect(second.out[0]).toEqual({ kind: 'text', index: 0, text: 'Reading the implementation.' })
   expect(second.result.toolUses[0]?.input).toEqual({ kind: 'read', title: 'Read hooks/children.ts' })
   const readCall = second.out.find((c) => c.kind === 'tool')
-  expect(await answerCall(steps, readCall?.kind === 'tool' ? readCall.id : undefined, signal, wait, now)).toEqual({ result: 'source' })
+  expect(await answerCall(steps, { toolUseId: readCall?.kind === 'tool' ? readCall.id : undefined, signal, wait, now })).toEqual({
+    result: 'source',
+  })
   expect(w.channels.get('a1/c#1')?.ended).toBe(false)
   send({ k: 'message' })
   send({ k: 'text', t: 'The implementation is correct.' })
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', state: 'idle' })
-  const final = await drain(pump(steps, job, { ...step, index: 2 }, signal, wait))
+  const final = await drain(pump(steps, { job, e: { ...step, index: 2 }, signal, wait }))
   expect(final.result.answer).toBe('The implementation is correct.\n\n— answered by codex subagent')
   expect(final.result.stopReason).toBe('end_turn')
 })
@@ -277,7 +286,14 @@ test("a child's consecutive messages have separate text blocks and only the last
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', state: 'idle' })
   w.nested.set('n1', 'a1/c#1')
   const { out, result } = await drain(
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: false,
+      wait: () => new Promise(() => {}),
+    }),
   )
   expect(out.slice(0, 2)).toEqual([
     { kind: 'text', index: 0, text: 'Reading the code.' },
@@ -307,7 +323,14 @@ test("a subagent's first work spawns its nested agent once, and its nested agent
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', state: 'idle' })
   w.nested.set('n1', 'a1/c#1')
   const { out, result } = await drain(
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: false,
+      wait: () => new Promise(() => {}),
+    }),
   )
   expect(out.filter((c) => c.kind === 'call-start' || c.kind === 'call-end')).toEqual([
     { kind: 'call-start', id: 'x', input: { kind: 'read', title: 'List files' }, usage: null },
@@ -327,7 +350,14 @@ async function endedWith(end: { failure?: string; cancelled?: boolean }) {
   route(w, 'a1', 'via:codex', of('c', { k: 'text', t: 'steps.ts' }))
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', state: 'idle', ...end })
   w.nested.set('n1', 'a1/c#1')
-  const gen = childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {}))
+  const gen = childRun(w, {
+    agentId: 'n1',
+    name: 'codex',
+    e: { turnId: 't1', index: 0 },
+    signal: new AbortController().signal,
+    handback: false,
+    wait: () => new Promise(() => {}),
+  })
   return (await drain(gen)).result.answer
 }
 
@@ -361,7 +391,14 @@ test("a subagent with no announcement (codex-acp 2.3.0's own form) still gets a 
   closeChildren(w, 'a1')
   w.nested.set('n1', 'a1/c#1')
   const { result } = await drain(
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, true, () => new Promise(() => {})),
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: true,
+      wait: () => new Promise(() => {}),
+    }),
   )
   expect(result.toolUses[0]?.name).toBe('SubagentHandback')
   expect(JSON.stringify(result.toolUses[0]?.input)).toContain('done')
@@ -376,7 +413,14 @@ test("a subagent's own subagent is spawned by its nested agent, not the run's", 
   route(w, 'a1', 'via:codex', { k: 'child', id: 'c', parent: 'root', state: 'idle' })
   w.nested.set('n1', 'a1/c#1')
   const { out } = await drain(
-    childRun(w, 'n1', 'codex', { turnId: 't1', index: 0 }, new AbortController().signal, false, () => new Promise(() => {})),
+    childRun(w, {
+      agentId: 'n1',
+      name: 'codex',
+      e: { turnId: 't1', index: 0 },
+      signal: new AbortController().signal,
+      handback: false,
+      wait: () => new Promise(() => {}),
+    }),
   )
   expect(out.filter((c) => c.kind === 'spawn')).toEqual([
     { kind: 'spawn', child: 'a1/g#1', type: 'via:codex', title: 'inner', prompt: 'Search acp.' },
@@ -420,7 +464,12 @@ test('a spawn mark ends the step with an Agent call in the background, remembere
     spawns: new Map<string, string>(),
     handed: new Map(),
   }
-  const step = pump(w, job, { turnId: 't1', index: 0, agentId: 'a1' }, new AbortController().signal, () => new Promise(() => {}))
+  const step = pump(w, {
+    job,
+    e: { turnId: 't1', index: 0, agentId: 'a1' },
+    signal: new AbortController().signal,
+    wait: () => new Promise(() => {}),
+  })
   const chunks: TurnStepChunk[] = []
   let r = await step.next()
   while (!r.done) {
