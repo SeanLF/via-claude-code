@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
-import { drawCall, drawGroup, NO_OUTPUT } from '../hooks/acp/render'
+import { drawCall, drawGroup } from '../hooks/acp/render'
+import { NO_OUTPUT } from '../hooks/acp/step'
 import { pi } from '../hooks/adapters/pi'
 import { run as runHook } from '../hooks/run'
 import { testWorld } from './helpers'

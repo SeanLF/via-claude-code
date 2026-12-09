@@ -35,3 +35,5 @@ export type StepResult = {
   stopReason: StepStop
   usage: StepUsage | null
 }
+
+export const NO_OUTPUT = 'Done; no output reported.'

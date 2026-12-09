@@ -1,7 +1,6 @@
 import { cap } from './events'
 import type { Question } from './norm'
-import { NO_OUTPUT } from './render'
-import type { StepChunk, StepResult, StepUsage, Timer } from './step'
+import { NO_OUTPUT, type StepChunk, type StepResult, type StepUsage, type Timer } from './step'
 
 export type Mark =
   | { kind: 'call-start'; id: string; input: CallInput; usage: StepUsage | null }

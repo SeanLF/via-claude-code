@@ -1,7 +1,6 @@
 import type { RenderElement, RenderNode, RenderPropsOf } from 'claude-code'
+import { NO_OUTPUT } from './step'
 import { unhidden } from './text'
-
-export const NO_OUTPUT = 'Done; no output reported.'
 
 const FOLDED: Record<string, number> = { edit: 12, plan: 12, message: 12, compact: 1 }
 const VERBS: Record<string, [string, string]> = {
