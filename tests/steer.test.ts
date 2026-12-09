@@ -385,7 +385,28 @@ test('a pi select shows every choice by name and the second choice picked goes b
     'prod',
   )
   expect(asked.shown[0]?.labels).toEqual(['staging', 'prod', 'dev'])
+  expect(asked.shown[0]?.question).toBe('pi asks: Choose an environment?')
   expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-2', optionId: 'choice-1' }))
+})
+
+test('a pi select whose choices read as refusals still shows every choice, each sending its own id', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-4',
+      title: 'Next step:',
+      kind: 'other',
+      options: [
+        { optionId: 'choice-0', name: 'Continue', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'Cancel', kind: 'reject_once' },
+        { optionId: 'choice-2', name: 'Abort', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'Abort',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['Continue', 'Cancel', 'Abort'])
+  expect(asked.shown[0]?.question).toBe('pi asks: Next step?')
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-4', optionId: 'choice-2' }))
 })
 
 test('a pi select of six shows three choices and Deny, and a typed fifth name picks that choice', async () => {

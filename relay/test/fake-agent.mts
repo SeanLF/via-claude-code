@@ -230,7 +230,14 @@ await acp
                 title: 'rm -rf build',
                 kind: 'execute',
                 status: 'pending',
-                ...(process.env.FAKE_ASK_MESSAGE ? { rawInput: { method: 'confirm', message: process.env.FAKE_ASK_MESSAGE } } : {}),
+                ...(process.env.FAKE_ASK_MESSAGE
+                  ? {
+                      rawInput: {
+                        ...(process.env.FAKE_ASK_NO_METHOD === '1' ? {} : { method: 'confirm' }),
+                        message: process.env.FAKE_ASK_MESSAGE,
+                      },
+                    }
+                  : {}),
               },
         options: [
           { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },

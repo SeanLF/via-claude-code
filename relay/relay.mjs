@@ -15771,6 +15771,11 @@ var listen = (handlers) => {
   const inbox = process.env.RELAY_INBOX;
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref();
 };
+var dialogMessage = (raw) => {
+  if (raw?.method !== "confirm" && raw?.method !== "select" || typeof raw.message !== "string" || !raw.message) return {};
+  const said = Array.from(raw.message);
+  return { message: said.length > 500 ? `${said.slice(0, 500).join("")}\u2026` : raw.message };
+};
 var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
   if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
@@ -15783,7 +15788,7 @@ var ask = (call, options) => {
     title: call.title || known?.title || call.fallbackTitle || "",
     kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
-    ...typeof raw?.message === "string" && raw.message ? { message: raw.message.length > 500 ? `${raw.message.slice(0, 500)}\u2026` : raw.message } : {},
+    ...dialogMessage(raw),
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
   return new Promise(

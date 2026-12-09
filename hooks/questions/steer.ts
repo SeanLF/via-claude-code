@@ -4,9 +4,9 @@ import type { InboxLine } from '../harness/core/wire-relay'
 import { dropHanded, jobRunning, owe, questionClosed, type Send } from '../run/core/steps'
 import { dataDir } from '../shared/data'
 import { isRecord } from '../shared/json'
-import { unhidden } from '../shared/text'
 import type { World } from '../world'
 import { type Asked, handoffText, planOf, readReply, type Shown, wholeQuestions } from './core/questions'
+import { permissionOf, permissionText } from './permission'
 import { CANCEL, fromPerson, type Hand, type Outcome, type Reply, replyOf, saidOf } from './person'
 
 export type Inbox = { name: string; path: string; files: string; lines: string[]; interrupt?: string }
@@ -110,42 +110,6 @@ export function typed(content: readonly unknown[]): string {
       .exec(text)?.[1]
       ?.trim() ?? ''
   )
-}
-
-const VERB: Record<string, string> = { execute: 'run', edit: 'edit', delete: 'delete', move: 'move', fetch: 'fetch', read: 'read' }
-const shown = (text: string) => unhidden(text.replace(/\r?\n/g, ' ⏎ ')).trim()
-
-function offerChoice(choices: Map<string, string | null>, option: Ask['options'][number]) {
-  if (!choices.has(shown(option.name) || option.kind)) choices.set(shown(option.name) || option.kind, option.optionId)
-}
-
-function choiceMaps(ask: Ask, denyId: string | null) {
-  const choices = new Map<string, string | null>()
-  const typed = new Map<string, string>()
-  for (const [position, option] of ask.options.entries()) {
-    const named = option.name.trim().toLowerCase()
-    if (named && !typed.has(named)) typed.set(named, option.optionId)
-    if (position < (ask.options.length > 4 ? 3 : 4)) offerChoice(choices, option)
-  }
-  if ((ask.options.length > 4 || choices.size < 2) && !choices.has('Deny')) choices.set('Deny', denyId)
-  return { choices, typed }
-}
-
-function permissionOf(ask: Ask) {
-  const allow = ask.options.filter((option) => option.kind === 'allow_once')
-  const deny = ask.options.find((option) => option.kind === 'reject_once') ?? ask.options.find((option) => option.kind === 'reject_always')
-  const denyId = deny?.optionId ?? null
-  if (allow.length > 1) return { ...choiceMaps(ask, denyId), denyId }
-  const choices = new Map<string, string | null>()
-  for (const option of [...allow.slice(0, 1), ...(deny ? [deny] : [])]) offerChoice(choices, option)
-  if (choices.size < 2) choices.set('Deny', denyId)
-  return { choices, denyId, typed: new Map<string, string>() }
-}
-
-function permissionText(ask: Ask, harness: string): string {
-  if (ask.message) return `${harness} asks: ${shown(ask.title)}${shown(ask.title).endsWith('?') ? '' : '?'}\n\n${shown(ask.message)}`
-  const what = shown(ask.command ?? ask.title) || 'a tool'
-  return `${harness} wants to ${VERB[ask.kind] ?? 'use'} ${ask.command ? `\`${what}\`` : what}. Allow it?`
 }
 
 type Asker = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox | undefined; ask: Ask; harness: string }
