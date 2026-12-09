@@ -12,7 +12,9 @@ export type Send = Extract<Mark, { kind: 'send' }>
 export type CallInput = { kind: string; title: string; path?: string; question?: Question }
 
 type Item = StepChunk | Mark
-type Life = { k: 'running' } | { k: 'ended'; result: StepResult; failed?: true }
+type Life = { k: 'running' } | Ended
+type Ended = { k: 'ended'; how: 'finished' | 'stopped' | 'failed'; result: StepResult }
+type End = { how: 'finished'; result: StepResult } | { how: 'stopped' } | { how: 'failed'; why: string }
 
 export type Job = {
   readonly turnId: string
@@ -86,31 +88,42 @@ function reason(error: unknown): string {
 }
 
 const endedBefore = (job: Job) =>
-  job.life.k === 'ended' && job.life.failed ? job.life.result.answer : 'The harness run ended before this call finished.'
+  job.life.k === 'ended' && job.life.how === 'failed' ? job.life.result.answer : 'The harness run ended before this call finished.'
 
 type Pulled = 'read' | 'waited' | { readonly failed: string }
 
-function over(job: Job): boolean {
-  if (job.life.k === 'running' && job.abort.signal.aborted) {
-    job.life = { k: 'ended', result: ended(job.turnId) }
+function settle(job: Job, end: End): Ended {
+  if (job.life.k === 'running') {
+    const result =
+      end.how === 'finished'
+        ? end.result
+        : end.how === 'failed'
+          ? { ...ended(job.turnId), answer: notFollowed(end.why) }
+          : ended(job.turnId)
+    job.life = { k: 'ended', how: end.how, result }
+  }
+  if (end.how !== 'finished') {
+    job.abort.abort()
     void job.gen.return(undefined as never).catch(() => {})
   }
+  return job.life
+}
+
+function over(job: Job): boolean {
+  if (job.life.k === 'running' && job.abort.signal.aborted) settle(job, { how: 'stopped' })
   return job.life.k === 'ended'
 }
 
 function fail(job: Job, why: string): string {
-  job.abort.abort()
-  if (job.life.k === 'running') job.life = { k: 'ended', result: { ...ended(job.turnId), answer: notFollowed(why) }, failed: true }
-  void job.gen.return(undefined as never).catch(() => {})
-  return job.life.result.answer
+  return settle(job, { how: 'failed', why }).result.answer
 }
 
 function pull(job: Job): Promise<void> {
   job.pulling ??= job.gen.next().then(
     (r) => {
       job.pulling = undefined
-      if (r.done && job.life.k === 'running') job.life = { k: 'ended', result: r.value ?? ended(job.turnId) }
-      else if (!r.done) job.log.push(r.value)
+      if (r.done) settle(job, { how: 'finished', result: r.value ?? ended(job.turnId) })
+      else job.log.push(r.value)
     },
     (error: unknown) => {
       job.pulling = undefined
