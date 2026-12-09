@@ -307,6 +307,26 @@ test("an envelope's quoted > and CRLF lines stay out of the task, and unclosed o
   expect(unwrapped(nested)).toBe(nested)
 })
 
+test('an envelope with an unterminated quote in its attributes is left as written', () => {
+  const unterminated = '<teammate-message summary="unterminated>\nhello\n</teammate-message>'
+  expect(unwrapped(unterminated)).toBe(unterminated)
+})
+
+test('an empty envelope unwraps to empty text', () => {
+  expect(unwrapped('<teammate-message teammate_id="a"></teammate-message>')).toBe('')
+})
+
+test('text starting with the plural teammate-messages prefix is left as written', () => {
+  const plural = '<teammate-messages teammate_id="a">\nhello\n</teammate-messages>'
+  expect(unwrapped(plural)).toBe(plural)
+})
+
+test('whitespace between two envelopes does not become prompt text', () => {
+  const spaced =
+    '<teammate-message teammate_id="a">\nfirst\n</teammate-message> \n\t\n<teammate-message teammate_id="b">\nsecond\n</teammate-message>'
+  expect(unwrapped(spaced)).toBe('first\n\nsecond')
+})
+
 const resumed = (message: string) =>
   `The coordinator sent a message while you were working:\n${message}\n\nAddress this before completing your current task.`
 
