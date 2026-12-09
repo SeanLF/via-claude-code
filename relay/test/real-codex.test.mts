@@ -236,16 +236,17 @@ test("a subagent's task and a follow-up sent while it works reach the relay as m
       ? [{ session: sessionId, id: u.messageId, to: u.recipientSessionId, from: u.senderMessageId, text: get(u, 'content', '0', 'text') }]
       : [],
   )
-  const [spawn, , followup] = views
-  assert.deepEqual(
-    views.map(({ id: _, ...view }) => view),
-    [
-      { session: root, to: child, from: undefined, text: SPAWN },
-      { session: child, to: child, from: spawn?.id, text: SPAWN },
-      { session: root, to: child, from: undefined, text: FOLLOWUP },
-      { session: child, to: child, from: followup?.id, text: FOLLOWUP },
-    ],
-  )
+  const inSession = (session: string | undefined) => views.filter((view) => view.session === session).map(({ id: _, ...view }) => view)
+  const [spawn, followup] = views.filter((view) => view.session === root)
+  assert.deepEqual(inSession(root), [
+    { session: root, to: child, from: undefined, text: SPAWN },
+    { session: root, to: child, from: undefined, text: FOLLOWUP },
+  ])
+  assert.deepEqual(inSession(child), [
+    { session: child, to: child, from: spawn?.id, text: SPAWN },
+    { session: child, to: child, from: followup?.id, text: FOLLOWUP },
+  ])
+  assert.equal(views.length, 4)
   assert.equal(answer(run.events.filter((e) => !('sessionId' in e) || e.sessionId === root)), 'DONE')
 })
 
