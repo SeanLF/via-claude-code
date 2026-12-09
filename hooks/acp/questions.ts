@@ -1,5 +1,5 @@
-import { isRecord } from './acp/json'
-import type { Question } from './acp/norm'
+import { isRecord } from './json'
+import type { Question } from './norm'
 
 export const LET_CLAUDE = 'Let Claude answer'
 export const DECLINE = 'Decline'
