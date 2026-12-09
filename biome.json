@@ -40,7 +40,7 @@
   },
   "overrides": [
     {
-      "includes": ["hooks/acp/text.ts", "hooks/run.ts", "tests/progress.test.ts"],
+      "includes": ["hooks/acp/text.ts", "hooks/acp/engine.ts", "tests/progress.test.ts"],
       "linter": {
         "rules": {
           "suspicious": {

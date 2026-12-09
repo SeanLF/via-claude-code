@@ -36,4 +36,10 @@ export type StepResult = {
   usage: StepUsage | null
 }
 
+export type Piece = { stream: 'stdout' | 'stderr'; text: string }
+
+export type Exit = { code: number | null; signal: string | null }
+
+export type Feed = AsyncGenerator<Piece, Exit> & { readonly result: Promise<Exit> }
+
 export const NO_OUTPUT = 'Done; no output reported.'

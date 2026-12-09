@@ -1,25 +1,22 @@
-import type { EngineInterface, ProcessSpawnRequest, Timer, TurnStepChunk, TurnUsage } from 'claude-code'
+import type { EngineInterface, ProcessSpawnRequest, TurnStepChunk } from 'claude-code'
 import type { Choice } from '../types'
 import { closeChildren, route } from './acp/children'
-import { finish } from './acp/report'
-import { closeOpen, type RunPorts, runState, take } from './acp/run-state'
+import { engine, type RunResult } from './acp/engine'
 import type { Mark } from './acp/steps'
-import type { Adapter, Ask, Mode } from './adapter'
+import type { Adapter, Mode } from './adapter'
 import { dataDir } from './data'
 import { nearestModels } from './prompt'
 import type { Inbox } from './steer'
 import { answerAsk, closeInbox, undeliveredNotice, undeliveredSteers } from './steer'
 import type { World } from './world'
 
-const ANSI = /\u001b\[[0-9;]*m/g
-const MISSING_MODEL = /refused model|model.*not found|not found.*model|unknown model|invalid model|no such model|model.*does not exist/i
 export const notActive = (name: string) =>
   `The via plugin did not run this task, so ${name} did not answer it. Check the plugin is loaded in /plugin and restart Claude Code.`
 export const cutOff = (name: string) =>
   `This ${name} run was cut off before it answered, as happens when the session is sent to the background. Send the task again to run it.`
 export const notActivePrompt = (name: string) =>
   `You are not ${name}: this plugin did not take this step. Use no tools and do not attempt the task. Reply with exactly this and nothing else:\n\n${notActive(name)}`
-export type RunResult = { aborted: boolean; signed: string; usage: TurnUsage | null; block: number; next?: string }
+export type { RunResult }
 export type RunInput = {
   agentId: string
   choice: Choice
@@ -72,137 +69,41 @@ export async function* run(
     mode,
     installed,
   })
-  const s = runState(block, session)
   const type = `${$.plugin.name}:${adapter.name}`
-  const c: RunPorts = {
-    name: adapter.name,
-    interrupted: () => {
-      if (inbox) inbox.interrupt = undefined
+  const feed = $.process.spawn(await relayed($, w, agentId, request))
+  return yield* engine(
+    feed,
+    {
+      name: adapter.name,
+      timeoutMinutes: w.timeoutMinutes,
+      after: (ms, wake) => $.clock.after(ms, wake),
+      save,
+      answer: (ask) => void answerAsk($, w.inboxes, agentId, inbox, ask, adapter.name),
+      close: async (stopped) => {
+        closeChildren(w, agentId, stopped === undefined ? undefined : 'the harness run was stopped')
+        if (inbox) await closeInbox($, inbox, agentId, w.inboxes)
+      },
+      interrupt: () => inbox?.interrupt,
+      steersLeft: (steered) => undeliveredSteers(inbox, steered),
+      undelivered: (steered) => undeliveredNotice(inbox, steered, adapter.name),
+      requested: () => adapter.model(choice),
+      nearest: (model) => nearestModels(model, models),
     },
-    route: (event) => route(w, agentId, type, event),
-  }
-  const parse = adapter.events(session)
-  const takeLine = (line: string) => parse(line).flatMap((event) => take(s, c, event))
-  let buffer = ''
-  let stderr = ''
-  let failure = ''
-  const child = $.process.spawn(await relayed($, w, agentId, request))
-  const pieces = child[Symbol.asyncIterator]()
-  let timer: Timer | undefined
-  let stopped: 'limit' | 'abort' | undefined
-  let exited = false
-  try {
-    const until = new Promise<'limit' | 'abort'>((resolve) => {
-      if (signal.aborted) resolve('abort')
-      else signal.addEventListener('abort', () => resolve('abort'), { once: true })
-      timer = $.clock.after(w.timeoutMinutes * 60_000, () => resolve('limit'))
-    })
-    for (;;) {
-      const first = await Promise.race([
-        pieces.next().then((piece) => ({ kind: 'piece' as const, piece })),
-        until.then((why) => ({ kind: why })),
-      ])
-      if (first.kind !== 'piece') {
-        stopped = first.kind
-        break
-      }
-      if (first.piece.done) {
-        exited = true
-        break
-      }
-      const piece = first.piece.value
-      if (piece.stream === 'stderr') {
-        stderr += piece.text
-        continue
-      }
-      buffer += piece.text
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) yield* takeLine(line)
-      while (s.asks.length > 0) void answerAsk($, w.inboxes, agentId, inbox, s.asks.shift() as Ask, adapter.name)
-      if (s.issued !== undefined) {
-        await save(s.issued)
-        s.issued = undefined
-      }
-    }
-    if (stopped === undefined) {
-      yield* takeLine(buffer)
-      if (s.issued !== undefined) await save(s.issued)
-      const exit = await child.result
-      const lost = s.lost
-        ? `${adapter.name} could not find this agent's earlier session, so this message did not run. Send it again to start a new ${adapter.name} session.`
-        : undefined
-      if (lost !== undefined) await save('')
-      if (exit.code === 0 && !s.writer.report.trim() && s.compacted && /^\/compact\b/.test(prompt.trim()) && lost === undefined && !s.error)
-        s.writer.report = 'Compacted the conversation.'
-      if (lost !== undefined) failure = lost
-      else if (s.error) failure = s.error
-      else if (exit.code !== 0 || !s.writer.report.trim()) {
-        const why = stderr.replace(ANSI, '').trim() || '(no stderr)'
-        failure =
-          exit.code !== 0
-            ? `${adapter.name} exited with ${exit.code ?? exit.signal}.\n${why}`
-            : `${adapter.name} ended with no answer.\n${why}`
-      }
-      const refused =
-        choice.model &&
-        !models.includes(choice.model) &&
-        failure.toLowerCase().includes(choice.model.toLowerCase()) &&
-        MISSING_MODEL.test(failure)
-      const near = refused && choice.model ? nearestModels(choice.model, models) : []
-      if (near.length > 0) failure += `\nDid you mean ${near.join(', ')}?`
-    } else {
-      const tail = takeLine(buffer)
-      if (stopped === 'limit') yield* tail
-      if (s.issued !== undefined) await save(s.issued)
-    }
-  } catch (err) {
-    failure = `${adapter.name} could not run (is it installed and on PATH?): ${String(err)}`
-  } finally {
-    if (!exited) void Promise.resolve(pieces.return?.(undefined as never)).catch(() => {})
-    timer?.cancel()
-    closeChildren(w, agentId, stopped === undefined ? undefined : 'the harness run was stopped')
-    if (inbox) await closeInbox($, inbox, agentId, w.inboxes)
-  }
-  const left = [...s.open].filter(([id]) => !s.compacting.has(id)).map(([, title]) => `\`${title}\``)
-  if (stopped === undefined && !failure && left.length > 0)
-    s.notices.push(
-      `${adapter.name} ended its turn before ${left.join(', ')} finished, so ${left.length > 1 ? 'their results are' : 'its result is'} not in this answer.`,
-    )
-  yield* closeOpen(
-    s,
-    stopped === 'limit'
-      ? `stopped at the ${w.timeoutMinutes}-minute limit`
-      : stopped === 'abort'
-        ? 'interrupted'
-        : 'the run ended before this call finished',
+    {
+      ports: {
+        name: adapter.name,
+        interrupted: () => {
+          if (inbox) inbox.interrupt = undefined
+        },
+        route: (event) => route(w, agentId, type, event),
+      },
+      parse: adapter.events(session),
+      block,
+      session,
+      prompt,
+      model: choice.model,
+      models,
+      signal,
+    },
   )
-
-  if (stopped === 'abort') return { aborted: true, signed: '', usage: null, block: s.writer.index }
-
-  if (inbox?.interrupt !== undefined && failure && stopped === undefined) {
-    yield s.writer.say('\n▸ interrupted\n')
-    return {
-      aborted: false,
-      signed: '',
-      usage: null,
-      block: s.writer.index + 1,
-      next: [...undeliveredSteers(inbox, s.steered), inbox.interrupt].join('\n\n'),
-    }
-  }
-  const done = finish({
-    name: adapter.name,
-    requested: () => adapter.model(choice),
-    notices: s.notices,
-    stopped,
-    timeoutMinutes: w.timeoutMinutes,
-    report: s.writer.report,
-    answeredBy: s.answeredBy,
-    failure,
-    undelivered: undeliveredNotice(inbox, s.steered, adapter.name),
-    total: s.last,
-    writer: s.writer,
-  })
-  yield* done.chunks
-  return { aborted: false, signed: done.signed, usage: done.usage, block: s.writer.index + 1 }
 }
