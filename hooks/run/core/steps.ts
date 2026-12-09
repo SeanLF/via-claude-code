@@ -197,13 +197,80 @@ function next(job: Job): Item | undefined {
   return item
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/noExcessiveLinesPerFunction: over the limit when it was set; #97
+type Move = { chunks: StepChunk[]; result?: StepResult }
+type Lane = { w: Steps; job: Job; e: Turn; block: (index: number) => number }
+type Turn = { turnId: string; index: number; agentId?: string }
+
+const callId = (prefix: string, turnId: string, count: number) => `${prefix}${turnId.replace(/[^A-Za-z0-9_]/g, '_')}_${count}`
+
+type ToolUse = { id: string; name: string; input: unknown; usage: StepUsage | null }
+
+function toolMove(e: Turn, block: number, { id, name, input, usage }: ToolUse): Move {
+  return {
+    chunks: [
+      { kind: 'tool', index: block, id, name },
+      { kind: 'input', index: block, json: JSON.stringify(input) },
+      { kind: 'stop', stopReason: 'tool_use', usage },
+    ],
+    result: { turnId: e.turnId, index: e.index, answer: '', toolUses: [{ name, input }], stopReason: 'tool_use', usage },
+  }
+}
+
+function drained(w: Steps, job: Job, e: Turn): StepResult {
+  if (w.jobs.get(e.agentId ?? '') === job) {
+    w.jobs.delete(e.agentId ?? '')
+    w.handed.delete(e.agentId ?? '')
+  }
+  return { ...(jobResult(job) ?? ended(e.turnId)), turnId: e.turnId, index: e.index }
+}
+
+async function unreadable(job: Job, wait: () => Promise<void>): Promise<string | undefined> {
+  const got = await pulled(job, wait)
+  return typeof got === 'object' && !over(job) ? fail(job, got.failed) : undefined
+}
+
+function sendMove({ w, job, e, block }: Lane, c: Send): Move {
+  const head = c.question === undefined ? undefined : w.handed.get(e.agentId ?? '')?.[0]
+  if (c.question !== undefined && head?.id !== c.question) return { chunks: [] }
+  if (head !== undefined) head.sent = true
+  job.count += 1
+  const input = { to: c.to, summary: c.summary, message: c.message }
+  return toolMove(e, block(-1 - job.count), { id: callId(SEND_CALL, e.turnId, job.count), name: 'SendMessage', input, usage: null })
+}
+
+function spawnMove({ w, job, e, block }: Lane, c: Extract<Mark, { kind: 'spawn' }>): Move {
+  job.count += 1
+  const id = callId(CHILD_CALL, e.turnId, job.count)
+  w.spawns.set(id, c.child)
+  const input = { description: c.title, prompt: c.prompt || c.title, subagent_type: c.type, run_in_background: true }
+  return toolMove(e, block(-1 - job.count), { id, name: 'Agent', input, usage: null })
+}
+
+function callStartMove({ w, job, e, block }: Lane, c: Extract<Mark, { kind: 'call-start' }>): Move {
+  job.count += 1
+  const id = callId(STEP_CALL, e.turnId, job.count)
+  w.calls.set(id, { agentId: e.agentId ?? '', id: c.id, input: c.input, ...(c.input.question ? { question: true as const } : {}) })
+  return toolMove(e, block(-1 - job.count), { id, name: w.tool, input: c.input, usage: c.usage })
+}
+
+function move(lane: Lane, c: Item): Move {
+  const { w, job, e, block } = lane
+  if (c.kind === 'call-end') return { chunks: [] }
+  if (c.kind === 'question-closed') {
+    dropHanded(w, job, e.agentId ?? '', c.id)
+    return { chunks: [] }
+  }
+  if (c.kind === 'send') return sendMove(lane, c)
+  if (c.kind === 'spawn') return spawnMove(lane, c)
+  if (c.kind === 'call-start') return callStartMove(lane, c)
+  return { chunks: ['index' in c ? { ...c, index: block(c.index) } : c] }
+}
+
 // biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
 export async function* pump(
   w: Steps,
   job: Job,
-  e: { turnId: string; index: number; agentId?: string },
+  e: Turn,
   signal: AbortSignal,
   wait: () => Promise<void>,
 ): AsyncGenerator<StepChunk, StepResult> {
@@ -217,71 +284,14 @@ export async function* pump(
     for (;;) {
       const c = next(job)
       if (c === undefined) {
-        if (over(job)) {
-          if (w.jobs.get(e.agentId ?? '') === job) {
-            w.jobs.delete(e.agentId ?? '')
-            w.handed.delete(e.agentId ?? '')
-          }
-          return { ...(jobResult(job) ?? ended(e.turnId)), turnId: e.turnId, index: e.index }
-        }
-        const got = await pulled(job, wait)
-        if (typeof got === 'object' && !over(job)) yield { kind: 'text', index: block(-2), text: fail(job, got.failed) }
+        if (over(job)) return drained(w, job, e)
+        const text = await unreadable(job, wait)
+        if (text !== undefined) yield { kind: 'text', index: block(-2), text }
         continue
       }
-      if (c.kind === 'call-end') continue
-      if (c.kind === 'question-closed') {
-        dropHanded(w, job, e.agentId ?? '', c.id)
-        continue
-      }
-      if (c.kind === 'send') {
-        const head = c.question === undefined ? undefined : w.handed.get(e.agentId ?? '')?.[0]
-        if (c.question !== undefined && head?.id !== c.question) continue
-        if (head !== undefined) head.sent = true
-        job.count += 1
-        const id = `${SEND_CALL}${e.turnId.replace(/[^A-Za-z0-9_]/g, '_')}_${job.count}`
-        const input = { to: c.to, summary: c.summary, message: c.message }
-        const index = block(-1 - job.count)
-        yield { kind: 'tool', index, id, name: 'SendMessage' }
-        yield { kind: 'input', index, json: JSON.stringify(input) }
-        yield { kind: 'stop', stopReason: 'tool_use', usage: null }
-        return {
-          turnId: e.turnId,
-          index: e.index,
-          answer: '',
-          toolUses: [{ name: 'SendMessage', input }],
-          stopReason: 'tool_use',
-          usage: null,
-        }
-      }
-      if (c.kind === 'spawn') {
-        job.count += 1
-        const id = `${CHILD_CALL}${e.turnId.replace(/[^A-Za-z0-9_]/g, '_')}_${job.count}`
-        w.spawns.set(id, c.child)
-        const input = { description: c.title, prompt: c.prompt || c.title, subagent_type: c.type, run_in_background: true }
-        const index = block(-1 - job.count)
-        yield { kind: 'tool', index, id, name: 'Agent' }
-        yield { kind: 'input', index, json: JSON.stringify(input) }
-        yield { kind: 'stop', stopReason: 'tool_use', usage: null }
-        return { turnId: e.turnId, index: e.index, answer: '', toolUses: [{ name: 'Agent', input }], stopReason: 'tool_use', usage: null }
-      }
-      if (c.kind === 'call-start') {
-        job.count += 1
-        const id = `${STEP_CALL}${e.turnId.replace(/[^A-Za-z0-9_]/g, '_')}_${job.count}`
-        w.calls.set(id, { agentId: e.agentId ?? '', id: c.id, input: c.input, ...(c.input.question ? { question: true as const } : {}) })
-        const index = block(-1 - job.count)
-        yield { kind: 'tool', index, id, name: w.tool }
-        yield { kind: 'input', index, json: JSON.stringify(c.input) }
-        yield { kind: 'stop', stopReason: 'tool_use', usage: c.usage }
-        return {
-          turnId: e.turnId,
-          index: e.index,
-          answer: '',
-          toolUses: [{ name: w.tool, input: c.input }],
-          stopReason: 'tool_use',
-          usage: c.usage,
-        }
-      }
-      yield 'index' in c ? { ...c, index: block(c.index) } : c
+      const m = move({ w, job, e, block }, c)
+      for (const chunk of m.chunks) yield chunk
+      if (m.result !== undefined) return m.result
     }
   } finally {
     unlend()
@@ -317,20 +327,44 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
 
 export const CALL_HOLD_MS = 15 * 60_000
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function answerCall(
-  w: Steps,
-  toolUseId: string | undefined,
-  signal: AbortSignal,
-  wait: (agentId: string, turnId: string) => Promise<void>,
-  now: () => Promise<number>,
-): Promise<{ result: string; isError?: true } | { deny: string }> {
+type Answer = { result: string; isError?: true } | { deny: string }
+type Clock = number | { readonly failed: string }
+type Call = { w: Steps; job: Job; ref: { agentId: string; id: string }; toolUseId: string; waiting: Mark }
+
+function callDone(call: Call, done: Extract<Mark, { kind: 'call-end' }>): Answer {
+  call.w.calls.delete(call.toolUseId)
+  return done.failed ? { result: done.output || 'failed', isError: true } : { result: done.output || NO_OUTPUT }
+}
+
+function afterClock(call: Call, since: Clock, at: Clock): Answer | undefined {
+  if (over(call.job)) return { result: endedBefore(call.job) }
+  if (typeof since === 'object') return { result: fail(call.job, since.failed) }
+  if (typeof at === 'object') return { result: fail(call.job, at.failed) }
+  if (at - since < CALL_HOLD_MS) return undefined
+  owe(call.job, call.waiting)
+  call.w.calls.delete(call.toolUseId)
+  return { result: `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.` }
+}
+
+function showSpawn(call: Call, from: number): { from: number; answer?: Answer } {
+  let at = from
+  for (; at < call.job.log.length; at += 1) {
+    const c = call.job.log[at]
+    if (c?.kind === 'call-end' && c.id === call.ref.id) break
+    if (c?.kind === 'spawn') {
+      call.job.reading = take(call.job.reading, at)
+      owe(call.job, c, call.waiting)
+      call.w.calls.delete(call.toolUseId)
+      return { from: at, answer: { result: 'The harness tool is still running; showing its subagent now.' } }
+    }
+  }
+  return { from: at }
+}
+
+function callOf(w: Steps, toolUseId: string | undefined): Call | undefined {
   const ref = toolUseId === undefined ? undefined : w.calls.get(toolUseId)
   const job = ref === undefined ? undefined : w.jobs.get(ref.agentId)
-  if (ref === undefined || job === undefined)
-    return { deny: 'This tool only reports a tool call an agent harness made; it does nothing when called.' }
-  const unlend = lend(job, signal)
+  if (toolUseId === undefined || ref === undefined || job === undefined) return undefined
   const input = ref.input ?? { kind: 'other', title: 'harness tool' }
   const waiting: Mark = {
     kind: 'call-start',
@@ -338,44 +372,58 @@ export async function answerCall(
     input: input.kind === 'wait' ? input : { kind: 'wait', title: `Waiting for ${input.title}` },
     usage: null,
   }
+  return { w, job, ref, toolUseId, waiting }
+}
+
+const clockOf = (now: () => Promise<number>) => (): Promise<Clock> =>
+  Promise.resolve()
+    .then(now)
+    .catch((error: unknown) => ({ failed: `its clock could not be read: ${reason(error)}` }))
+
+function unarrived(job: Job, arrived: Pulled): Answer | undefined {
+  if (typeof arrived !== 'object') return undefined
+  return { result: over(job) ? endedBefore(job) : fail(job, arrived.failed) }
+}
+
+async function holdCall(
+  call: Call,
+  wait: (agentId: string, turnId: string) => Promise<void>,
+  read: () => Promise<Clock>,
+  started: Promise<Clock>,
+): Promise<Answer> {
+  const { job, ref } = call
   let from = job.log.length
-  const read = (): Promise<number | { readonly failed: string }> =>
-    Promise.resolve()
-      .then(now)
-      .catch((error: unknown) => ({ failed: `its clock could not be read: ${reason(error)}` }))
-  const started = read()
   let waited = false
+  for (;;) {
+    const done = endOf(job.log, ref.id)
+    if (done !== undefined) return callDone(call, done)
+    if (over(job)) return { result: endedBefore(job) }
+    const held = waited ? afterClock(call, await started, await read()) : undefined
+    if (held !== undefined) return held
+    const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
+    waited = true
+    const lost = unarrived(job, arrived)
+    if (lost !== undefined) return lost
+    const seen = showSpawn(call, from)
+    if (seen.answer !== undefined) return seen.answer
+    from = seen.from
+  }
+}
+
+// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
+export async function answerCall(
+  w: Steps,
+  toolUseId: string | undefined,
+  signal: AbortSignal,
+  wait: (agentId: string, turnId: string) => Promise<void>,
+  now: () => Promise<number>,
+): Promise<Answer> {
+  const call = callOf(w, toolUseId)
+  if (call === undefined) return { deny: 'This tool only reports a tool call an agent harness made; it does nothing when called.' }
+  const unlend = lend(call.job, signal)
+  const read = clockOf(now)
   try {
-    for (;;) {
-      const done = endOf(job.log, ref.id)
-      if (done !== undefined) {
-        w.calls.delete(toolUseId as string)
-        return done.failed ? { result: done.output || 'failed', isError: true } : { result: done.output || NO_OUTPUT }
-      }
-      if (over(job)) return { result: endedBefore(job) }
-      const [since, at] = waited ? [await started, await read()] : [0, 0]
-      if (over(job)) return { result: endedBefore(job) }
-      if (typeof since === 'object') return { result: fail(job, since.failed) }
-      if (typeof at === 'object') return { result: fail(job, at.failed) }
-      if (at - since >= CALL_HOLD_MS) {
-        owe(job, waiting)
-        w.calls.delete(toolUseId as string)
-        return { result: `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.` }
-      }
-      const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
-      waited = true
-      if (typeof arrived === 'object') return { result: over(job) ? endedBefore(job) : fail(job, arrived.failed) }
-      for (; from < job.log.length; from += 1) {
-        const c = job.log[from]
-        if (c?.kind === 'call-end' && c.id === ref.id) break
-        if (c?.kind === 'spawn') {
-          job.reading = take(job.reading, from)
-          owe(job, c, waiting)
-          w.calls.delete(toolUseId as string)
-          return { result: 'The harness tool is still running; showing its subagent now.' }
-        }
-      }
-    }
+    return await holdCall(call, wait, read, read())
   } finally {
     unlend()
   }
