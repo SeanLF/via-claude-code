@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "pi-acp with its whole dependency tree locked: via installs this with npm ci on first use.",
+  "dependencies": {
+    "pi-acp": "0.0.36"
+  }
+}

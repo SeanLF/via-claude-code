@@ -5,8 +5,11 @@ import { drawCall, drawGroup } from '../hooks/run/render'
 import { run as runHook } from '../hooks/run/run'
 import { testWorld } from './helpers'
 
-const START = { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } }
-const TOOL = { type: 'tool_execution_start', toolName: 'bash', args: { command: 'npm test' } }
+const OPENING = [{ relay: 'session', sessionId: 'pi-a1' }, { relay: 'model', name: 'openrouter/kimi' }, { relay: 'steered' }]
+const TOOL = {
+  sessionId: 'pi-a1',
+  update: { sessionUpdate: 'tool_call_update', toolCallId: 'c1', title: 'npm test', kind: 'execute', status: 'in_progress' },
+}
 const call = (over: Partial<Parameters<typeof drawCall>[0]>): Parameters<typeof drawCall>[0] => ({
   tool_use_id: 't',
   tool: 'mcp__plugin_via_step__step',
@@ -135,7 +138,7 @@ test('a run ended from outside while parked between pieces stops its harness', a
     process: {
       spawn: async function* () {
         try {
-          yield { stream: 'stdout' as const, text: `${[START, TOOL].map((event) => JSON.stringify(event)).join('\n')}\n` }
+          yield { stream: 'stdout' as const, text: `${[...OPENING, TOOL].map((event) => JSON.stringify(event)).join('\n')}\n` }
           await new Promise(() => {})
         } finally {
           killed = true
@@ -144,7 +147,14 @@ test('a run ended from outside while parked between pieces stops its harness', a
     },
     plugin: { root: '/' },
   } as unknown as Parameters<typeof runHook>[2]
-  const input = { agentId: 'a1', choice: {}, prompt: 'go', signal: new AbortController().signal, mode: 'default' as const }
+  const input = {
+    agentId: 'a1',
+    choice: {},
+    prompt: 'go',
+    signal: new AbortController().signal,
+    mode: 'default' as const,
+    installed: '/installed/pi-acp/dist/index.js',
+  }
   const stream = runHook(world, pi, $, { ...input, save: async () => {} } as never)
   await stream.next()
   await stream.return(undefined as never)

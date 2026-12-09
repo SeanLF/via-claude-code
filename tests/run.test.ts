@@ -27,6 +27,16 @@ import {
   testWorld,
 } from './helpers'
 
+const say = (messageId: string, text: string) => ({
+  sessionId: 'pi-a1',
+  update: { content: { type: 'text', text }, messageId, sessionUpdate: 'agent_message_chunk' },
+})
+const used = (amount: number) => ({ sessionId: 'pi-a1', update: { sessionUpdate: 'usage_update', used: amount, size: 200_000 } })
+const stopped = (stopReason: string, usage: Record<string, number>, error?: string) => ({
+  sessionId: 'pi-a1',
+  update: { sessionUpdate: 'state_update', state: 'idle', stopReason, ...(error ? { error: { message: error } } : {}), usage },
+})
+
 test('a pi run past the default 30 minutes is stopped with its partial answer, unsigned', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
@@ -83,30 +93,30 @@ test('a pi that finishes before the limit is unaffected', { options: { timeoutMi
   expect(result.answer).not.toContain('pi ran past')
 })
 
-test('a pi agent streams pi, names its model and reports pi usage even when pieces split lines', async ($, on) => {
+test('a pi agent streams the relay lines, names its model and reports usage even when pieces split lines', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, split(lines))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-model: openrouter/kimi\nlist files' })
   const { chunks, result } = await run($)
-  expectPiSpawn(spawns[0], ROOT, ['--model', 'openrouter/kimi'])
+  expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi' })
   expect(spawns[0]?.input).toBe('list files')
   expect(result.answer.endsWith('all done\n\n— answered by pi, openrouter/kimi')).toBe(true)
   expect(chunks.at(-1)).toEqual({
     kind: 'stop',
     stopReason: 'end_turn',
-    usage: { model: 'openrouter/kimi', input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 1, cache_creation_input_tokens: 2 },
+    usage: { model: 'openrouter/kimi', input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   })
 })
 
 test(
-  'a defaultModel setting supplies --model when the prompt has no pi-model line',
+  'a defaultModel setting supplies the model when the prompt has no pi-model line',
   { options: { defaultModel: 'openrouter/kimi' } },
   async ($, on) => {
     const spawns: Spawn[] = []
     arrange(on, spawns, split(lines))
     await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
     await run($)
-    expectPiSpawn(spawns[0], ROOT, ['--model', 'openrouter/kimi'])
+    expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi' })
     expect(spawns[0]?.input).toBe('go')
   },
 )
@@ -116,11 +126,11 @@ test('a pi-model line overrides the defaultModel setting', { options: { defaultM
   arrange(on, spawns, split(lines))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-model: other/x\ngo' })
   await run($)
-  expectPiSpawn(spawns[0], ROOT, ['--model', 'other/x'])
+  expectPiSpawn(spawns[0], ROOT, { model: 'other/x' })
   expect(spawns[0]?.input).toBe('go')
 })
 
-test('an empty defaultModel setting passes no --model', { options: { defaultModel: '' } }, async ($, on) => {
+test('an empty defaultModel setting passes no model', { options: { defaultModel: '' } }, async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, split(lines))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -145,7 +155,7 @@ test('a choice stored before a reload still applies to a follow-up', async ($, o
   store.seed('a1', { harness: 'pi', choice: { model: 'openrouter/kimi', tools: 'read', thinking: 'high' } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await run($)
-  expectPiSpawn(spawns[0], ROOT, ['--model', 'openrouter/kimi', '--tools', 'read', '-na', '--thinking', 'high'])
+  expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
   expect(spawns[0]?.input).toBe('go')
 })
 
@@ -397,7 +407,11 @@ test('an aborted follow-up leaves no report for a step with no turn to repeat', 
   let runs = 0
   const $ = {
     env: { get: async (name: string) => (name === 'HOME' ? ENV.HOME : undefined) },
-    fs: { write: async () => undefined },
+    fs: {
+      write: async () => undefined,
+      read: async () => JSON.stringify({ packages: { 'node_modules/pi-acp': { version: '0.0.36' } } }),
+      stat: async () => ({ kind: 'file', size: 1, mtimeMs: 0, isLink: false }),
+    },
     clock: { after: () => ({ cancel: () => {} }) },
     viaSteps: {
       wait: ({ agentId, turnId }: { agentId: string; turnId: string }) => waitStep(world, agentId, turnId, () => ({ cancel: () => {} })),
@@ -504,8 +518,10 @@ test('a pi that is missing answers in text, never as a Claude model', async ($, 
 
 test('a model call pi reports as failed is named in the answer', async ($, on) => {
   const failed = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '402: more credits needed', usage: {} } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'model', name: 'openrouter/kimi' },
+    { relay: 'steered' },
+    stopped('error', { outputTokens: 0 }, '402: more credits needed'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${failed.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -515,11 +531,14 @@ test('a model call pi reports as failed is named in the answer', async ($, on) =
 
 test('a retry that recovers does not read as a failed model call', async ($, on) => {
   const recovered = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '429 retry', usage: {} } },
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'recovered' } },
-    { type: 'message_end', message: { role: 'assistant', usage: {} } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'model', name: 'openrouter/kimi' },
+    { relay: 'steered' },
+    stopped('error', { outputTokens: 0 }, '429 retry'),
+    { relay: 'steered' },
+    say('msg_2', 'recovered'),
+    used(3),
+    stopped('end_turn', { outputTokens: 4 }),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${recovered.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -537,12 +556,17 @@ test('a pi that exits non-zero reports its stderr', async ($, on) => {
 
 test('only the last assistant message is the answer', async ($, on) => {
   const two = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'first' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 1, output: 1 } } },
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi-2' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'second' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 2, output: 2 } } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'model', name: 'openrouter/kimi' },
+    { relay: 'steered' },
+    say('msg_1', 'first'),
+    used(1),
+    stopped('end_turn', { outputTokens: 1 }),
+    { relay: 'model', name: 'openrouter/kimi-2' },
+    { relay: 'steered' },
+    say('msg_2', 'second'),
+    used(2),
+    stopped('end_turn', { outputTokens: 2 }),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${two.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -562,12 +586,16 @@ test('only the last assistant message is the answer', async ($, on) => {
 
 test('two usage events report only the last model call', async ($, on) => {
   const two = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'first' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 10, output: 20, cacheRead: 30, cacheWrite: 40 } } },
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'second' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'model', name: 'openrouter/kimi' },
+    { relay: 'steered' },
+    say('msg_1', 'first'),
+    used(10),
+    stopped('end_turn', { outputTokens: 20 }),
+    { relay: 'steered' },
+    say('msg_2', 'second'),
+    used(1),
+    stopped('end_turn', { outputTokens: 2 }),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${two.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -576,8 +604,8 @@ test('two usage events report only the last model call', async ($, on) => {
     model: 'openrouter/kimi',
     input_tokens: 1,
     output_tokens: 2,
-    cache_read_input_tokens: 3,
-    cache_creation_input_tokens: 4,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
   })
 })
 
@@ -594,8 +622,11 @@ test("a choice line is kept in the agent's record", async ($, on) => {
 test('a model line never signs for pi: a stream that names no model says so', async ($, on) => {
   const spawns: Spawn[] = []
   const unnamed = [
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'all done' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 3, output: 4 } } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'steered' },
+    say('msg_1', 'all done'),
+    used(3),
+    stopped('end_turn', { outputTokens: 4 }),
   ]
   arrange(on, spawns, [{ stream: 'stdout', text: `${unnamed.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/*kimi*\ngo' })
@@ -620,14 +651,14 @@ test('an agent that is not a via agent is looked up once, not on every step', as
   expect(lists).toBe(1)
 })
 
-test('plan mode runs pi with only its reading tools, which also skips the project .pi extensions', async ($, on) => {
+test('plan mode runs pi through the wrapper with only its reading tools, so the project .pi extensions are skipped', async ($, on) => {
   const spawns: Spawn[] = []
   const store = arrange(on, spawns, split(lines))
 
   store.seed('a1', { harness: 'pi', mode: 'plan' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
   await run($)
-  expect(spawns[0]?.argv).toEqual(expect.arrayContaining(['--tools', 'read,grep,find,ls', '-na']))
+  expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
 })
 
 test('plan mode overrides a pi tools line that could write, so pi still gets only its reading tools', async ($, on) => {
@@ -637,8 +668,8 @@ test('plan mode overrides a pi tools line that could write, so pi still gets onl
   store.seed('a1', { harness: 'pi', mode: 'plan' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: bash,edit\nlook around' })
   await run($)
-  expect(spawns[0]?.argv).toEqual(expect.arrayContaining(['--tools', 'read,grep,find,ls', '-na']))
-  expect(spawns[0]?.argv).not.toContain('bash,edit')
+  expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
+  expect(spawns[0]?.env?.VIA_PI_TOOLS).not.toContain('bash,edit')
 })
 
 test('an Esc that finds the run parked between steps ends the run, so its harness stops, not only the wait', async () => {
@@ -734,26 +765,34 @@ test("via settles only the mode's ask on its own Agent call: a deny or a rule's 
   expect((await check(`${CHILD_CALL}t1_1`)).decision).toBe('ask')
 })
 
-const piLines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const START = { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } }
-const END = { type: 'message_end', message: { role: 'assistant', usage: { input: 3, output: 4, cacheRead: 1, cacheWrite: 2 } } }
+const relayLines = (events: unknown[]) => `${events.map((event) => JSON.stringify(event)).join('\n')}\n`
 
 test("an answer said before the run's last call is said again in the last step", async ($, on) => {
   const spawns: Spawn[] = []
   const events = [
-    START,
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'I need access to rex.' } },
-    { type: 'tool_execution_start', toolCallId: 'c1', toolName: 'bash', args: { command: 'rex whoami' } },
+    { relay: 'session', sessionId: 'pi-a1' },
+    { relay: 'model', name: 'openrouter/kimi' },
+    { relay: 'steered' },
+    say('msg_1', 'I need access to rex.'),
     {
-      type: 'tool_execution_end',
-      toolCallId: 'c1',
-      toolName: 'bash',
-      isError: true,
-      result: { content: [{ type: 'text', text: 'denied' }] },
+      sessionId: 'pi-a1',
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'c1', title: 'rex whoami', kind: 'execute', status: 'in_progress' },
     },
-    END,
+    {
+      sessionId: 'pi-a1',
+      update: {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'c1',
+        title: 'rex whoami',
+        kind: 'execute',
+        status: 'failed',
+        content: [{ type: 'content', content: { type: 'text', text: 'denied' } }],
+      },
+    },
+    used(3),
+    stopped('end_turn', { outputTokens: 4 }),
   ]
-  arrange(on, spawns, [{ stream: 'stdout', text: piLines(events) }])
+  arrange(on, spawns, [{ stream: 'stdout', text: relayLines(events) }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { chunks, result } = await runTurn($)
   expect(result.answer).toBe('I need access to rex.\n\n— answered by pi, openrouter/kimi')
@@ -778,7 +817,7 @@ test('an agent via has no record of runs read-only, and its made-up record is ne
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
   const { result } = await run($)
-  expect(spawns[0]?.argv).toEqual(expect.arrayContaining(['--tools', 'read,grep,find,ls', '-na']))
+  expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
   expect(result.answer).toContain('all done')
   expect(store.record('a1')).toBeUndefined()
 })
@@ -824,7 +863,7 @@ test("a via agent's plan is a row each time it changes, its entries the row's ou
     { relay: 'done', stopReason: 'end_turn' },
   ]
   on('process.spawn', async function* () {
-    yield { stream: 'stdout' as const, text: piLines(events) }
+    yield { stream: 'stdout' as const, text: relayLines(events) }
     return { value: { code: 0, signal: null } }
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })

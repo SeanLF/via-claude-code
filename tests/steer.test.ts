@@ -2,7 +2,30 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { type Asking, type Pending, showQuestions } from '../hooks/questions/steer'
 
-import { agentInfo, arrange, bottom, DATA, ENV, hang, hold, lines, node, run, type Spawn, split, type Write } from './helpers'
+import {
+  agentInfo,
+  arrange,
+  bottom,
+  DATA,
+  ENV,
+  expectPiSpawn,
+  hang,
+  hold,
+  idle,
+  lines,
+  node,
+  ROOT,
+  run,
+  type Spawn,
+  split,
+  type Write,
+} from './helpers'
+
+const say = (messageId: string, text: string) => ({
+  sessionId: 'pi-a1',
+  update: { content: { type: 'text', text }, messageId, sessionUpdate: 'agent_message_chunk' },
+})
+const OPENING = [{ relay: 'session', sessionId: 'pi-a1' }, { relay: 'model', name: 'openrouter/kimi' }, { relay: 'steered' }]
 
 test('a SendMessage to a live pi agent is steered into its inbox', async ($, on) => {
   const clock = mock.clock(on)
@@ -133,15 +156,8 @@ test('a steer pi consumed is not reported as undelivered', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
-  const prompt = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_end', message: { role: 'user' } },
-  ]
-  const steered = [
-    { type: 'message_end', message: { role: 'user' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'all done' } },
-    { type: 'message_end', message: { role: 'assistant', usage: {} } },
-  ]
+  const prompt = OPENING
+  const steered = [{ relay: 'steered' }, say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 4 })]
   const runControl = hold(on, spawns, writes, prompt, steered)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
@@ -160,14 +176,8 @@ test('a steer pi never took is named as undelivered', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
-  const prompt = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_end', message: { role: 'user' } },
-  ]
-  const finished = [
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'all done' } },
-    { type: 'message_end', message: { role: 'assistant', usage: {} } },
-  ]
+  const prompt = OPENING
+  const finished = [say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 4 })]
   const runControl = hold(on, spawns, writes, prompt, finished)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
@@ -182,7 +192,7 @@ test('a steer pi never took is named as undelivered', async ($, on) => {
   expect(result.answer.indexOf('Not delivered before pi finished')).toBeLessThan(result.answer.indexOf('— answered by pi'))
 })
 
-test('with no home folder, so no plugin data folder, there is no inbox, never the shared /tmp, and a SendMessage becomes a follow-up', async ($, on) => {
+test('with no home folder, so no plugin data folder, pi-acp cannot be installed, never the shared /tmp, and a SendMessage becomes a follow-up', async ($, on) => {
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
@@ -198,9 +208,10 @@ test('with no home folder, so no plugin data folder, there is no inbox, never th
   await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'also do B', tool_use_id: 't' })
   expect(called).toBe(true)
   expect(writes).toEqual([])
-  expect(spawns[0]?.env).toEqual({ PI_INBOX: '' })
+  expect(spawns).toEqual([])
   await clock.advance(30 * 60 * 1000)
-  await pending
+  const { result } = await pending
+  expect(result.answer).toContain("could not get via's plugin data folder from Claude Code to install pi-acp into")
 })
 
 test('an inbox that cannot be written means no steering, not a failed run', async ($, on) => {
@@ -208,7 +219,7 @@ test('an inbox that cannot be written means no steering, not a failed run', asyn
   arrange(on, spawns, split(lines), 0, [], 'reject')
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await run($)
-  expect(spawns[0]?.env).toEqual({ PI_INBOX: '' })
+  expect(spawns[0]?.env).toEqual({ RELAY_POLICY: 'allow' })
   expect(result.answer.endsWith('all done\n\n— answered by pi, openrouter/kimi')).toBe(true)
 })
 
@@ -219,7 +230,7 @@ test("the inbox is in via's plugin data folder, whatever the home folder is", as
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
   await clock.settle()
-  expect(spawns[0]?.env).toEqual({ PI_INBOX: `${DATA}/inbox/pi-a1.jsonl` })
+  expectPiSpawn(spawns[0], ROOT)
   await clock.advance(30 * 60 * 1000)
   await pending
 })
@@ -243,20 +254,11 @@ test('an interrupt: message aborts the running pi step, then runs on the same se
     if (e.text.includes('"interrupt"')) interrupted()
     return { value: undefined }
   })
-  const start = { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } }
   on('process.spawn', async function* (_, e) {
     spawns.push({ argv: [...e.argv], input: e.input, env: e.env })
     if (spawns.length === 1) {
-      yield {
-        stream: 'stdout' as const,
-        text: `${JSON.stringify(start)}\n${JSON.stringify({ type: 'tool_execution_start', toolName: 'bash', args: { command: 'sleep 30' } })}\n`,
-      }
+      yield { stream: 'stdout' as const, text: `${OPENING.map((event) => JSON.stringify(event)).join('\n')}\n` }
       await asked
-      const aborted = {
-        type: 'message_end',
-        message: { role: 'assistant', stopReason: 'error', errorMessage: 'This operation was aborted', usage: { input: 1, output: 1 } },
-      }
-      yield { stream: 'stdout' as const, text: `${JSON.stringify(aborted)}\n` }
       return { value: { code: 0, signal: null } }
     }
     yield { stream: 'stdout' as const, text: lines }
@@ -275,7 +277,7 @@ test('an interrupt: message aborts the running pi step, then runs on the same se
   const { chunks, result } = await pending
   expect(spawns).toHaveLength(2)
   expect(spawns[1]?.argv).toEqual(spawns[0]?.argv)
-  expect(spawns[1]?.argv).toEqual(expect.arrayContaining(['--session-id', 'pi-a1']))
+  expect(spawns[1]?.env?.RELAY_SESSION).toBe('pi-a1')
   expect(spawns[1]?.input).toBe('also do B\n\nstop and do C')
   expect(result.answer).toBe('all done\n\n— answered by pi, openrouter/kimi')
   expect(result.answer).not.toContain('aborted')
@@ -304,11 +306,7 @@ test('an interrupt that lands after pi finished keeps the answer and names the i
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
-  const done = [
-    { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-    { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'all done' } },
-    { type: 'message_end', message: { role: 'assistant', usage: { input: 1, output: 1 } } },
-  ]
+  const done = [...OPENING, say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 1 })]
   const { release } = hold(on, spawns, writes, done, [])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)

@@ -369,16 +369,9 @@ test(
       spawned += 1
       marks.push(store.record('a1')?.runningUntil)
       if (spawned === 1) {
-        yield {
-          stream: 'stdout' as const,
-          text: `${JSON.stringify({ type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } })}\n`,
-        }
+        const opening = [{ relay: 'session', sessionId: 'pi-a1' }, { relay: 'model', name: 'openrouter/kimi' }, { relay: 'steered' }]
+        yield { stream: 'stdout' as const, text: `${opening.map((event) => JSON.stringify(event)).join('\n')}\n` }
         await asked
-        const aborted = {
-          type: 'message_end',
-          message: { role: 'assistant', stopReason: 'error', errorMessage: 'This operation was aborted', usage: { input: 1, output: 1 } },
-        }
-        yield { stream: 'stdout' as const, text: `${JSON.stringify(aborted)}\n` }
         return { value: { code: 0, signal: null } }
       }
       yield { stream: 'stdout' as const, text: lines }

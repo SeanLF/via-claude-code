@@ -35,12 +35,20 @@ export const STUB = {
 export type Spawn = { argv: string[]; input: string | undefined; env?: Record<string, string> }
 export type Write = { path: string; text: string }
 const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })
+export const PI_SESSION = 'pi-a1'
+const chunk = (text: string) => ({
+  sessionId: PI_SESSION,
+  update: { content: { type: 'text', text }, messageId: 'msg_1', sessionUpdate: 'agent_message_chunk' },
+})
 const EVENTS = [
-  { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-  { type: 'tool_execution_start', toolName: 'bash', args: { command: 'ls' } },
-  { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'all ' } },
-  { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'done' } },
-  { type: 'message_end', message: { role: 'assistant', usage: { input: 3, output: 4, cacheRead: 1, cacheWrite: 2 } } },
+  { relay: 'session', sessionId: PI_SESSION, cwd: '/repo' },
+  { relay: 'model', name: 'openrouter/kimi' },
+  { relay: 'steered' },
+  chunk('all '),
+  chunk('done'),
+  { sessionId: PI_SESSION, update: { sessionUpdate: 'usage_update', used: 3, size: 200_000 } },
+  { sessionId: PI_SESSION, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: { outputTokens: 4 } } },
+  { relay: 'done', stopReason: 'end_turn' },
 ]
 
 export async function run($: TestDollar, step: typeof STEP = STEP) {
@@ -68,9 +76,28 @@ export async function runTurn($: TestDollar, step: typeof STEP = STEP) {
   }
 }
 
-export function expectPiSpawn(spawn: Spawn | undefined, root: string, extra: string[] = []) {
-  expect(spawn?.argv).toEqual(['pi', '-p', '--mode', 'json', '--session-id', 'pi-a1', '-e', `${root}/pi-extension/inbox.ts`, ...extra])
-  expect(spawn?.env).toEqual({ PI_INBOX: `${DATA}/inbox/pi-a1.jsonl` })
+export type PiChoice = { readonly model?: string; readonly thinking?: string; readonly tools?: string; readonly session?: string }
+const PI_READ_TOOLS = new Set(['read', 'grep', 'find', 'ls'])
+
+export function expectPiSpawn(spawn: Spawn | undefined, root: string, choice: PiChoice = {}) {
+  const readOnly = choice.tools ? choice.tools.split(',').every((tool) => PI_READ_TOOLS.has(tool.trim())) : false
+  expect(spawn?.argv).toEqual(['node', `${root}/relay/relay.mjs`, '--', 'node', PI_ENTRY])
+  expect(spawn?.env).toEqual({
+    RELAY_POLICY: readOnly ? 'deny' : 'allow',
+    RELAY_INBOX: `${DATA}/inbox/pi-a1.jsonl`,
+    RELAY_STEER: 'steering',
+    RELAY_FILES: `${DATA}/files/pi-a1`,
+    ...(choice.session ? { RELAY_SESSION: choice.session } : {}),
+    ...(choice.model ? { RELAY_MODEL: choice.model } : {}),
+    ...(choice.thinking ? { RELAY_CONFIG: JSON.stringify({ thought_level: choice.thinking }) } : {}),
+    ...(choice.tools
+      ? {
+          PI_ACP_PI_COMMAND: `${root}/relay/pi-tools.sh`,
+          VIA_PI_TOOLS: choice.tools,
+          ...(readOnly ? { VIA_PI_NA: '1' } : {}),
+        }
+      : {}),
+  })
 }
 
 export const ENV = { TMPDIR: '/tmp', HOME: '/home/u' }
@@ -92,11 +119,18 @@ export function bottom(on: TestOn, writes?: Write[] | 'reject', env: Record<stri
 export const NODE = { exitCode: 0, stdout: '26.12.1 strip\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 export function node(on: TestOn, version = NODE.stdout, data: string | null = DATA) {
   on('process.run', (_, e, next) => (e.argv[0] === 'node' ? { value: { ...NODE, stdout: version } } : next(e)))
+  on('fs.stat', (_, e, next) =>
+    e.path === PI_ENTRY || e.path === PI_MARK ? { value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } } : next(e),
+  )
   pinned(on)
   pluginData(on, data)
 }
 
 export const DATA = '/home/u/.claude/plugins/data/via-inline'
+export const PI_PIN = '0.0.36'
+export const PI_INSTALL = `${DATA}/acp/pi-acp-${PI_PIN}`
+export const PI_ENTRY = `${PI_INSTALL}/node_modules/pi-acp/dist/index.js`
+export const PI_MARK = `${PI_INSTALL}/installed`
 export function pluginData(on: TestOn, data: string | null = DATA) {
   on('process.hookEnv', () => {
     if (data === null) throw new Error('no plugin data folder')
@@ -105,8 +139,15 @@ export function pluginData(on: TestOn, data: string | null = DATA) {
 }
 
 export const PINNED = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: '9.4.2' } } })
+export const PI_PINNED = JSON.stringify({ packages: { 'node_modules/pi-acp': { version: PI_PIN } } })
 export function pinned(on: TestOn) {
-  on('fs.read', (_, e, next) => (e.path.endsWith('/relay/codex-acp/package-lock.json') ? { value: PINNED } : next(e)))
+  on('fs.read', (_, e, next) =>
+    e.path.endsWith('/relay/codex-acp/package-lock.json')
+      ? { value: PINNED }
+      : e.path.endsWith('/relay/pi-acp/package-lock.json')
+        ? { value: PI_PINNED }
+        : next(e),
+  )
 }
 
 export function arrange(
@@ -135,8 +176,10 @@ export const split = (text: string) => [
 export const lines = `${EVENTS.map((e) => JSON.stringify(e)).join('\n')}\n`
 
 const HALF = [
-  { type: 'message_start', message: { role: 'assistant', provider: 'openrouter', model: 'kimi' } },
-  { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'half an answer' } },
+  { relay: 'session', sessionId: PI_SESSION },
+  { relay: 'model', name: 'openrouter/kimi' },
+  { relay: 'steered' },
+  chunk('half an answer'),
 ]
 
 export function hang(on: TestOn, spawns: Spawn[], writes?: Write[], env: Record<string, string> = ENV, events: unknown[] = HALF) {
