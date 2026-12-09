@@ -1,6 +1,6 @@
 import type { EngineInterface, StreamHook, TurnStepChunk, TurnStepResult } from 'claude-code'
 import type { Choice } from '../../types'
-import { type AgentRecord, recordOf, updateRecord } from '../agents/record'
+import { type AgentRecord, forgottenElsewhere, recordOf, updateRecord } from '../agents/record'
 import type { Adapter, Mode } from '../harness/adapter'
 import { relayReady } from '../harness/install'
 import { cachedModels } from '../harness/models'
@@ -228,6 +228,9 @@ async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise
 
 async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
   const { w, e, agentId, adapter, record } = turned
+  const forgottenText = `This agent was forgotten in another Claude Code session, so its ${adapter.name} session is gone. Start a new agent.`
+  if (record.session && !record.forgotten && (await forgottenElsewhere(w, $, agentId))) record.forgotten = true
+  if (record.forgotten) return yield* finish(turned, $, turn, forgottenText)
   const defaultModel = adapter.defaultModel ? w.defaultModel : ''
   const asked = await askedOf(turned, $, turn, defaultModel)
   if (typeof asked === 'string') return yield* finish(turned, $, turn, asked)

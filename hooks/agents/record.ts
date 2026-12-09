@@ -14,6 +14,7 @@ export type AgentRecord = {
   report?: string
   handedBack?: boolean
   rebuilt?: true
+  forgotten?: true
 }
 
 export type Records = {
@@ -25,6 +26,8 @@ export type Records = {
 
 const INDEX = 'agent-ids'
 const KEPT = 50
+const FORGOTTEN = 'forgotten-ids'
+const FORGOTTEN_KEPT = 200
 const REPORT_KEPT = 16_000
 const keyOf = (agentId: string) => `agent:${agentId}`
 type Store = Pick<EngineInterface, 'store' | 'ui'>
@@ -57,6 +60,17 @@ export async function recordOf(world: Records, $: Store, agentId: string): Promi
   return stored
 }
 
+export async function forgottenElsewhere(world: Records, $: Store, agentId: string): Promise<boolean> {
+  let forgotten: unknown
+  try {
+    forgotten = await $.store.get(FORGOTTEN)
+  } catch (error: unknown) {
+    unsaved(world, $, error)
+    return false
+  }
+  return Array.isArray(forgotten) && forgotten.includes(agentId)
+}
+
 function persist(world: Records, $: Store, write: () => Promise<void>): Promise<void> {
   world.writing = (world.writing ?? Promise.resolve()).then(write).catch((error: unknown) => unsaved(world, $, error))
   return world.writing
@@ -64,8 +78,12 @@ function persist(world: Records, $: Store, write: () => Promise<void>): Promise<
 
 function stored(record: AgentRecord): AgentRecord {
   const report = record.report
-  if (report === undefined || report.length <= REPORT_KEPT) return { ...record }
-  return { ...record, report: `[earlier part cut; the whole answer is in the transcript]\n…${report.slice(-REPORT_KEPT)}` }
+  const saved =
+    report === undefined || report.length <= REPORT_KEPT
+      ? { ...record }
+      : { ...record, report: `[earlier part cut; the whole answer is in the transcript]\n…${report.slice(-REPORT_KEPT)}` }
+  delete saved.forgotten
+  return saved
 }
 
 export function createRecord(world: Records, $: Store, agentId: string, record: AgentRecord): Promise<void> {
@@ -115,6 +133,13 @@ export function forgetRecord(world: Records, $: Store, agentId: string): Promise
         INDEX,
         listed.filter((id) => id !== agentId),
       )
+    try {
+      const forgotten = await $.store.get(FORGOTTEN)
+      const forgottenIds = [...(Array.isArray(forgotten) ? forgotten.filter((id): id is string => typeof id === 'string') : []), agentId]
+      await $.store.set(FORGOTTEN, forgottenIds.slice(-FORGOTTEN_KEPT))
+    } catch (error: unknown) {
+      unsaved(world, $, error)
+    }
     await $.store.delete(keyOf(agentId))
   })
   world.writing = done.catch(() => undefined)

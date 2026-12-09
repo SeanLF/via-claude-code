@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { createRecord, type Records, recordOf, updateRecord } from '../hooks/agents/record'
+import { createRecord, forgetRecord, type Records, recordOf, updateRecord } from '../hooks/agents/record'
 
 type Engine = Parameters<typeof createRecord>[1]
 
@@ -84,4 +84,28 @@ test("0.8's roster is removed from the store", async () => {
   const w: Records = { records: new Map() }
   await createRecord(w, $, 'a1', { harness: 'pi', handback: false, mode: 'default' })
   expect(held.has('agents')).toBe(false)
+})
+
+test('forgetting an agent writes its id to forgotten-ids, capped at the last 200', async () => {
+  const { held, $ } = memory()
+  const w: Records = { records: new Map([['a1', { harness: 'pi', handback: false, mode: 'default' }]]) }
+  held.set('agent:a1', { harness: 'pi', handback: false, mode: 'default' })
+  held.set('agent-ids', ['a1'])
+  await forgetRecord(w, $, 'a1')
+  expect(w.records.has('a1')).toBe(false)
+  expect(held.has('agent:a1')).toBe(false)
+  expect(held.get('agent-ids')).toEqual([])
+  expect(held.get('forgotten-ids')).toEqual(['a1'])
+  w.records.set('a2', { harness: 'pi', handback: false, mode: 'default' })
+  held.set('agent:a2', { harness: 'pi', handback: false, mode: 'default' })
+  held.set('agent-ids', ['a2'])
+  held.set(
+    'forgotten-ids',
+    Array.from({ length: 200 }, (_, index) => `f${index}`),
+  )
+  await forgetRecord(w, $, 'a2')
+  const forgotten = held.get('forgotten-ids') as string[]
+  expect(forgotten).toHaveLength(200)
+  expect(forgotten[0]).toBe('f1')
+  expect(forgotten.at(-1)).toBe('a2')
 })
