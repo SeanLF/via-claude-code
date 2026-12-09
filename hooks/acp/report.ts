@@ -1,29 +1,25 @@
-import type { TurnStepChunk, TurnUsage } from 'claude-code'
-import type { Choice } from '../types'
-import { answeredBy, type StepWriter } from './acp/writer'
-import type { Adapter, Usage } from './adapter'
-import type { Inbox } from './steer'
-import { undeliveredNotice } from './steer'
+import type { Usage } from './norm'
+import type { StepChunk, StepUsage } from './step'
+import { answeredBy, type StepWriter } from './writer'
 
 export type Totals = { -readonly [K in keyof Usage]: Usage[K] }
-export type Finished = { signed: string; usage: TurnUsage | null; chunks: TurnStepChunk[] }
+export type Finished = { signed: string; usage: StepUsage | null; chunks: StepChunk[] }
 
 export function finish(args: {
-  readonly adapter: Adapter
-  readonly choice: Choice
+  readonly name: string
+  readonly requested: () => string | undefined
   readonly notices: readonly string[]
   readonly stopped: 'limit' | undefined
   readonly timeoutMinutes: number
   readonly report: string
   readonly answeredBy: string
   readonly failure: string
-  readonly steered: number
-  readonly inbox: Inbox | undefined
+  readonly undelivered: string | undefined
   readonly total: Totals
   readonly writer: StepWriter
 }): Finished {
-  const name = args.adapter.name
-  const chunks: TurnStepChunk[] = []
+  const name = args.name
+  const chunks: StepChunk[] = []
   let report = args.report
   const say = (t: string) => chunks.push(args.writer.say(t))
   if (!args.writer.spoke && report.trim()) say(report.trim())
@@ -44,15 +40,15 @@ export function finish(args: {
     report = partial ? `${partial}\n\n${args.failure}` : args.failure
     say(partial ? `\n\n${args.failure}` : `\n${args.failure}`)
   }
-  const undelivered = undeliveredNotice(args.inbox, args.steered, name)
+  const undelivered = args.undelivered
   if (undelivered) {
     const partial = report.trim()
     report = partial ? `${partial}\n\n${undelivered}` : undelivered
     say(`\n\n${undelivered}`)
   }
-  const requested = !args.failure && !args.answeredBy ? args.adapter.model(args.choice) : undefined
+  const requested = !args.failure && !args.answeredBy ? args.requested() : undefined
   const named = args.failure ? '' : args.answeredBy || requested || ''
-  const usage: TurnUsage | null = named
+  const usage: StepUsage | null = named
     ? {
         model: named,
         input_tokens: args.total.input,

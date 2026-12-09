@@ -1,15 +1,15 @@
 import type { EngineInterface, ProcessSpawnRequest, Timer, TurnStepChunk, TurnUsage } from 'claude-code'
 import type { Choice } from '../types'
 import type { Norm } from './acp/norm'
+import { finish, type Totals } from './acp/report'
 import type { Mark } from './acp/steps'
 import { StepWriter } from './acp/writer'
 import type { Adapter, Ask, Mode } from './adapter'
 import { closeChildren, route } from './children'
 import { dataDir } from './data'
 import { nearestModels } from './prompt'
-import { finish, type Totals } from './report'
 import type { Inbox } from './steer'
-import { answerAsk, closeInbox, undeliveredSteers } from './steer'
+import { answerAsk, closeInbox, undeliveredNotice, undeliveredSteers } from './steer'
 import type { World } from './world'
 
 const ANSI = /\u001b\[[0-9;]*m/g
@@ -309,16 +309,15 @@ export async function* run(
     }
   }
   const done = finish({
-    adapter,
-    choice,
+    name: adapter.name,
+    requested: () => adapter.model(choice),
     notices: s.notices,
     stopped,
     timeoutMinutes: w.timeoutMinutes,
     report: s.writer.report,
     answeredBy: s.answeredBy,
     failure,
-    steered: s.steered,
-    inbox,
+    undelivered: undeliveredNotice(inbox, s.steered, adapter.name),
     total: s.last,
     writer: s.writer,
   })
