@@ -226,7 +226,7 @@ await acp
           process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1' || process.env.FAKE_ASK_OTHER_SESSION === '1'
             ? { toolCallId: 'ask-1', status: 'pending' }
             : {
-                toolCallId: 'ask-1',
+                toolCallId: process.env.FAKE_ASK_CALL_ID ?? 'ask-1',
                 title: 'rm -rf build',
                 kind: 'execute',
                 status: 'pending',

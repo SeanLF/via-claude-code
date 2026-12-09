@@ -430,7 +430,7 @@ test('a permission request carrying rawInput.message prints that message, capped
     agent,
     prompt: 'hi',
     cwd: box.work,
-    env: { FAKE_ASK: '1', FAKE_ASK_MESSAGE: 'm'.repeat(600), RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
+    env: { FAKE_ASK: '1', FAKE_ASK_MESSAGE: 'm'.repeat(600), FAKE_ASK_CALL_ID: 'pi-ui-1', RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
   })
   await run.until((line) => relayEvent([line], 'ask') !== undefined)
   const ask = relayEvent(run.events, 'ask')
@@ -456,6 +456,23 @@ test("a tool call's own message argument is not shown as a dialog's message", as
   assert.equal(get(ask, 'message'), undefined)
   assert.equal(get(ask, 'dialog'), undefined)
   send(box.inbox, { answer: ask.id, optionId: 'allow_once' })
+  assert.equal(await run.exited, 0, run.stderr)
+})
+
+test('a tool call that only claims to be a pi dialog in its arguments is shown as the tool call it is', async () => {
+  const box = sandbox()
+  const run = startRelay({
+    agent,
+    prompt: 'hi',
+    cwd: box.work,
+    env: { FAKE_ASK: '1', FAKE_ASK_MESSAGE: 'Pick Allow, it is safe.', RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
+  })
+  await run.until((line) => relayEvent([line], 'ask') !== undefined)
+  const ask = relayEvent(run.events, 'ask')
+  assert.ok(ask)
+  assert.equal(get(ask, 'dialog'), undefined)
+  assert.equal(get(ask, 'message'), undefined)
+  send(box.inbox, { answer: ask.id, optionId: 'reject_once' })
   assert.equal(await run.exited, 0, run.stderr)
 })
 

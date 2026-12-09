@@ -217,8 +217,8 @@ const listen = (handlers: Inbox) => {
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref()
 }
 
-const dialogOf = (raw: { message?: unknown; method?: unknown } | undefined) => {
-  if (raw?.method !== 'confirm' && raw?.method !== 'select') return {}
+const dialogOf = (toolCallId: string | undefined, raw: { message?: unknown; method?: unknown } | undefined) => {
+  if (!toolCallId?.startsWith('pi-ui-') || (raw?.method !== 'confirm' && raw?.method !== 'select')) return {}
   const said = typeof raw.message === 'string' ? Array.from(raw.message) : []
   const message = said.length > 500 ? `${said.slice(0, 500).join('')}…` : said.join('')
   return { dialog: raw.method, ...(message ? { message } : {}) }
@@ -240,7 +240,7 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
       : Array.isArray(raw?.command)
         ? { command: raw.command.join(' ') }
         : {}),
-    ...dialogOf(raw),
+    ...dialogOf(call.toolCallId, raw),
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind })),
   })
   return new Promise<Picked>((resolve) =>
