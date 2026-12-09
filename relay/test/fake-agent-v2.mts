@@ -245,19 +245,35 @@ await acp
       }
       if (turn === 'ask') {
         const subject = process.env.FAKE_SUBJECT
+        if (subject === 'tool_call_id' || subject === 'tool_call_done')
+          await say({
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'ask-1',
+            title: 'rm -rf build',
+            kind: 'execute',
+            rawInput: { command: ['rm', '-rf', 'build'] },
+            status: subject === 'tool_call_done' ? 'cancelled' : 'pending',
+          })
         const chose = await ctx.client.request(acp.methods.client.session.requestPermission, {
           sessionId: SESSION,
           title: 'Run a command',
-          ...(subject === 'tool_call'
-            ? {
-                subject: {
-                  type: 'tool_call',
-                  toolCall: { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', rawInput: { command: ['rm', '-rf', 'build'] } },
-                },
-              }
-            : subject === 'command'
-              ? { subject: { type: 'command', command: 'rm -rf build', cwd: '/tmp' } }
-              : {}),
+          ...(subject === 'tool_call_id' || subject === 'tool_call_done'
+            ? { subject: { type: 'tool_call', toolCall: { toolCallId: 'ask-1' } } }
+            : subject === 'tool_call'
+              ? {
+                  subject: {
+                    type: 'tool_call',
+                    toolCall: {
+                      toolCallId: 'ask-1',
+                      title: 'rm -rf build',
+                      kind: 'execute',
+                      rawInput: { command: ['rm', '-rf', 'build'] },
+                    },
+                  },
+                }
+              : subject === 'command'
+                ? { subject: { type: 'command', command: 'rm -rf build', cwd: '/tmp' } }
+                : {}),
           options: [
             { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
             { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },

@@ -10956,7 +10956,9 @@ var printEnded = (run, sessionId, response) => {
 };
 var onUpdate = (run, params) => {
   const { shell, turn } = run;
-  if (!turn.busy && params.update.sessionUpdate === "agent_message_chunk") turn.spokeIdle = true;
+  const heard = params.update;
+  if (heard.sessionUpdate === "tool_call" || heard.sessionUpdate === "tool_call_update") shell.rememberToolCall(heard);
+  if (!turn.busy && heard.sessionUpdate === "agent_message_chunk") turn.spokeIdle = true;
   for (const notification of run.toV2.update(params))
     shell.out(turn.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
 };
@@ -15198,6 +15200,9 @@ var trackUserMessage = (st, update) => {
   st.inserted.add(update.messageId);
   st.latest = void 0;
 };
+var trackToolCall = (shell, update) => {
+  if (SessionUpdate.isToolCallUpdate(update)) shell.rememberToolCall(update);
+};
 var trackCancel = (ids, id, capabilities) => {
   if (capabilities?.cancel) ids.add(id);
   else ids.delete(id);
@@ -15224,6 +15229,7 @@ var onUpdate2 = (shell, st, notification) => {
   shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
   if (notification.sessionId !== st.sessionId) return;
   trackUserMessage(st, notification.update);
+  trackToolCall(shell, notification.update);
   trackCancellable(st, notification.update);
   trackState(st, notification.update);
 };
@@ -15335,7 +15341,7 @@ var pluginVersion = () => {
 var asked = (request) => {
   const subject = request.subject;
   if (subject && RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? request.title };
+    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title };
   if (subject && RequestPermissionSubject.isCommand(subject))
     return { title: request.title, kind: "execute", rawInput: { command: subject.command } };
   return { title: request.title };
@@ -15542,6 +15548,27 @@ var savedUpdate = (saver2, update) => {
   return update;
 };
 
+// relay/src/tool-calls.mts
+var FINISHED = /* @__PURE__ */ new Set(["completed", "failed", "cancelled"]);
+var toolCallMemory = () => {
+  const calls = /* @__PURE__ */ new Map();
+  const known = (id) => id === void 0 ? void 0 : calls.get(id);
+  const remember = (call) => {
+    if (call.status && FINISHED.has(call.status)) {
+      calls.delete(call.toolCallId);
+      return;
+    }
+    const prior = calls.get(call.toolCallId);
+    calls.set(call.toolCallId, {
+      toolCallId: call.toolCallId,
+      title: call.title || prior?.title,
+      kind: call.kind || prior?.kind,
+      rawInput: call.rawInput ?? prior?.rawInput
+    });
+  };
+  return { remember, known };
+};
+
 // relay/src/relay.mts
 var tracePath = process.env.RELAY_TRACE;
 if (tracePath) {
@@ -15626,6 +15653,7 @@ agent.on("exit", (code) => {
   process.exit(code ?? 1);
 });
 var RUN = `${process.pid}-${Date.now().toString(36)}`;
+var toolCalls = toolCallMemory();
 var asked2 = /* @__PURE__ */ new Map();
 var asks = 0;
 var questions = /* @__PURE__ */ new Map();
@@ -15706,12 +15734,13 @@ var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
   if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
   const id = `${RUN}-${++asks}`;
-  const raw = call.rawInput;
+  const known = toolCalls.known(call.toolCallId);
+  const raw = call.rawInput ?? known?.rawInput;
   out({
     relay: "ask",
     id,
-    title: call.title ?? "",
-    kind: call.kind ?? "other",
+    title: call.title || known?.title || call.fallbackTitle || "",
+    kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
@@ -15743,6 +15772,7 @@ var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   stop,
   attached,
   savedUpdate: (update) => savedUpdate(saver, update),
+  rememberToolCall: (call) => toolCalls.remember(call),
   ask,
   elicit,
   listen,

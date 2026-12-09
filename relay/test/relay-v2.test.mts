@@ -322,6 +322,8 @@ test('a mode, model or option the agent refuses, or cannot take, fails the run b
 
 for (const [subject, title, command] of [
   ['tool_call', 'rm -rf build', 'rm -rf build'],
+  ['tool_call_id', 'rm -rf build', 'rm -rf build'],
+  ['tool_call_done', 'Run a command', undefined],
   ['command', 'Run a command', 'rm -rf build'],
   ['none', 'Run a command', undefined],
 ] as const)
@@ -338,7 +340,7 @@ for (const [subject, title, command] of [
     assert.ok(ask)
     assert.deepEqual(
       { title: ask.title, kind: ask.kind, command: ask.command },
-      { title, kind: subject === 'none' ? 'other' : 'execute', command },
+      { title, kind: subject === 'none' || subject === 'tool_call_done' ? 'other' : 'execute', command },
     )
     send(b.inbox, { answer: ask.id, optionId: 'allow_once' })
     assert.equal(await run.exited, 0, run.stderr)

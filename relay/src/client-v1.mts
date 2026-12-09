@@ -57,7 +57,9 @@ const printEnded = (run: Base, sessionId: string, response: acp.PromptResponse):
 
 const onUpdate = (run: Base, params: acp.SessionNotification): void => {
   const { shell, turn } = run
-  if (!turn.busy && params.update.sessionUpdate === 'agent_message_chunk') turn.spokeIdle = true
+  const heard = params.update
+  if (heard.sessionUpdate === 'tool_call' || heard.sessionUpdate === 'tool_call_update') shell.rememberToolCall(heard)
+  if (!turn.busy && heard.sessionUpdate === 'agent_message_chunk') turn.spokeIdle = true
   for (const notification of run.toV2.update(params))
     shell.out(turn.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
 }

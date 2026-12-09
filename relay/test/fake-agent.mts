@@ -174,9 +174,37 @@ await acp
       return { stopReason: 'end_turn' }
     }
     if (process.env.FAKE_ASK === '1') {
+      if (process.env.FAKE_ASK_STALE === '1')
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'tool_call', toolCallId: 'ask-1', title: 'stale title', kind: 'read', status: 'pending' },
+        })
+      if (process.env.FAKE_ASK_DONE === '1') {
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'tool_call', toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+        })
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'tool_call_update', toolCallId: 'ask-1', status: 'completed' },
+        })
+      }
+      if (process.env.FAKE_ASK_ID_ONLY === '1') {
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'tool_call', toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+        })
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'tool_call_update', toolCallId: 'ask-1', rawInput: { command: 'rm -rf build' } },
+        })
+      }
       const asked = await ctx.client.request(acp.methods.client.session.requestPermission, {
         sessionId: 's1',
-        toolCall: { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+        toolCall:
+          process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1'
+            ? { toolCallId: 'ask-1', status: 'pending' }
+            : { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
         options: [
           { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
           { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },

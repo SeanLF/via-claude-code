@@ -21,7 +21,7 @@ const pluginVersion = () => {
 const asked = (request: acp.RequestPermissionRequest): AskedCall => {
   const subject = request.subject
   if (subject && acp.RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? request.title }
+    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title }
   if (subject && acp.RequestPermissionSubject.isCommand(subject))
     return { title: request.title, kind: 'execute', rawInput: { command: subject.command } }
   return { title: request.title }

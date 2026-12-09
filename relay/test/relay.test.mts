@@ -409,6 +409,46 @@ test('with RELAY_POLICY=ask the request reaches the plugin as an ask, and its an
   assert.equal(answer(run.events), 'chose allow_once')
 })
 
+test('a permission request that names its tool call by id alone shows that call', async () => {
+  const b = sandbox()
+  const run = startRelay({
+    agent,
+    prompt: 'hi',
+    cwd: b.work,
+    env: { FAKE_ASK: '1', FAKE_ASK_ID_ONLY: '1', RELAY_POLICY: 'ask', RELAY_INBOX: b.inbox },
+  })
+  await run.until((line) => relayEvent([line], 'ask') !== undefined)
+  const ask = relayEvent(run.events, 'ask')
+  assert.ok(ask)
+  assert.deepEqual(
+    { title: ask.title, kind: ask.kind, command: ask.command },
+    { title: 'rm -rf build', kind: 'execute', command: 'rm -rf build' },
+  )
+  send(b.inbox, { answer: ask.id, optionId: 'allow_once' })
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.equal(answer(run.events), 'chose allow_once')
+})
+
+for (const [env, shown] of [
+  [{ FAKE_ASK_STALE: '1' }, { title: 'rm -rf build', kind: 'execute', command: undefined }],
+  [{ FAKE_ASK_DONE: '1' }, { title: '', kind: 'other', command: undefined }],
+] as const)
+  test(`a permission request's own values win over a remembered call, and a finished call is forgotten: ${Object.keys(env)[0]}`, async () => {
+    const b = sandbox()
+    const run = startRelay({
+      agent,
+      prompt: 'hi',
+      cwd: b.work,
+      env: { FAKE_ASK: '1', ...env, RELAY_POLICY: 'ask', RELAY_INBOX: b.inbox },
+    })
+    await run.until((line) => relayEvent([line], 'ask') !== undefined)
+    const ask = relayEvent(run.events, 'ask')
+    assert.ok(ask)
+    assert.deepEqual({ title: ask.title, kind: ask.kind, command: ask.command }, shown)
+    send(b.inbox, { answer: ask.id, optionId: 'reject_once' })
+    assert.equal(await run.exited, 0, run.stderr)
+  })
+
 test('with RELAY_POLICY=ask and no inbox no answer can come back, so the request is denied', async () => {
   assert.equal(answer((await fake({ FAKE_ASK: '1', RELAY_POLICY: 'ask' })).events), 'chose reject_once')
 })

@@ -74,6 +74,10 @@ const trackUserMessage = (st: State, update: acp.SessionUpdate): void => {
   st.latest = undefined
 }
 
+const trackToolCall = (shell: Shell, update: acp.SessionUpdate): void => {
+  if (acp.SessionUpdate.isToolCallUpdate(update)) shell.rememberToolCall(update)
+}
+
 const trackCancel = (ids: Set<string>, id: string, capabilities: { readonly cancel?: unknown } | null | undefined): void => {
   if (capabilities?.cancel) ids.add(id)
   else ids.delete(id)
@@ -103,6 +107,7 @@ export const onUpdate = (shell: Shell, st: State, notification: acp.UpdateSessio
   shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
   if (notification.sessionId !== st.sessionId) return
   trackUserMessage(st, notification.update)
+  trackToolCall(shell, notification.update)
   trackCancellable(st, notification.update)
   trackState(st, notification.update)
 }
