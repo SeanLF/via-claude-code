@@ -506,3 +506,18 @@ test("a content array with a terminal reference replaces what the call showed, s
   parse(line({ sessionUpdate: 'terminal_output_chunk', terminalId: 'U', data: base64('real output') }))
   expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed' }))).toEqual([called('t', 'real output')])
 })
+
+test('a warning notice before steered is held until steered, after its own output', () => {
+  const parse = relayEvents()
+  const title = 'the agent offers no speed option, so this run goes without it'
+  expect(parse(line({ sessionUpdate: 'notice', severity: 'warning', title }))).toEqual([])
+  expect(parse(JSON.stringify({ relay: 'session', sessionId: ROOT, cwd: CWD }))).toEqual([{ k: 'session', id: ROOT }])
+  expect(parse(JSON.stringify({ relay: 'steered' }))).toEqual([{ k: 'steered' }, { k: 'notice', t: `Warning: ${title}` }])
+})
+
+test('an agent_message_chunk before steered is still dropped', () => {
+  const parse = relayEvents()
+  expect(parse(line({ sessionUpdate: 'agent_message_chunk', messageId: 'early', content: text('early') }))).toEqual([])
+  parse(JSON.stringify({ relay: 'session', sessionId: ROOT, cwd: CWD }))
+  expect(parse(JSON.stringify({ relay: 'steered' }))).toEqual([{ k: 'steered' }])
+})

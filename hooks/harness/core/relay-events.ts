@@ -19,6 +19,7 @@ export type RelayState = {
   readonly waiting: Set<string>
   kept: boolean
   moving: ReadonlySet<string> | undefined
+  readonly heldNotices: Norm[]
 }
 
 export function relayState(from: string): RelayState {
@@ -34,6 +35,7 @@ export function relayState(from: string): RelayState {
     waiting: new Set(),
     kept: false,
     moving: undefined,
+    heldNotices: [],
   }
 }
 
@@ -191,7 +193,7 @@ const relayKinds: RelayHandlers = {
     state.live = true
     state.working = true
     state.own.speaking = undefined
-    return [{ k: 'steered' }]
+    return [{ k: 'steered' }, ...state.heldNotices.splice(0)]
   },
   interrupted: (state) => {
     state.live = false
@@ -281,8 +283,15 @@ const read = (state: RelayState, line: string): Norm[] => {
   const event = parseLine(line)
   if (event === undefined) return []
   if (event.relay !== undefined) return typeof event.relay === 'string' ? relayLine(state, event as Heard) : []
-  if (!state.live || !isRecord(event.update) || typeof event.update.sessionUpdate !== 'string') return []
-  return update(state, event, event.update as SessionUpdate)
+  if (!isRecord(event.update) || typeof event.update.sessionUpdate !== 'string') return []
+  const sessionUpdate = event.update as SessionUpdate
+  if (state.live) return update(state, event, sessionUpdate)
+  if (sessionUpdate.sessionUpdate === 'notice' && sessionUpdate.severity === 'warning') {
+    const movingBefore = state.moving
+    state.heldNotices.push(...update(state, event, sessionUpdate))
+    state.moving = movingBefore
+  }
+  return []
 }
 
 export function relayStep(state: RelayState, line: string): Norm[] {
