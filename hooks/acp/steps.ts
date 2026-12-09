@@ -1,3 +1,4 @@
+import { cap } from './events'
 import type { Question } from './norm'
 import { NO_OUTPUT } from './render'
 import type { StepChunk, StepResult, StepUsage, Timer } from './step'
@@ -12,7 +13,7 @@ export type Send = Extract<Mark, { kind: 'send' }>
 export type CallInput = { kind: string; title: string; path?: string; question?: Question }
 
 type Item = StepChunk | Mark
-type Life = { k: 'running' } | { k: 'ended'; result: StepResult }
+type Life = { k: 'running' } | { k: 'ended'; result: StepResult; failed?: true }
 
 export type Job = {
   readonly turnId: string
@@ -75,7 +76,20 @@ function ended(turnId: string): StepResult {
   return { turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
 }
 
-const NOT_FOLLOWED = 'The harness run could not be followed: its producer or its wait failed.'
+const notFollowed = (why: string) => `The harness run could not be followed: ${why}.`
+
+function reason(error: unknown): string {
+  let text = ''
+  try {
+    text = String(error instanceof Error ? error.message : error).trim()
+  } catch {}
+  return cap(text || 'an error with no message', 300)
+}
+
+const endedBefore = (job: Job) =>
+  job.life.k === 'ended' && job.life.failed ? job.life.result.answer : 'The harness run ended before this call finished.'
+
+type Pulled = 'read' | 'waited' | { readonly failed: string }
 
 function over(job: Job): boolean {
   if (job.life.k === 'running' && job.abort.signal.aborted) {
@@ -85,10 +99,11 @@ function over(job: Job): boolean {
   return job.life.k === 'ended'
 }
 
-function fail(job: Job): void {
+function fail(job: Job, why: string): string {
   job.abort.abort()
-  if (job.life.k === 'running') job.life = { k: 'ended', result: { ...ended(job.turnId), answer: NOT_FOLLOWED } }
+  if (job.life.k === 'running') job.life = { k: 'ended', result: { ...ended(job.turnId), answer: notFollowed(why) }, failed: true }
   void job.gen.return(undefined as never).catch(() => {})
+  return job.life.result.answer
 }
 
 function pull(job: Job): Promise<void> {
@@ -100,21 +115,22 @@ function pull(job: Job): Promise<void> {
     },
     (error: unknown) => {
       job.pulling = undefined
+      if (!over(job)) fail(job, `reading its output failed: ${reason(error)}`)
       throw error
     },
   )
   return job.pulling
 }
 
-function pulled(job: Job, wait: () => Promise<void>): Promise<boolean | undefined> {
+function pulled(job: Job, wait: () => Promise<void>): Promise<Pulled> {
   return Promise.race([
     pull(job).then(
-      () => true,
-      () => undefined,
+      () => 'read' as const,
+      (error: unknown) => ({ failed: `reading its output failed: ${reason(error)}` }),
     ),
     wait().then(
-      () => false,
-      () => undefined,
+      () => 'waited' as const,
+      (error: unknown) => ({ failed: `the wait for its output failed: ${reason(error)}` }),
     ),
   ])
 }
@@ -197,10 +213,8 @@ export async function* pump(
           }
           return { ...(jobResult(job) ?? ended(e.turnId)), turnId: e.turnId, index: e.index }
         }
-        if ((await pulled(job, wait)) === undefined) {
-          fail(job)
-          yield { kind: 'text', index: block(-2), text: NOT_FOLLOWED }
-        }
+        const got = await pulled(job, wait)
+        if (typeof got === 'object' && !over(job)) yield { kind: 'text', index: block(-2), text: fail(job, got.failed) }
         continue
       }
       if (c.kind === 'call-end') continue
@@ -278,10 +292,13 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
       return true
     }
     if (over(job)) return true
-    const r = await Promise.race([pull(job).catch(() => 'failed' as const), stopped])
+    const r = await Promise.race([
+      pull(job).catch((error: unknown) => ({ failed: `reading its output failed: ${reason(error)}` })),
+      stopped,
+    ])
     if (r === 'stopped') return false
-    if (r === 'failed') {
-      fail(job)
+    if (typeof r === 'object') {
+      fail(job, r.failed)
       return true
     }
   }
@@ -309,10 +326,10 @@ export async function answerCall(
     usage: null,
   }
   let from = job.log.length
-  const read = (): Promise<number | undefined> =>
+  const read = (): Promise<number | { readonly failed: string }> =>
     Promise.resolve()
       .then(now)
-      .catch(() => undefined)
+      .catch((error: unknown) => ({ failed: `its clock could not be read: ${reason(error)}` }))
   const started = read()
   let waited = false
   try {
@@ -322,12 +339,11 @@ export async function answerCall(
         w.calls.delete(toolUseId as string)
         return done.failed ? { result: done.output || 'failed', isError: true } : { result: done.output || NO_OUTPUT }
       }
-      if (over(job)) return { result: 'The harness run ended before this call finished.' }
+      if (over(job)) return { result: endedBefore(job) }
       const [since, at] = waited ? [await started, await read()] : [0, 0]
-      if (since === undefined || at === undefined) {
-        fail(job)
-        return { result: NOT_FOLLOWED }
-      }
+      if (over(job)) return { result: endedBefore(job) }
+      if (typeof since === 'object') return { result: fail(job, since.failed) }
+      if (typeof at === 'object') return { result: fail(job, at.failed) }
       if (at - since >= CALL_HOLD_MS) {
         owe(job, waiting)
         w.calls.delete(toolUseId as string)
@@ -335,10 +351,7 @@ export async function answerCall(
       }
       const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
       waited = true
-      if (arrived === undefined) {
-        fail(job)
-        return { result: NOT_FOLLOWED }
-      }
+      if (typeof arrived === 'object') return { result: over(job) ? endedBefore(job) : fail(job, arrived.failed) }
       for (; from < job.log.length; from += 1) {
         const c = job.log[from]
         if (c?.kind === 'call-end' && c.id === ref.id) break
