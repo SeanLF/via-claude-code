@@ -26,7 +26,7 @@ export type AskedCall = {
 export type SeenToolCall = AskedCall & { readonly toolCallId: string; readonly status?: string | null }
 export type Picked = { outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } }
 export type Elicitation = v1.CreateElicitationRequest | v2.CreateElicitationRequest
-export type Closed = 'closed' | 'failed' | 'unoffered'
+export type Closed = 'closed' | 'failed' | 'unoffered' | 'timeout'
 export type ImageBlock = { type: 'image'; mimeType: string; data: string }
 export type Inbox = { readonly steer: (text: string) => void; readonly interrupt: (text: string) => void }
 export type Shell = {

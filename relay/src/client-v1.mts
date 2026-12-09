@@ -255,7 +255,7 @@ const forgetV1 = (run: Run, init: acp.InitializeResponse): Promise<void> => {
 const settle = async (chat: Chat): Promise<acp.PromptResponse | undefined> => {
   const outcome = chat.closing.run()
   const winner = await Promise.race([outcome, pause(2000).then(() => 'timeout' as const)])
-  chat.closing.run = () => (winner === 'timeout' ? new Promise<never>(() => {}) : outcome)
+  chat.closing.run = () => (winner === 'timeout' ? Promise.resolve('timeout') : outcome)
   return chat.last
 }
 

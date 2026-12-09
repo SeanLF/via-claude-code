@@ -250,8 +250,10 @@ test('a normal run whose harness fails to close its session warns after done tha
   assert.ok(doneAt >= 0 && warnedAt > doneAt)
 })
 
-test('a normal run whose harness takes too long to close its session warns that it took more than 2 s', async () => {
+test('a normal run whose harness takes too long to close its session warns that it took more than 2 s, waiting for the close once', async () => {
+  const started = performance.now()
   const run = await fake({ FAKE_ECHO: '1', FAKE_CLOSE: 'never' })
+  assert.ok(performance.now() - started < 3500)
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(warnings(run.events), [
     {

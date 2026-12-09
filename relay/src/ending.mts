@@ -19,11 +19,12 @@ export const closeOutcome = async (sendClose: (() => Promise<unknown>) | undefin
 }
 
 export const warnClose = (print: Print, sessionId: string | undefined, closed: Closed | undefined, timedOut: boolean): void => {
-  const title = timedOut
-    ? 'The harness took more than 2 s to close its session, so processes it started may still be running.'
-    : closed === 'failed'
-      ? "The harness didn't close its session, so processes it started may still be running."
-      : undefined
+  const title =
+    timedOut || closed === 'timeout'
+      ? 'The harness took more than 2 s to close its session, so processes it started may still be running.'
+      : closed === 'failed'
+        ? "The harness didn't close its session, so processes it started may still be running."
+        : undefined
   notice(print, sessionId, title)
 }
 

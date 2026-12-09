@@ -10658,7 +10658,7 @@ var closeOutcome = async (sendClose) => {
   }
 };
 var warnClose = (print, sessionId, closed, timedOut) => {
-  const title = timedOut ? "The harness took more than 2 s to close its session, so processes it started may still be running." : closed === "failed" ? "The harness didn't close its session, so processes it started may still be running." : void 0;
+  const title = timedOut || closed === "timeout" ? "The harness took more than 2 s to close its session, so processes it started may still be running." : closed === "failed" ? "The harness didn't close its session, so processes it started may still be running." : void 0;
   notice(print, sessionId, title);
 };
 var alive = (pid) => {
@@ -11193,8 +11193,7 @@ var forgetV1 = (run, init) => {
 var settle2 = async (chat) => {
   const outcome = chat.closing.run();
   const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
-  chat.closing.run = () => winner === "timeout" ? new Promise(() => {
-  }) : outcome;
+  chat.closing.run = () => winner === "timeout" ? Promise.resolve("timeout") : outcome;
   return chat.last;
 };
 var drive = async (run) => {
@@ -15488,8 +15487,7 @@ var drive2 = async (ctx, shell, st) => {
   const last = await finished;
   const outcome = closing.run();
   const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
-  closing.run = () => winner === "timeout" ? new Promise(() => {
-  }) : outcome;
+  closing.run = () => winner === "timeout" ? Promise.resolve("timeout") : outcome;
   return last;
 };
 var connectV2 = async (shell) => {

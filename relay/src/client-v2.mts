@@ -104,7 +104,7 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
   const last = await finished
   const outcome = closing.run()
   const winner = await Promise.race([outcome, pause(2000).then(() => 'timeout' as const)])
-  closing.run = () => (winner === 'timeout' ? new Promise<never>(() => {}) : outcome)
+  closing.run = () => (winner === 'timeout' ? Promise.resolve('timeout') : outcome)
   return last
 }
 
