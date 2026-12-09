@@ -115,8 +115,10 @@ export function typed(content: readonly unknown[]): string {
 type Asker = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox | undefined; ask: Ask; harness: string }
 
 export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, asker: Asker): Promise<void> {
-  const { inboxes, agentId, inbox, ask, harness } = asker
+  const { inboxes, agentId, inbox, harness } = asker
   if (inbox === undefined) return
+  const { dialog: _dialog, message: _message, ...plain } = asker.ask
+  const ask = harness === 'pi' ? asker.ask : plain
   const { choices, denyId, typed } = permissionOf(ask)
   const question = permissionText(ask, harness)
   void $.ui.notify(`${harness} needs your answer`).catch(() => {})

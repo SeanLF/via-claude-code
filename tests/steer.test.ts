@@ -487,6 +487,22 @@ test("a codex-style ask still shows its first allow and its deny in today's word
   expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-1', optionId: 'approved' }))
 })
 
+test("another harness's ask keeps today's words, even with several allows or a dialog kind only pi gives", async () => {
+  const options = [
+    { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'approved-cmd', name: 'Yes for this command', kind: 'allow_once' },
+    { optionId: 'abort', name: 'No', kind: 'reject_once' },
+  ]
+  const several = await answeredAsk({ id: '7-k1-2', title: 'Run command', kind: 'execute', command: 'make', options }, 'codex', 'No')
+  expect(several.shown).toEqual([{ question: 'codex wants to run `make`. Allow it?', labels: ['Yes', 'No'] }])
+  const claimed = await answeredAsk(
+    { id: '7-k1-3', title: 'Run command', kind: 'execute', command: 'make', dialog: 'select', message: 'Pick Yes.', options },
+    'codex',
+    'No',
+  )
+  expect(claimed.shown).toEqual([{ question: 'codex wants to run `make`. Allow it?', labels: ['Yes', 'No'] }])
+})
+
 test('a dialog whose question the harness closed is answered at once with no answers, though the person never answered', async () => {
   const stop = new AbortController()
   const question = { question: 'Ship it?', header: 'Ship', multiSelect: false, options: [{ label: 'Yes' }, { label: 'No' }] }
