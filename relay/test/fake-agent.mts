@@ -46,6 +46,8 @@ await acp
   .onRequest(acp.methods.agent.session.load, async (ctx) => {
     if (process.env.FAKE_LOST === 'code') throw new acp.RequestError(-32002, 'gone away', { sessionId: ctx.params.sessionId })
     if (process.env.FAKE_LOST === 'other') throw new acp.RequestError(-32603, 'disk on fire')
+    if (process.env.FAKE_LOST === 'unknown')
+      throw new acp.RequestError(-32602, 'Invalid params', `Unknown sessionId: ${ctx.params.sessionId}`)
     if (process.env.FAKE_IMAGE === '1')
       await ctx.client.notify(acp.methods.client.session.update, {
         sessionId: 's1',

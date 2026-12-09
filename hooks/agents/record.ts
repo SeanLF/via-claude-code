@@ -9,6 +9,7 @@ export type AgentRecord = {
   description?: string
   choice?: Choice
   session?: string
+  sessionStored?: true
   cwd?: string
   runningUntil?: number
   report?: string
@@ -87,6 +88,7 @@ function stored(record: AgentRecord): AgentRecord {
 }
 
 export function createRecord(world: Records, $: Store, agentId: string, record: AgentRecord): Promise<void> {
+  record.sessionStored = true
   world.records.set(agentId, record)
   return persist(world, $, async () => {
     if (await forgottenElsewhere(world, $, agentId)) {

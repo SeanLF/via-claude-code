@@ -227,7 +227,7 @@ async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise
 }
 
 const resumedSession = (record: AgentRecord, adapter: Adapter, agentId: string) =>
-  record.session ?? (record.report !== undefined ? adapter.sessionOf?.(agentId) : undefined)
+  record.session ?? (!record.sessionStored && !record.rebuilt && record.report !== undefined ? adapter.sessionOf?.(agentId) : undefined)
 
 async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
   const { w, e, agentId, adapter, record } = turned

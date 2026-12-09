@@ -10735,8 +10735,10 @@ var forgetSession = async (shell, sessionId, offered, call) => {
 };
 var lostSession = (shell, error2) => {
   const message = shell.reason(error2);
-  const data = JSON.stringify(error2?.data ?? "");
-  const lost = codeOf(error2) === SESSION_NOT_FOUND || /not found/i.test(`${message} ${data}`);
+  const rawData = error2?.data;
+  const data = typeof rawData === "string" ? rawData : JSON.stringify(rawData ?? "");
+  const heard = `${message} ${data}`;
+  const lost = codeOf(error2) === SESSION_NOT_FOUND || /not found/i.test(heard) || heard.includes("Unknown sessionId");
   if (!lost) return shell.fail(`could not resume the session: ${message}`);
   shell.out({ relay: "session_lost", message });
   return process.exit(1);

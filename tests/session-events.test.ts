@@ -145,26 +145,52 @@ test("the relay reads each session's updates as that session alone would, the ro
   }
 })
 
-test("pi-acp's whole-window terminal output replaces a command's earlier output and keeps the exit code the text itself reports", () => {
+test("pi-acp's terminal output appends its updates, and a rolled window replaces earlier output", () => {
   const parse = relayEvents('pi')
   parse(JSON.stringify({ relay: 'session', sessionId: 'pi-a1', cwd: '/w' }))
+  parse(JSON.stringify({ relay: 'steered' }))
+  const update = (id: string, extra: Record<string, unknown>, _meta?: Record<string, unknown>) =>
+    parse(
+      JSON.stringify({
+        sessionId: 'pi-a1',
+        update: { sessionUpdate: 'tool_call_update', toolCallId: id, ...extra },
+        ...(_meta ? { _meta } : {}),
+      }),
+    )
+  update('b', { status: 'in_progress', kind: 'execute', title: 'for i in 1 2 3 4 5; do echo line$i; sleep 0.4; done; exit 3' })
+  for (const number of [1, 2, 3, 4, 5])
+    update('b', { status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: `line${number}\n` } })
+  update('b', { status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: '\n\nCommand exited with code 3' } })
+  const done = update('b', { status: 'failed' }, { terminal_exit: { terminal_id: 'b', exit_code: 1, signal: null } })
+  const called = done.at(-1) as { output: string; failed: boolean }
+  expect(called.failed).toBe(true)
+  for (const number of [1, 2, 3, 4, 5]) expect(called.output.includes(`line${number}`)).toBe(true)
+  expect(called.output.includes('Command exited with code 3')).toBe(true)
+  update('r', { status: 'in_progress', kind: 'execute', title: 'seq 1 3000' })
+  update('r', { status: 'in_progress' }, { terminal_output: { terminal_id: 'r', data: 'early-window\n' } })
+  const shifted = `${Array.from({ length: 2000 }, (_, index) => `line${1002 + index}`).join('\n')}\n\n[Showing lines 1002-3001 of 3001…]\n\nCommand exited with code 3`
+  update('r', { status: 'in_progress' }, { terminal_output: { terminal_id: 'r', data: shifted } })
+  const rolled = update('r', { status: 'failed' }, { terminal_exit: { terminal_id: 'r', exit_code: 1, signal: null } })
+  const rolledCalled = rolled.at(-1) as { output: string; failed: boolean }
+  expect(rolledCalled.failed).toBe(true)
+  expect(rolledCalled.output.endsWith('Command exited with code 3')).toBe(true)
+  expect(rolledCalled.output.includes('early-window')).toBe(false)
+  expect(rolledCalled.output.length).toBeLessThanOrEqual(2001)
+})
+
+test('a delta call whose text says exited with code 0 still shows its real exit code 2', () => {
+  const parse = relayEvents()
   parse(JSON.stringify({ relay: 'steered' }))
   const update = (extra: Record<string, unknown>, _meta?: Record<string, unknown>) =>
     parse(
       JSON.stringify({
-        sessionId: 'pi-a1',
-        update: { sessionUpdate: 'tool_call_update', toolCallId: 'b', ...extra },
+        sessionId: 's1',
+        update: { sessionUpdate: 'tool_call_update', toolCallId: 'w', ...extra },
         ...(_meta ? { _meta } : {}),
       }),
     )
-  update({ status: 'in_progress', kind: 'execute', title: 'seq 1 3000' })
-  update({ status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: 'early-window\n' } })
-  const shifted = `${Array.from({ length: 2000 }, (_, i) => `line${1002 + i}`).join('\n')}\n\n[Showing lines 1002-3001 of 3001…]\n\nCommand exited with code 3`
-  update({ status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: shifted } })
-  const done = update({ status: 'failed' }, { terminal_exit: { terminal_id: 'b', exit_code: 1, signal: null } })
-  const called = done.at(-1) as { output: string; failed: boolean }
-  expect(called.failed).toBe(true)
-  expect(called.output.endsWith('Command exited with code 3')).toBe(true)
-  expect(called.output.includes('early-window')).toBe(false)
-  expect(called.output.length).toBeLessThanOrEqual(2001)
+  update({ status: 'in_progress', kind: 'execute', title: 'run worker' })
+  update({}, { terminal_output_delta: { data: 'worker exited with code 0\n', terminal_id: 'w' } })
+  const done = update({ status: 'failed' }, { terminal_exit: { exit_code: 2 } })
+  expect(done.at(-1)).toEqual({ k: 'called', id: 'w', output: 'worker exited with code 0\nexit code 2', failed: true })
 })

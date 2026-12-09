@@ -179,6 +179,30 @@ test('a pi record with a report but no session, as records from before sessions 
   expectPiSpawn(spawns[0], ROOT, { session: 'pi-a1' })
 })
 
+test('a new pi agent whose first turn fails before a session starts its second turn with no session to resume', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = arrange(on, spawns)
+  store.held.delete('agent:a1')
+  on('agent.spawn', () => ({ model: 'haiku', agentId: 'a1' }))
+  await $.agent.spawn({
+    tool_use_id: 'toolu_pi_spawn',
+    subagentType: 'via:pi',
+    prompt: 'go',
+    description: '',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+  })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: extreme\ngo' })
+  await runTurn($)
+  expect(spawns).toHaveLength(0)
+  await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'go' })
+  await runTurn($, { ...STEP, turnId: 't2', messageCount: 2 })
+  expectPiSpawn(spawns[0], ROOT)
+  expect(spawns[0]?.env?.RELAY_SESSION).toBeUndefined()
+})
+
 test('a new pi agent passes no session on its first turn', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns)

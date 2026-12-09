@@ -21,6 +21,7 @@ export type SessionState = {
   readonly compactions: Map<string, Compaction>
   readonly kinds: Map<string, string>
   readonly printed: Map<string, string>
+  readonly terminalOutputs: Set<string>
   readonly exits: Map<string, number>
   readonly paths: Map<string, string>
   readonly reported: Map<string, string>
@@ -50,6 +51,7 @@ export function sessionState(from: string): SessionState {
     compactions: new Map(),
     kinds: new Map(),
     printed: new Map(),
+    terminalOutputs: new Set(),
     exits: new Map(),
     paths: new Map(),
     reported: new Map(),
@@ -84,8 +86,7 @@ const speak = (state: SessionState, id: string, text: string): Norm[] => {
   if (!text) return []
   const fresh = id !== state.speaking
   state.speaking = id
-  const out: Norm[] = [...(fresh ? [{ k: 'message' as const }] : []), { k: 'text', t: text }]
-  return out
+  return [...(fresh ? [{ k: 'message' as const }] : []), { k: 'text', t: text }]
 }
 
 const thoughtText = (content: unknown) =>
@@ -169,11 +170,14 @@ const noteCall = (state: SessionState, id: string, update: Update<'tool_call_upd
 const noteOutput = (state: SessionState, id: string, update: Update<'tool_call_update'>, report: Record<string, unknown>) => {
   const delta = isRecord(report.terminal_output_delta) ? report.terminal_output_delta.data : undefined
   const whole = isRecord(report.terminal_output) ? report.terminal_output.data : undefined
-  if (typeof whole === 'string') state.printed.set(id, tail(whole, 2000))
-  else if (typeof delta === 'string') state.printed.set(id, tail((state.printed.get(id) ?? '') + delta, 2000))
+  if (typeof whole === 'string') {
+    state.printed.set(id, tail((state.printed.get(id) ?? '') + whole, 2000))
+    state.terminalOutputs.add(id)
+  } else if (typeof delta === 'string') state.printed.set(id, tail((state.printed.get(id) ?? '') + delta, 2000))
   const raw = isRecord(update.rawOutput) ? (update.rawOutput as Record<string, unknown>).exit_code : undefined
   const exit = isRecord(report.terminal_exit) ? report.terminal_exit.exit_code : raw
-  if (typeof exit === 'number' && !/exited with code -?\d+\.?$/.test((state.printed.get(id) ?? '').trim())) state.exits.set(id, exit)
+  const reportedExit = state.terminalOutputs.has(id) && /exited with code -?\d+\.?$/.test((state.printed.get(id) ?? '').trim())
+  if (typeof exit === 'number' && !reportedExit) state.exits.set(id, exit)
 }
 
 const noteContent = (state: SessionState, id: string, call: Update<'tool_call_update'>, cwd: string) => {
@@ -207,14 +211,12 @@ const opened = (state: SessionState, id: string, cwd: string): Norm[] => {
   return [callOf(state, id, cwd)]
 }
 
-const printedBy = (s: SessionState, id: string) =>
-  s.printed.get(id) ??
-  tail(
-    terminalsOf(s, id)
-      .map((t) => new TextDecoder().decode(s.terminalBytes.get(t)))
-      .join(''),
-    2000,
-  )
+const printedBy = (state: SessionState, id: string) => {
+  const text = terminalsOf(state, id)
+    .map((terminal) => new TextDecoder().decode(state.terminalBytes.get(terminal)))
+    .join('')
+  return state.printed.get(id) ?? tail(text, 2000)
+}
 
 const outputBy = (state: SessionState, id: string, update: Update<'tool_call_update'>, cwd: string) => {
   const gathered = state.streamed.get(id)
@@ -241,11 +243,10 @@ const release = (state: SessionState, id: string) => {
 
 const closed = (state: SessionState, id: string, update: Update<'tool_call_update'>, cwd: string): Norm[] => {
   state.ended.add(id)
-  const output = outputBy(state, id, update, cwd)
   const called: Norm = {
     k: 'called',
     id,
-    output: output || (update.status === 'cancelled' ? 'cancelled' : ''),
+    output: outputBy(state, id, update, cwd) || (update.status === 'cancelled' ? 'cancelled' : ''),
     failed: update.status !== 'completed',
   }
   state.streamed.delete(id)

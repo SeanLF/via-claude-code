@@ -40,7 +40,14 @@ test('a new process reads the record another process wrote, with its latest chan
   await createRecord(old, $, 'a1', { harness: 'codex', handback: true, mode: 'auto' })
   await updateRecord(old, $, 'a1', { report: 'done', handedBack: true })
   const fresh: Records = { records: new Map() }
-  expect(await recordOf(fresh, $, 'a1')).toEqual({ harness: 'codex', handback: true, mode: 'auto', report: 'done', handedBack: true })
+  expect(await recordOf(fresh, $, 'a1')).toEqual({
+    harness: 'codex',
+    handback: true,
+    mode: 'auto',
+    sessionStored: true,
+    report: 'done',
+    handedBack: true,
+  })
 })
 
 test('a store that refuses leaves the record in memory, and the step goes on', async () => {

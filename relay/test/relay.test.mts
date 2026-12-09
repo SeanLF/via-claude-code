@@ -167,6 +167,13 @@ test('a resume the agent answers with -32002 is a lost session, whatever its mes
   assert.equal(relayEvent(run.events, 'error'), undefined)
 })
 
+test('a resume answered -32602 with Unknown sessionId data is a lost session', async () => {
+  const run = await fake({ FAKE_LOST: 'unknown', RELAY_SESSION: 'x' })
+  assert.equal(run.status, 1)
+  assert.deepEqual(relayEvent(run.events, 'session_lost'), { relay: 'session_lost', message: 'Invalid params: Unknown sessionId: x' })
+  assert.equal(relayEvent(run.events, 'error'), undefined)
+})
+
 test('a resume that fails another way is an error, not a lost session', async () => {
   const run = await fake({ FAKE_LOST: 'other', RELAY_SESSION: 's9' })
   assert.equal(run.status, 1)
