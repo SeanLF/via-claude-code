@@ -1,5 +1,6 @@
 import { cap } from './events'
 import type { Question } from './norm'
+import { advance, oweAt, oweNow, type Reading, reading, take } from './reading'
 import { NO_OUTPUT, type StepChunk, type StepResult, type StepUsage, type Timer } from './step'
 
 export type Mark =
@@ -21,9 +22,7 @@ export type Job = {
   readonly gen: AsyncGenerator<Item, StepResult>
   readonly abort: AbortController
   readonly log: Item[]
-  readonly taken: Set<number>
-  readonly owed: { mark: Mark; at: number }[]
-  cursor: number
+  reading: Reading<Mark>
   life: Life
   count: number
   pulling?: Promise<void>
@@ -31,7 +30,7 @@ export type Job = {
 
 export function startJob(turnId: string, run: (signal: AbortSignal) => AsyncGenerator<Item, StepResult>): Job {
   const abort = new AbortController()
-  return { turnId, gen: run(abort.signal), abort, log: [], taken: new Set(), owed: [], cursor: 0, life: { k: 'running' }, count: 0 }
+  return { turnId, gen: run(abort.signal), abort, log: [], reading: reading(), life: { k: 'running' }, count: 0 }
 }
 
 export function jobResult(job: Job): StepResult | undefined {
@@ -43,11 +42,11 @@ export function jobRunning(job: Job): boolean {
 }
 
 export function owe(job: Job, ...marks: Mark[]): void {
-  job.owed.unshift(...marks.map((mark) => ({ mark, at: job.cursor })))
+  job.reading = oweNow(job.reading, marks)
 }
 
 function oweAfterRead(job: Job, mark: Mark): void {
-  job.owed.push({ mark, at: job.log.length })
+  job.reading = oweAt(job.reading, mark, job.log.length)
 }
 
 type Line = { id: string; send: Send; sent?: true }
@@ -192,13 +191,9 @@ function lend(job: Job, signal: AbortSignal): () => void {
 }
 
 function next(job: Job): Item | undefined {
-  while (job.cursor < job.log.length && job.taken.has(job.cursor)) job.cursor += 1
-  const due = job.owed[0]
-  if (due !== undefined && due.at <= job.cursor) return job.owed.shift()?.mark
-  if (job.cursor >= job.log.length) return undefined
-  const at = job.cursor
-  job.cursor += 1
-  return job.log[at]
+  const { item, reading } = advance(job.reading, job.log)
+  job.reading = reading
+  return item
 }
 
 export async function* pump(
@@ -300,7 +295,7 @@ export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: str
   for (;;) {
     const at = closedAt(job.log, ref.id, from)
     if (at >= 0) {
-      job.taken.add(at)
+      job.reading = take(job.reading, at)
       return true
     }
     if (over(job)) return true
@@ -368,7 +363,7 @@ export async function answerCall(
         const c = job.log[from]
         if (c?.kind === 'call-end' && c.id === ref.id) break
         if (c?.kind === 'spawn') {
-          job.taken.add(from)
+          job.reading = take(job.reading, from)
           owe(job, c, waiting)
           w.calls.delete(toolUseId as string)
           return { result: 'The harness tool is still running; showing its subagent now.' }
