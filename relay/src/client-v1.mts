@@ -38,7 +38,9 @@ export const connectV1: Driver = async (shell) => {
       (ctx) => shell.elicit(ctx.params, ctx.signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse,
     )
     .onNotification(acp.methods.client.session.update, (ctx) => {
-      if (!busy && ctx.params.update.sessionUpdate === 'agent_message_chunk') spokeIdle = true
+      const heard = ctx.params.update
+      if (heard.sessionUpdate === 'tool_call' || heard.sessionUpdate === 'tool_call_update') shell.rememberToolCall(heard)
+      if (!busy && heard.sessionUpdate === 'agent_message_chunk') spokeIdle = true
       for (const notification of toV2.update(ctx.params))
         out(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
     })

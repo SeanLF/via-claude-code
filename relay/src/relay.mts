@@ -23,7 +23,14 @@ import { connectV2 } from './client-v2.mts'
 
 type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
-export type AskedCall = { readonly title?: string | null; readonly kind?: string | null; readonly rawInput?: unknown }
+export type AskedCall = {
+  readonly toolCallId?: string
+  readonly title?: string | null
+  readonly fallbackTitle?: string | null
+  readonly kind?: string | null
+  readonly rawInput?: unknown
+}
+export type SeenToolCall = AskedCall & { readonly toolCallId: string; readonly status?: string | null }
 export type Picked = { outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } }
 export type Elicitation = v1.CreateElicitationRequest | v2.CreateElicitationRequest
 export type ImageBlock = { type: 'image'; mimeType: string; data: string }
@@ -41,6 +48,7 @@ export type Shell = {
   readonly stop: (code: number) => Promise<void>
   readonly attached: (text: string) => ImageBlock[]
   readonly savedUpdate: (update: v2.SessionUpdate) => v2.SessionUpdate
+  readonly rememberToolCall: (call: SeenToolCall) => void
   readonly ask: (call: AskedCall, options: readonly AskOption[]) => Picked | Promise<Picked>
   readonly elicit: (request: Elicitation, signal: AbortSignal) => QuestionReply | Promise<QuestionReply>
   readonly listen: (inbox: Inbox) => void
@@ -183,6 +191,17 @@ agent.on('exit', (code) => {
 })
 
 const RUN = `${process.pid}-${Date.now().toString(36)}`
+const toolCalls = new Map<string, AskedCall>()
+const rememberToolCall = (call: SeenToolCall) => {
+  if (call.status === 'completed' || call.status === 'failed' || call.status === 'cancelled') return void toolCalls.delete(call.toolCallId)
+  const known = toolCalls.get(call.toolCallId)
+  toolCalls.set(call.toolCallId, {
+    toolCallId: call.toolCallId,
+    title: call.title || known?.title,
+    kind: call.kind || known?.kind,
+    rawInput: call.rawInput ?? known?.rawInput,
+  })
+}
 const asked = new Map<string, Answer>()
 let asks = 0
 const questions = new Map<string, (answer: QuestionReply) => void>()
@@ -339,12 +358,13 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
   if (policy === 'allow') return choose(options, 'allow_once')
   if (policy === 'deny' || !process.env.RELAY_INBOX) return choose(options, 'reject_once')
   const id = `${RUN}-${++asks}`
-  const raw = call.rawInput as { command?: unknown } | undefined
+  const known = call.toolCallId ? toolCalls.get(call.toolCallId) : undefined
+  const raw = (call.rawInput ?? known?.rawInput) as { command?: unknown } | undefined
   out({
     relay: 'ask',
     id,
-    title: call.title ?? '',
-    kind: call.kind ?? 'other',
+    title: call.title || known?.title || call.fallbackTitle || '',
+    kind: call.kind || known?.kind || 'other',
     ...(typeof raw?.command === 'string'
       ? { command: raw.command }
       : Array.isArray(raw?.command)
@@ -382,6 +402,7 @@ const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   stop,
   attached,
   savedUpdate,
+  rememberToolCall,
   ask,
   elicit,
   listen,

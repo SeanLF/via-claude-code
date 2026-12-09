@@ -21,7 +21,7 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | null | undefin
 const asked = (request: acp.RequestPermissionRequest): AskedCall => {
   const subject = request.subject
   if (subject && acp.RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? request.title }
+    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title }
   if (subject && acp.RequestPermissionSubject.isCommand(subject))
     return { title: request.title, kind: 'execute', rawInput: { command: subject.command } }
   return { title: request.title }
@@ -82,9 +82,10 @@ export const connectV2: Driver = async (shell) => {
         if (update.capabilities?.cancel) cancellable.terminal.add(update.terminalId)
         else cancellable.terminal.delete(update.terminalId)
       }
-      if (acp.SessionUpdate.isToolCallUpdate(update) && update.capabilities !== undefined) {
+      if (acp.SessionUpdate.isToolCallUpdate(update)) {
+        shell.rememberToolCall(update)
         if (update.capabilities?.cancel) cancellable.toolCall.add(update.toolCallId)
-        else cancellable.toolCall.delete(update.toolCallId)
+        else if (update.capabilities !== undefined) cancellable.toolCall.delete(update.toolCallId)
       }
       if (!acp.SessionUpdate.isStateUpdate(update)) return
       if (acp.StateUpdate.isRunning(update) || acp.StateUpdate.isRequiresAction(update)) {

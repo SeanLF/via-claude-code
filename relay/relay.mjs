@@ -14808,7 +14808,9 @@ var connectV1 = async (shell) => {
     methods2.client.elicitation.create,
     (ctx) => shell.elicit(ctx.params, ctx.signal)
   ).onNotification(methods2.client.session.update, (ctx) => {
-    if (!busy && ctx.params.update.sessionUpdate === "agent_message_chunk") spokeIdle = true;
+    const heard = ctx.params.update;
+    if (heard.sessionUpdate === "tool_call" || heard.sessionUpdate === "tool_call_update") shell.rememberToolCall(heard);
+    if (!busy && heard.sessionUpdate === "agent_message_chunk") spokeIdle = true;
     for (const notification of toV2.update(ctx.params))
       out2(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
   }).connectWith(ndJsonStream3(shell.output, shell.input), async (ctx) => {
@@ -15026,7 +15028,7 @@ var codeOf = (error2) => error2?.code;
 var asked = (request) => {
   const subject = request.subject;
   if (subject && RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? request.title };
+    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title };
   if (subject && RequestPermissionSubject.isCommand(subject))
     return { title: request.title, kind: "execute", rawInput: { command: subject.command } };
   return { title: request.title };
@@ -15079,9 +15081,10 @@ var connectV2 = async (shell) => {
       if (update.capabilities?.cancel) cancellable.terminal.add(update.terminalId);
       else cancellable.terminal.delete(update.terminalId);
     }
-    if (SessionUpdate.isToolCallUpdate(update) && update.capabilities !== void 0) {
+    if (SessionUpdate.isToolCallUpdate(update)) {
+      shell.rememberToolCall(update);
       if (update.capabilities?.cancel) cancellable.toolCall.add(update.toolCallId);
-      else cancellable.toolCall.delete(update.toolCallId);
+      else if (update.capabilities !== void 0) cancellable.toolCall.delete(update.toolCallId);
     }
     if (!SessionUpdate.isStateUpdate(update)) return;
     if (StateUpdate.isRunning(update) || StateUpdate.isRequiresAction(update)) {
@@ -15445,6 +15448,17 @@ agent.on("exit", (code) => {
   process.exit(code ?? 1);
 });
 var RUN = `${process.pid}-${Date.now().toString(36)}`;
+var toolCalls = /* @__PURE__ */ new Map();
+var rememberToolCall = (call) => {
+  if (call.status === "completed" || call.status === "failed" || call.status === "cancelled") return void toolCalls.delete(call.toolCallId);
+  const known = toolCalls.get(call.toolCallId);
+  toolCalls.set(call.toolCallId, {
+    toolCallId: call.toolCallId,
+    title: call.title || known?.title,
+    kind: call.kind || known?.kind,
+    rawInput: call.rawInput ?? known?.rawInput
+  });
+};
 var asked2 = /* @__PURE__ */ new Map();
 var asks = 0;
 var questions = /* @__PURE__ */ new Map();
@@ -15582,12 +15596,13 @@ var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
   if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
   const id = `${RUN}-${++asks}`;
-  const raw = call.rawInput;
+  const known = call.toolCallId ? toolCalls.get(call.toolCallId) : void 0;
+  const raw = call.rawInput ?? known?.rawInput;
   out({
     relay: "ask",
     id,
-    title: call.title ?? "",
-    kind: call.kind ?? "other",
+    title: call.title || known?.title || call.fallbackTitle || "",
+    kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
@@ -15619,6 +15634,7 @@ var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   stop,
   attached,
   savedUpdate,
+  rememberToolCall,
   ask,
   elicit,
   listen,
