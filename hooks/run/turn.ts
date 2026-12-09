@@ -247,6 +247,7 @@ async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<Tur
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
   if (typeof ready === 'string') return yield* finish(turned, $, turn, ready)
   await updateRecord(w, $, agentId, { report: '', handedBack: false })
+  if (record.forgotten) return yield* finish(turned, $, turn, forgottenText)
   const mode = record.mode as Mode
   return startJob(e.turnId, (signal) =>
     drive(w, $, { adapter, e, turn, agentId, record, prompt: asked.prompt, chosen, mode, installed: ready.installed, guard, signal }),

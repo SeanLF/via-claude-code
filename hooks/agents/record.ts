@@ -89,6 +89,10 @@ function stored(record: AgentRecord): AgentRecord {
 export function createRecord(world: Records, $: Store, agentId: string, record: AgentRecord): Promise<void> {
   world.records.set(agentId, record)
   return persist(world, $, async () => {
+    if (await forgottenElsewhere(world, $, agentId)) {
+      record.forgotten = true
+      return
+    }
     if (!world.cleared) {
       world.cleared = true
       await $.store.delete('agents').catch(() => undefined)

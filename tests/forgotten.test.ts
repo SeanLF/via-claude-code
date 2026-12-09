@@ -124,3 +124,35 @@ test('resuming an agent forgotten in another session does not write its record b
   await $.agent.spawn({ ...spawn, ...engine, resume: 'c1' } as never)
   expect(store.held.has('agent:c1')).toBe(false)
 })
+
+test('resuming an agent forgotten elsewhere from a session that never held it does not bring its record back', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on)
+  forgottenStore(on, store.held)
+  on('session.cwd', () => ({ value: '/work' }))
+  on('agent.spawn', () => ({ model: 'gpt', agentId: 'c1' }))
+  store.held.set('forgotten-ids', ['c1'])
+  const spawn = { tool_use_id: 'toolu_1', subagentType: 'via:codex', prompt: 'go', description: 'd' }
+  const engine = { provider: { plugin: 'engine', tier: 'core' }, parentModel: 'haiku', background: true, fork: false } as const
+  await $.agent.spawn({ ...spawn, ...engine, resume: 'c1' } as never)
+  expect(store.held.has('agent:c1')).toBe(false)
+  expect(store.held.get('agent-ids')).toBeUndefined()
+})
+
+test('a forget that lands while a turn starts answers that it was forgotten instead of resuming', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = arrange(on, spawns, split(lines))
+  let pending: unknown[] | undefined
+  on('store.get', { key: 'forgotten-ids' }, () => ({
+    value: pending === undefined ? undefined : pending.length > 1 ? pending.shift() : pending[0],
+  }))
+  store.seed('a1', { session: 'pi-a1' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expect(spawns).toHaveLength(1)
+  pending = [[], ['a1']]
+  await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'again' })
+  const { result } = await run($, { ...STEP, turnId: 't2', messageCount: 2 })
+  expect(result.answer).toBe('This agent was forgotten in another Claude Code session, so its pi session is gone. Start a new agent.')
+  expect(spawns).toHaveLength(1)
+})
