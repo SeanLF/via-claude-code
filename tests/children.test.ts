@@ -1,9 +1,10 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import { type Children, closeChildren, route, woken } from '../hooks/acp/children'
 import { relayEvents } from '../hooks/acp/events'
 import type { Norm } from '../hooks/acp/norm'
 import { answerCall, CHILD_CALL, type Mark, pump, startJob } from '../hooks/acp/steps'
-import { type Children, childRun, closeChildren, route, woken } from '../hooks/children'
+import { childRun } from '../hooks/children'
 import { agentInfo, agentStore, NODE, pinned, pluginData, run, STEP } from './helpers'
 
 const ROOT = '01a18155-81d4-7ba0-8246-5cba1d8adb3b'
