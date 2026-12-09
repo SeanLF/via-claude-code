@@ -59,57 +59,84 @@ export function optionsOf(a: Asked, offer: boolean): string[] {
   return labels.length < 2 ? [...labels, DECLINE] : labels
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-export function planOf(q: Question, harness: string, offer: boolean): Plan | undefined {
-  if (q.mode !== 'form') return undefined
-  const schema = q.requestedSchema
+type Field = Omit<Asked, 'title' | 'header'> & { field: Record<string, unknown> }
+
+const rangeFrom = (field: Record<string, unknown>) => ({
+  ...(field.type === 'integer' ? { integer: true as const } : {}),
+  ...(typeof field.minimum === 'number' ? { min: field.minimum } : {}),
+  ...(typeof field.maximum === 'number' ? { max: field.maximum } : {}),
+})
+
+function fieldsOf(schema: Record<string, unknown>): Field[] | undefined {
   const properties = isRecord(schema.properties) ? schema.properties : {}
   const required = new Set(Array.isArray(schema.required) ? schema.required.filter((n) => typeof n === 'string') : [])
-  const fields: (Omit<Asked, 'title' | 'header'> & { field: Record<string, unknown> })[] = []
+  const fields: Field[] = []
   for (const [name, field] of Object.entries(properties)) {
     if (!isRecord(field)) return undefined
     const kind = kindOf(field)
     if (kind === undefined) return undefined
-    const range = {
-      ...(field.type === 'integer' ? { integer: true as const } : {}),
-      ...(typeof field.minimum === 'number' ? { min: field.minimum } : {}),
-      ...(typeof field.maximum === 'number' ? { max: field.maximum } : {}),
-    }
-    fields.push({ name, field, required: required.has(name), ...kind, ...range })
+    fields.push({ name, field, required: required.has(name), ...kind, ...rangeFrom(field) })
   }
+  return fields
+}
+
+function linkSinks(fields: Field[]): Set<string> {
   const choices = fields.filter((f) => f.kind === 'choice' || f.kind === 'multi')
   const sinks = new Set<string>()
-  for (const f of fields)
-    if (f.kind === 'text') {
-      const owner = choices.find((c) => f.name.startsWith(`${c.name}_`) && c.sink === undefined)
-      if (owner !== undefined) {
-        owner.sink = f.name
-        sinks.add(f.name)
-      }
-    }
-  const asked = fields.filter((f) => !sinks.has(f.name))
-  if (asked.length === 0 || asked.length > MAX_QUESTIONS) return undefined
+  for (const f of fields) {
+    if (f.kind !== 'text') continue
+    const owner = choices.find((c) => f.name.startsWith(`${c.name}_`) && c.sink === undefined)
+    if (owner === undefined) continue
+    owner.sink = f.name
+    sinks.add(f.name)
+  }
+  return sinks
+}
+
+const stringOf = (value: unknown) => (typeof value === 'string' ? value : '')
+
+const ranged = (f: Pick<Asked, 'kind' | 'integer' | 'min' | 'max'>, text: string) =>
+  f.kind === 'number' && (f.min !== undefined || f.max !== undefined) ? `${text} (${rangeOf(f)})` : text
+
+function textOf(f: Pick<Asked, 'name' | 'kind' | 'integer' | 'min' | 'max'>, field: Record<string, unknown>, i: number, message: string) {
+  const title = stringOf(field.title)
+  const description = stringOf(field.description)
+  const named = title || description || (i === 0 && message ? message : f.name)
+  const text = ranged(f, [named, title && description && description !== title ? description : ''].filter(Boolean).join('\n'))
+  return i === 0 && message && message !== named ? `${message}\n\n${text}` : text
+}
+
+const headerOf = (harness: string, i: number, count: number) => {
+  const header = count === 1 ? harness : `${harness} ${i + 1}/${count}`
+  return header.length > HEADER ? header.slice(0, HEADER) : header
+}
+
+function titled(asked: Field[], harness: string, message: string): Asked[] {
   const titles = new Set<string>()
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-  const plan: Asked[] = asked.map(({ field, ...f }, i) => {
-    const title = typeof field.title === 'string' && field.title ? field.title : ''
-    const description = typeof field.description === 'string' ? field.description : ''
-    const named = title || description || (i === 0 && q.message ? q.message : f.name)
-    let text = [named, title && description && description !== title ? description : ''].filter(Boolean).join('\n')
-    if (f.kind === 'number' && (f.min !== undefined || f.max !== undefined)) text += ` (${rangeOf(f)})`
-    if (i === 0 && q.message && q.message !== named) text = `${q.message}\n\n${text}`
+  return asked.map(({ field, ...f }, i) => {
+    let text = textOf(f, field, i, message)
     while (titles.has(text)) text = `${text} (${i + 1})`
     titles.add(text)
-    const header = asked.length === 1 ? harness : `${harness} ${i + 1}/${asked.length}`
-    return { ...f, title: text, header: header.length > HEADER ? header.slice(0, HEADER) : header }
+    return { ...f, title: text, header: headerOf(harness, i, asked.length) }
   })
-  for (const a of plan) {
-    const labels = optionsOf(a, offer)
-    if (labels.length < 2 || labels.length > MAX_OPTIONS || new Set(labels).size !== labels.length || labels.some((l) => !l.trim()))
-      return undefined
-    if (a.choices.some((c) => c.label === LET_CLAUDE || c.label === DECLINE)) return undefined
-  }
-  return { asked: plan, offer }
+}
+
+function shownFits(a: Asked, offer: boolean): boolean {
+  const labels = optionsOf(a, offer)
+  if (labels.length < 2 || labels.length > MAX_OPTIONS || new Set(labels).size !== labels.length || labels.some((l) => !l.trim()))
+    return false
+  return !a.choices.some((c) => c.label === LET_CLAUDE || c.label === DECLINE)
+}
+
+export function planOf(q: Question, harness: string, offer: boolean): Plan | undefined {
+  if (q.mode !== 'form') return undefined
+  const fields = fieldsOf(q.requestedSchema)
+  if (fields === undefined) return undefined
+  const sinks = linkSinks(fields)
+  const asked = fields.filter((f) => !sinks.has(f.name))
+  if (asked.length === 0 || asked.length > MAX_QUESTIONS) return undefined
+  const plan = titled(asked, harness, q.message)
+  return plan.every((a) => shownFits(a, offer)) ? { asked: plan, offer } : undefined
 }
 
 const LET_CLAUDE_SAYS = 'Hand this question to the main agent, which answers it for you'
@@ -128,46 +155,53 @@ export function shownOf(plan: Plan, note = ''): Shown[] {
 }
 
 type Value = { value?: unknown; text?: string } | { error: string }
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-function fieldValue(a: Asked, said: string): Value {
-  const text = said.trim()
-  const label = (l: string) => l.toLowerCase()
-  if (a.kind === 'text') return { value: text }
-  if (a.kind === 'number') {
-    const n = Number(text)
-    if (
-      text === '' ||
-      !Number.isFinite(n) ||
-      (a.integer && !Number.isInteger(n)) ||
-      (a.min !== undefined && n < a.min) ||
-      (a.max !== undefined && n > a.max)
-    )
-      return { error: `"${a.title}" needs ${rangeOf(a)}, not "${text}".` }
-    return { value: n }
-  }
-  const sinkOr = (rest: string, error: string): Value => (rest === '' ? {} : a.sink !== undefined ? { text: rest } : { error })
-  const named = `one of ${a.choices.map((c) => `"${c.label}"`).join(', ')}`
-  if (a.kind === 'multi') {
-    const parts = text
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean)
-    const picked = a.choices.filter((c) => parts.some((p) => label(p) === label(c.label)))
-    const rest = parts.filter((p) => !a.choices.some((c) => label(p) === label(c.label))).join(', ')
-    const left = sinkOr(rest, `"${a.title}" takes ${named}, comma-separated.`)
-    if ('error' in left) return left
-    return { ...(picked.length > 0 ? { value: picked.map((c) => c.value) } : {}), ...left }
-  }
-  const exact = a.choices.find((c) => label(c.label) === label(text))
+const lower = (l: string) => l.toLowerCase()
+const namedOf = (a: Asked) => `one of ${a.choices.map((c) => `"${c.label}"`).join(', ')}`
+const sinkOr = (a: Asked, rest: string, error: string): Value => (rest === '' ? {} : a.sink !== undefined ? { text: rest } : { error })
+
+function numberValue(a: Asked, text: string): Value {
+  const n = Number(text)
+  if (
+    text === '' ||
+    !Number.isFinite(n) ||
+    (a.integer && !Number.isInteger(n)) ||
+    (a.min !== undefined && n < a.min) ||
+    (a.max !== undefined && n > a.max)
+  )
+    return { error: `"${a.title}" needs ${rangeOf(a)}, not "${text}".` }
+  return { value: n }
+}
+
+function multiValue(a: Asked, text: string): Value {
+  const parts = text
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const picked = a.choices.filter((c) => parts.some((p) => lower(p) === lower(c.label)))
+  const rest = parts.filter((p) => !a.choices.some((c) => lower(p) === lower(c.label))).join(', ')
+  const left = sinkOr(a, rest, `"${a.title}" takes ${namedOf(a)}, comma-separated.`)
+  if ('error' in left) return left
+  return { ...(picked.length > 0 ? { value: picked.map((c) => c.value) } : {}), ...left }
+}
+
+function choiceValue(a: Asked, text: string): Value {
+  const exact = a.choices.find((c) => lower(c.label) === lower(text))
   if (exact) return { value: exact.value }
   const leading = [...a.choices]
     .sort((x, y) => y.label.length - x.label.length)
-    .find((c) => label(text).startsWith(label(c.label)) && !/\w/.test(text[c.label.length] ?? ''))
+    .find((c) => lower(text).startsWith(lower(c.label)) && !/\w/.test(text[c.label.length] ?? ''))
   if (leading) {
     const rest = text.slice(leading.label.length).replace(/^[\s,.:;—-]+/, '')
     return { value: leading.value, ...(a.sink !== undefined && rest ? { text: rest } : {}) }
   }
-  return sinkOr(text, `"${a.title}" takes ${named}.`)
+  return sinkOr(a, text, `"${a.title}" takes ${namedOf(a)}.`)
+}
+
+function fieldValue(a: Asked, said: string): Value {
+  const text = said.trim()
+  if (a.kind === 'text') return { value: text }
+  if (a.kind === 'number') return numberValue(a, text)
+  return a.kind === 'multi' ? multiValue(a, text) : choiceValue(a, text)
 }
 
 export type Read = { content: Record<string, unknown>; handed: Asked[]; declined?: true; errors: string[] }
@@ -177,23 +211,25 @@ function put(content: Record<string, unknown>, a: Asked, v: { value?: unknown; t
   if (v.text !== undefined && a.sink !== undefined) content[a.sink] = v.text
 }
 
+function take(read: Read, a: Asked, text: string) {
+  const v = fieldValue(a, text)
+  if ('error' in v) read.errors.push(v.error)
+  else put(read.content, a, v)
+}
+
+function readOne(read: Read, a: Asked, text: string) {
+  if (text === LET_CLAUDE || (a.kind === 'multi' && text.split(',').some((p) => p.trim() === LET_CLAUDE))) read.handed.push(a)
+  else if (text === DECLINE) read.declined = true
+  else if (text.trim() === '') {
+    if (a.required) read.errors.push(`"${a.title}" needs an answer.`)
+  } else take(read, a, text)
+}
+
+const saidText = (said: unknown) => (typeof said === 'string' ? said : Array.isArray(said) ? said.join(', ') : '')
+
 export function readAnswers(plan: Plan, answers: Readonly<Record<string, unknown>>, shown: Shown[]): Read {
   const read: Read = { content: {}, handed: [], errors: [] }
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-  plan.asked.forEach((a, i) => {
-    const said = answers[shown[i]?.question ?? a.title]
-    const text = typeof said === 'string' ? said : Array.isArray(said) ? said.join(', ') : ''
-    const parts = text.split(',').map((p) => p.trim())
-    if (text === LET_CLAUDE || (a.kind === 'multi' && parts.includes(LET_CLAUDE))) read.handed.push(a)
-    else if (text === DECLINE) read.declined = true
-    else if (text.trim() === '') {
-      if (a.required) read.errors.push(`"${a.title}" needs an answer.`)
-    } else {
-      const v = fieldValue(a, text)
-      if ('error' in v) read.errors.push(v.error)
-      else put(read.content, a, v)
-    }
-  })
+  for (const [i, a] of plan.asked.entries()) readOne(read, a, saidText(answers[shown[i]?.question ?? a.title]))
   return read
 }
 
@@ -218,11 +254,20 @@ export function readReply(handed: Asked[], message: string): Read {
       if (a.required || handed.length > 1) read.errors.push(`No answer to question ${i + 1}, "${a.title}".`)
       return
     }
-    const v = fieldValue(a, text)
-    if ('error' in v) read.errors.push(v.error)
-    else put(read.content, a, v)
+    take(read, a, text)
   })
   return read
+}
+
+function howOf(a: Asked): string {
+  if (a.kind === 'text') return 'Your own text.'
+  if (a.kind === 'number') return `${rangeOf(a).replace(/^a/, 'A')}.`
+  return `${a.kind === 'multi' ? 'One or more of, comma-separated' : 'One of'}: ${a.choices.map((c) => `"${c.label}"`).join(', ')}${a.sink !== undefined ? ', or your own text' : ''}.`
+}
+
+function handedLines(a: Asked, i: number, one: boolean): string[] {
+  const how = howOf(a)
+  return [one ? a.title : `${i + 1}. ${a.title.replace(/\n/g, '\n   ')}`, one ? how : `   ${how}`, '']
 }
 
 export function handoffText(o: { harness: string; to: string; why: string; handed: Asked[] }): string {
@@ -230,16 +275,7 @@ export function handoffText(o: { harness: string; to: string; why: string; hande
   const lines = [
     `The ${o.harness} agent "${o.to}" needs an answer to its harness's question${one ? '' : 's'}: ${o.why}.`,
     '',
-    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-    ...o.handed.flatMap((a, i) => {
-      const how =
-        a.kind === 'text'
-          ? 'Your own text.'
-          : a.kind === 'number'
-            ? `${rangeOf(a).replace(/^a/, 'A')}.`
-            : `${a.kind === 'multi' ? 'One or more of, comma-separated' : 'One of'}: ${a.choices.map((c) => `"${c.label}"`).join(', ')}${a.sink !== undefined ? ', or your own text' : ''}.`
-      return [one ? a.title : `${i + 1}. ${a.title.replace(/\n/g, '\n   ')}`, one ? how : `   ${how}`, '']
-    }),
+    ...o.handed.flatMap((a, i) => handedLines(a, i, one)),
     one
       ? `Answer with SendMessage to "${o.to}", the message being your answer alone.`
       : `Answer with SendMessage to "${o.to}", one line per question: "1. <answer>".`,

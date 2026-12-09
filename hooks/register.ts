@@ -329,7 +329,12 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: STEP as 'Bash' }, ($, e, next) =>
     e.tool_use_id !== undefined && world.calls.get(e.tool_use_id)?.question
-      ? answerQuestion($, world, e.tool_use_id, (e as { question?: unknown }).question, (question) => next({ ...e, question } as typeof e))
+      ? answerQuestion($, {
+          w: world,
+          toolUseId: e.tool_use_id,
+          question: (e as { question?: unknown }).question,
+          form: (question) => next({ ...e, question } as typeof e),
+        })
       : answerCall(
           world,
           e.tool_use_id,

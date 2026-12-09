@@ -78,7 +78,7 @@ export async function* run(
       timeoutMinutes: w.timeoutMinutes,
       after: (ms, wake) => $.clock.after(ms, wake),
       save,
-      answer: (ask) => void answerAsk($, w.inboxes, agentId, inbox, ask, adapter.name),
+      answer: (ask) => void answerAsk($, { inboxes: w.inboxes, agentId, inbox, ask, harness: adapter.name }),
       close: async (stopped) => {
         closeChildren(w, agentId, stopped === undefined ? undefined : 'the harness run was stopped')
         if (inbox) await closeInbox($, inbox, agentId, w.inboxes)

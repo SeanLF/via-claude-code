@@ -1,4 +1,3 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: over the limit when it was set; #97
 import type { EngineInterface, MatchedHook, Timer } from 'claude-code'
 import type { Ask, Question } from '../harness/adapter'
 import type { InboxLine } from '../harness/core/wire-relay'
@@ -7,18 +6,8 @@ import { dataDir } from '../shared/data'
 import { isRecord } from '../shared/json'
 import { unhidden } from '../shared/text'
 import type { World } from '../world'
-import {
-  type Asked,
-  handoffText,
-  LET_CLAUDE,
-  type Plan,
-  planOf,
-  readAnswers,
-  readReply,
-  type Shown,
-  shownOf,
-  wholeQuestions,
-} from './core/questions'
+import { type Asked, handoffText, planOf, readReply, type Shown, wholeQuestions } from './core/questions'
+import { CANCEL, fromPerson, type Hand, type Outcome, type Reply, replyOf, saidOf } from './person'
 
 export type Inbox = { name: string; path: string; files: string; lines: string[]; interrupt?: string }
 
@@ -76,20 +65,22 @@ export function undeliveredNotice(inbox: Inbox | undefined, steered: number, nam
 
 type SendHook = MatchedHook<'tool.call', { tool: 'SendMessage' }>
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
+async function recipient(w: World, $: Pick<EngineInterface, 'agent'>, to: string | undefined, message: string | undefined) {
+  if (to === undefined || message === undefined) return undefined
+  if (w.inboxes.has(to)) return to
+  const named = (await $.agent.list()).find((a) => a.name === to)
+  return named !== undefined && w.inboxes.has(named.id) ? named.id : undefined
+}
+
 export async function sendMessage(w: World, $: Parameters<SendHook>[0], e: Parameters<SendHook>[1], next: Parameters<SendHook>[2]) {
   const to = typeof e.to === 'string' ? e.to : undefined
   const message = typeof e.message === 'string' ? e.message : undefined
-  let agentId = to !== undefined && message !== undefined && w.inboxes.has(to) ? to : undefined
-  if (agentId === undefined && to !== undefined && message !== undefined) {
-    const named = (await $.agent.list()).find((a) => a.name === to)
-    agentId = named !== undefined && w.inboxes.has(named.id) ? named.id : undefined
-  }
+  const agentId = await recipient(w, $, to, message)
   const inbox = agentId === undefined ? undefined : w.inboxes.get(agentId)
   if (agentId === undefined || inbox === undefined || message === undefined || e.notify_when_idle) return next(e)
   const handed = w.handed.get(agentId)?.[0]
   if (handed !== undefined && handed.inbox !== inbox) w.handed.delete(agentId)
-  else if (handed?.sent && e.agentId === undefined && !INTERRUPT.test(message)) return answerHanded($, w, agentId, handed, message)
+  else if (handed?.sent && e.agentId === undefined && !INTERRUPT.test(message)) return answerHanded($, { w, agentId, h: handed, message })
   const interrupted = await steer($, inbox, message)
   return { result: { success: true, message: interrupted ? interruptDelivered(inbox.name) : steerDelivered(inbox.name) } }
 }
@@ -123,63 +114,47 @@ export function typed(content: readonly unknown[]): string {
 const VERB: Record<string, string> = { execute: 'run', edit: 'edit', delete: 'delete', move: 'move', fetch: 'fetch', read: 'read' }
 const shown = (text: string) => unhidden(text.replace(/\r?\n/g, ' ⏎ ')).trim()
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function answerAsk(
-  $: Pick<EngineInterface, 'ui' | 'fs'>,
-  inboxes: Map<string, Inbox>,
-  agentId: string,
-  inbox: Inbox | undefined,
-  ask: Ask,
-  name: string,
-): Promise<void> {
-  if (inbox === undefined) return
+function permissionOf(ask: Ask) {
   const allow = ask.options.filter((o) => o.kind === 'allow_once')
   const deny = ask.options.find((o) => o.kind === 'reject_once') ?? ask.options.find((o) => o.kind === 'reject_always')
+  const denyId = deny?.optionId ?? null
   const choices = new Map<string, string | null>()
   for (const option of [...allow.slice(0, 1), ...(deny ? [deny] : [])]) {
     const label = shown(option.name) || option.kind
     if (!choices.has(label)) choices.set(label, option.optionId)
   }
-  if (choices.size < 2) choices.set('Deny', deny?.optionId ?? null)
-  const what = shown(ask.command ?? ask.title) || 'a tool'
-  const question = `${name} wants to ${VERB[ask.kind] ?? 'use'} ${ask.command ? `\`${what}\`` : what}. Allow it?`
-  void $.ui.notify(`${name} needs your answer`).catch(() => {})
-  const picked = await $.ui.ask(question, [...choices.keys()]).catch(() => undefined)
-  const optionId = picked !== undefined && choices.has(picked) ? (choices.get(picked) ?? null) : (deny?.optionId ?? null)
-  await answered($, inboxes, agentId, inbox, { answer: ask.id, optionId })
+  if (choices.size < 2) choices.set('Deny', denyId)
+  return { choices, denyId }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function answered($: Pick<EngineInterface, 'fs'>, inboxes: Map<string, Inbox>, agentId: string, inbox: Inbox, line: InboxLine) {
+function permissionText(ask: Ask, harness: string): string {
+  const what = shown(ask.command ?? ask.title) || 'a tool'
+  return `${harness} wants to ${VERB[ask.kind] ?? 'use'} ${ask.command ? `\`${what}\`` : what}. Allow it?`
+}
+
+type Asker = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox | undefined; ask: Ask; harness: string }
+
+export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, o: Asker): Promise<void> {
+  const { inboxes, agentId, inbox, ask, harness } = o
+  if (inbox === undefined) return
+  const { choices, denyId } = permissionOf(ask)
+  const question = permissionText(ask, harness)
+  void $.ui.notify(`${harness} needs your answer`).catch(() => {})
+  const picked = await $.ui.ask(question, [...choices.keys()]).catch(() => undefined)
+  const optionId = picked !== undefined && choices.has(picked) ? (choices.get(picked) ?? null) : denyId
+  await answered($, { inboxes, agentId, inbox, line: { answer: ask.id, optionId } })
+}
+
+type Answered = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox; line: InboxLine }
+
+async function answered($: Pick<EngineInterface, 'fs'>, o: Answered) {
+  const { inboxes, agentId, inbox, line } = o
   if (inboxes.get(agentId) !== inbox) return
   inbox.lines = [...inbox.lines, JSON.stringify(line)]
   await $.fs.write(inbox.path, inbox.lines.map((l) => `${l}\n`).join('')).catch(() => {})
 }
 
-type Reply = { action: 'accept'; content: Record<string, unknown> } | { action: 'decline' } | { action: 'cancel' }
-const CANCEL: Reply = { action: 'cancel' }
-
-function replyOf(result: unknown): Reply {
-  const text = Array.isArray(result) ? (result[0] as { text?: unknown } | undefined)?.text : undefined
-  let reply: { action?: unknown; content?: unknown } = {}
-  try {
-    reply = typeof text === 'string' ? (JSON.parse(text) as typeof reply) : {}
-  } catch {}
-  if (reply.action === 'accept')
-    return {
-      action: 'accept',
-      content: typeof reply.content === 'object' && reply.content !== null ? (reply.content as Record<string, unknown>) : {},
-    }
-  return reply.action === 'decline' ? { action: 'decline' } : CANCEL
-}
-
-const SAID: Record<Reply['action'], string> = { accept: 'Answered', decline: 'Declined', cancel: 'Not answered' }
 const CLOSED = 'No longer needed: the harness moved on before you answered.'
-const saidOf = (reply: Reply) =>
-  reply.action === 'accept' && Object.keys(reply.content).length > 0
-    ? `${SAID.accept}: ${JSON.stringify(reply.content)}`
-    : SAID[reply.action]
 
 export type Pending = {
   id: number
@@ -205,8 +180,6 @@ async function awayAfter($: Pick<EngineInterface, 'settings'>): Promise<number |
   const set = await $.settings.read({ key: 'askUserQuestionTimeout' }).catch(() => undefined)
   return typeof set === 'string' ? AWAY[set] : undefined
 }
-const duration = (ms: number) =>
-  ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? '' : 's'}` : `${Math.round(ms / 1000)} seconds`
 
 type AskHook = MatchedHook<'tool.call', { tool: 'AskUserQuestion' }>
 export async function showQuestions(
@@ -255,127 +228,86 @@ export function awayWait(w: Asking, id: number, ms: number, after: (ms: number, 
   })
 }
 
-async function dialog($: Pick<EngineInterface, 'ui'>, w: Asking, questions: Shown[], stop: AbortSignal): Promise<Pending['result']> {
-  let settle!: () => void
-  w.asked += 1
-  const pending: Pending = { id: w.asked, questions, stop, done: new Promise((resolve) => (settle = resolve)) }
-  w.asking.set(pending.id, pending)
-  const [first] = questions
-  try {
-    if (first !== undefined)
-      await $.ui
-        .ask(first.question, {
-          options: first.options.map((o) => o.label),
-          header: first.header,
-          ...(first.multiSelect ? { multiSelect: true as const } : {}),
-        })
-        .catch(() => undefined)
-  } finally {
-    w.asking.delete(pending.id)
-    settle()
-  }
-  return pending.result
-}
-
-type Outcome = { reply: Reply } | { hand: { why: string; handed: Asked[]; content: Record<string, unknown> } }
-const NO_ONE = 'no one can be asked in this session'
-const ASKS = 3
-
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-async function fromPerson($: Pick<EngineInterface, 'ui'>, w: Asking, plan: Plan, stop: AbortSignal): Promise<Outcome> {
-  if (!w.interactive) return plan.offer ? { hand: { why: NO_ONE, handed: plan.asked, content: {} } } : { reply: CANCEL }
-  let note = ''
-  for (let tries = 0; ; tries += 1) {
-    if (tries === ASKS || stop.aborted) return { reply: CANCEL }
-    const questions = shownOf(plan, note)
-    const got = await dialog($, w, questions, stop)
-    if (got === undefined) return { reply: CANCEL }
-    if ('away' in got)
-      return plan.offer
-        ? { hand: { why: `the person didn't answer within ${duration(got.away)}`, handed: plan.asked, content: {} } }
-        : { reply: CANCEL }
-    const read = readAnswers(plan, got.answers, questions)
-    if (read.declined) return { reply: { action: 'decline' } }
-    if (read.errors.length > 0) {
-      note = read.errors.join(' ')
-      continue
-    }
-    if (read.handed.length > 0) return { hand: { why: `the person chose "${LET_CLAUDE}"`, handed: read.handed, content: read.content } }
-    return { reply: { action: 'accept', content: read.content } }
-  }
-}
-
 const isQuestion = (q: unknown): q is Question =>
   isRecord(q) && typeof q.id === 'string' && typeof q.message === 'string' && (q.mode === 'form' || q.mode === 'url')
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: over the limit when it was set; #97
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-export async function answerQuestion(
-  $: Pick<EngineInterface, 'fs' | 'ui' | 'agent'>,
-  w: Pick<World, 'calls' | 'inboxes' | 'jobs' | 'handed' | 'records'> & Asking,
-  toolUseId: string,
-  question: unknown,
-  form: (question: Question) => Promise<{ result?: unknown } | { deny: string }>,
-): Promise<{ result: string }> {
+type Ref = NonNullable<ReturnType<World['calls']['get']>>
+type Answering = Pick<World, 'calls' | 'inboxes' | 'jobs' | 'handed' | 'records'> & Asking
+type Form = (question: Question) => Promise<{ result?: unknown } | { deny: string }>
+
+function callOf(w: Answering, toolUseId: string) {
   const ref = w.calls.get(toolUseId)
   w.calls.delete(toolUseId)
   const inbox = ref === undefined ? undefined : w.inboxes.get(ref.agentId)
   const harness = (ref && w.records.get(ref.agentId)?.harness) || inbox?.name || 'harness'
   const offer = ref !== undefined && inbox !== undefined && w.background.has(ref.agentId) && w.jobs.has(ref.agentId)
+  return { ref, inbox, harness, offer }
+}
+
+const viaForm = (question: unknown, form: Form): Promise<Outcome> =>
+  isQuestion(question)
+    ? form(wholeQuestions(question)).then(
+        (done) => ({ reply: 'deny' in done ? CANCEL : replyOf(done.result) }),
+        () => ({ reply: CANCEL }),
+      )
+    : Promise.resolve({ reply: CANCEL })
+
+async function agentName($: Pick<EngineInterface, 'agent'>, agentId: string) {
+  return (
+    (await $.agent.list().then(
+      (agents) => agents.find((a) => a.id === agentId)?.name,
+      () => undefined,
+    )) || agentId
+  )
+}
+
+type Handing = { w: Answering; ref: Ref; inbox: Inbox; harness: string; hand: Hand }
+
+async function handToMain($: Pick<EngineInterface, 'fs' | 'agent'>, o: Handing): Promise<{ result: string }> {
+  const { w, ref, inbox, harness, hand } = o
+  const job = w.jobs.get(ref.agentId)
+  const to = await agentName($, ref.agentId)
+  if (job === undefined || w.jobs.get(ref.agentId) !== job || !jobRunning(job)) {
+    await answered($, { inboxes: w.inboxes, agentId: ref.agentId, inbox, line: { question: ref.id, answer: CANCEL } })
+    return { result: saidOf(CANCEL) }
+  }
+  const send: Send = {
+    kind: 'send',
+    to: 'main',
+    summary: `${harness} asks you a question`,
+    message: handoffText({ harness, to, why: hand.why, handed: hand.handed }),
+    question: ref.id,
+  }
+  const line = w.handed.get(ref.agentId) ?? []
+  line.push({ id: ref.id, inbox, harness, handed: hand.handed, content: hand.content, send })
+  w.handed.set(ref.agentId, line)
+  if (line.length === 1) owe(job, send)
+  return { result: `Handed to the main agent${line.length === 1 ? '' : ', after the question it was already asked'}: ${hand.why}.` }
+}
+
+type Questioned = { w: Answering; toolUseId: string; question: unknown; form: Form }
+
+export async function answerQuestion($: Pick<EngineInterface, 'fs' | 'ui' | 'agent'>, o: Questioned): Promise<{ result: string }> {
+  const { w, toolUseId, question, form } = o
+  const { ref, inbox, harness, offer } = callOf(w, toolUseId)
   const plan = isQuestion(question) ? planOf(question, harness, offer) : undefined
   const settled = new AbortController()
   const closed = ref === undefined ? new Promise<never>(() => {}) : questionClosed(w, ref, settled.signal)
-  const asked: Promise<Outcome> =
-    plan !== undefined
-      ? fromPerson($, w, plan, settled.signal)
-      : isQuestion(question)
-        ? form(wholeQuestions(question)).then(
-            (done) => ({ reply: 'deny' in done ? CANCEL : replyOf(done.result) }),
-            () => ({ reply: CANCEL }),
-          )
-        : Promise.resolve({ reply: CANCEL })
+  const asked = plan !== undefined ? fromPerson($, w, plan, settled.signal) : viaForm(question, form)
   const done = await Promise.race([asked, closed.then((yes) => (yes ? ('closed' as const) : new Promise<never>(() => {})))])
   settled.abort()
   if (done === 'closed') return { result: CLOSED }
-  if ('hand' in done && ref !== undefined && inbox !== undefined) {
-    const job = w.jobs.get(ref.agentId)
-    const named = await $.agent.list().then(
-      (agents) => agents.find((a) => a.id === ref.agentId)?.name,
-      () => undefined,
-    )
-    const to = named || ref.agentId
-    if (job === undefined || w.jobs.get(ref.agentId) !== job || !jobRunning(job)) {
-      await answered($, w.inboxes, ref.agentId, inbox, { question: ref.id, answer: CANCEL })
-      return { result: saidOf(CANCEL) }
-    }
-    const send: Send = {
-      kind: 'send',
-      to: 'main',
-      summary: `${harness} asks you a question`,
-      message: handoffText({ harness, to, why: done.hand.why, handed: done.hand.handed }),
-      question: ref.id,
-    }
-    const line = w.handed.get(ref.agentId) ?? []
-    line.push({ id: ref.id, inbox, harness, handed: done.hand.handed, content: done.hand.content, send })
-    w.handed.set(ref.agentId, line)
-    if (line.length === 1) owe(job, send)
-    return {
-      result: `Handed to the main agent${line.length === 1 ? '' : ', after the question it was already asked'}: ${done.hand.why}.`,
-    }
-  }
+  if ('hand' in done && ref !== undefined && inbox !== undefined) return handToMain($, { w, ref, inbox, harness, hand: done.hand })
   const reply = 'reply' in done ? done.reply : CANCEL
-  if (ref !== undefined && inbox !== undefined) await answered($, w.inboxes, ref.agentId, inbox, { question: ref.id, answer: reply })
+  if (ref !== undefined && inbox !== undefined)
+    await answered($, { inboxes: w.inboxes, agentId: ref.agentId, inbox, line: { question: ref.id, answer: reply } })
   return { result: saidOf(reply) }
 }
 
-// biome-ignore lint/complexity/useMaxParams: over the limit when it was set; #97
-async function answerHanded(
-  $: Pick<EngineInterface, 'fs'>,
-  w: Pick<World, 'inboxes' | 'handed' | 'jobs'>,
-  agentId: string,
-  h: Handed,
-  message: string,
-) {
+type Handback = { w: Pick<World, 'inboxes' | 'handed' | 'jobs'>; agentId: string; h: Handed; message: string }
+
+async function answerHanded($: Pick<EngineInterface, 'fs'>, o: Handback) {
+  const { w, agentId, h, message } = o
   const read = readReply(h.handed, message)
   if (read.errors.length > 0)
     return {
@@ -383,6 +315,6 @@ async function answerHanded(
     }
   const reply: Reply = read.declined ? { action: 'decline' } : { action: 'accept', content: { ...h.content, ...read.content } }
   dropHanded(w, w.jobs.get(agentId), agentId, h.id)
-  await answered($, w.inboxes, agentId, h.inbox, { question: h.id, answer: reply })
+  await answered($, { inboxes: w.inboxes, agentId, inbox: h.inbox, line: { question: h.id, answer: reply } })
   return { result: { success: true, message: `${saidOf(reply)} for ${h.harness}, which goes on.` } }
 }
