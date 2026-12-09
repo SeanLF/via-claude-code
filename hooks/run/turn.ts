@@ -21,17 +21,17 @@ type StepHook = StreamHook<'turn.step'>
 type Engine = Parameters<StepHook>[0]
 type Step = Parameters<StepHook>[1]
 
-export async function adapterOf(w: World, $: Engine, agentId: string): Promise<Adapter | undefined> {
-  if (w.others.has(agentId)) return undefined
-  const record = await recordOf(w, $, agentId)
-  const known = record ? w.adapters.get(record.harness) : undefined
+export async function adapterOf(world: World, $: Engine, agentId: string): Promise<Adapter | undefined> {
+  if (world.others.has(agentId)) return undefined
+  const record = await recordOf(world, $, agentId)
+  const known = record ? world.adapters.get(record.harness) : undefined
   if (known) return known
   const agent = (await $.agent.list()).find((a) => a.id === agentId)
   if (agent === undefined) return undefined
   const [plugin, name = ''] = agent.type.split(':')
-  const adapter = plugin === $.plugin.name ? w.adapters.get(name) : undefined
-  if (adapter) w.records.set(agentId, { harness: adapter.name, handback: false, mode: 'plan', rebuilt: true })
-  else w.others.add(agentId)
+  const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
+  if (adapter) world.records.set(agentId, { harness: adapter.name, handback: false, mode: 'plan', rebuilt: true })
+  else world.others.add(agentId)
   return adapter
 }
 
@@ -86,8 +86,8 @@ async function readOnlyGuard($: Engine, adapter: Adapter): Promise<Readonly<Reco
 
 type Turned = { w: World; e: Step; agentId: string; adapter: Adapter; record: AgentRecord }
 
-async function* replay(t: Turned, $: Engine, force = false): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-  const { w, e, agentId, adapter, record } = t
+async function* replay(turned: Turned, $: Engine, force = false): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = turned
   const said = record.report || cutOff(adapter.name)
   if (!record.handedBack && (force || (await handbackOf($, agentId, record).catch(() => record.handback)))) {
     await updateRecord(w, $, agentId, { handedBack: true })
@@ -96,11 +96,11 @@ async function* replay(t: Turned, $: Engine, force = false): AsyncGenerator<Turn
   return yield* respond(e, textChunks(said), said)
 }
 
-async function* nestedStep(t: Turned, $: Engine, signal: AbortSignal): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-  const { w, e, agentId, adapter, record } = t
+async function* nestedStep(turned: Turned, $: Engine, signal: AbortSignal): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = turned
   let job = w.jobs.get(agentId)
   if (job === undefined) {
-    if (record.report !== undefined) return yield* replay(t, $)
+    if (record.report !== undefined) return yield* replay(turned, $)
     const handback = await handbackOf($, agentId, record)
     job = startJob(e.turnId, (signal) =>
       childRun(w, { agentId, name: adapter.name, e, signal, handback, wait: (key) => $.viaChildren.wait({ key }) }),
@@ -120,34 +120,35 @@ function joining($: Engine, agentId: string, turnId: string): () => Promise<void
   return () => $.viaSteps.wait({ agentId, turnId })
 }
 
-export async function* turnStep(w: World, $: Engine, e: Step, next: Parameters<StepHook>[2]) {
-  const agentId = e.agentId
-  if (agentId === undefined) return yield* next(e)
-  const adapter = await adapterOf(w, $, agentId)
-  const record = w.records.get(agentId)
-  if (adapter === undefined || record === undefined) return yield* next(e)
-  const t: Turned = { w, e, agentId, adapter, record }
+export async function* turnStep(world: World, $: Engine, event: Step, next: Parameters<StepHook>[2]) {
+  const agentId = event.agentId
+  if (agentId === undefined) return yield* next(event)
+  const adapter = await adapterOf(world, $, agentId)
+  const record = world.records.get(agentId)
+  if (adapter === undefined || record === undefined) return yield* next(event)
+  const turned: Turned = { w: world, e: event, agentId, adapter, record }
   if (record.nested) {
-    if (!w.nested.has(agentId)) return yield* replay(t, $)
-    return yield* nestedStep(t, $, next.signal)
+    if (!world.nested.has(agentId)) return yield* replay(turned, $)
+    return yield* nestedStep(turned, $, next.signal)
   }
-  const turn = w.turns.get(e.turnId)
-  if (turn?.wake) return yield* respond(e, textChunks(record.report ?? ''), record.report ?? '')
-  const job = w.jobs.get(agentId)
+  const turn = world.turns.get(event.turnId)
+  if (turn?.wake) return yield* respond(event, textChunks(record.report ?? ''), record.report ?? '')
+  const job = world.jobs.get(agentId)
   if (job !== undefined) {
-    if (job.turnId === e.turnId) return yield* pump(w, { job, e, signal: next.signal, wait: joining($, agentId, e.turnId) })
-    endJob(w, agentId)
+    if (job.turnId === event.turnId)
+      return yield* pump(world, { job, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
+    endJob(world, agentId)
   }
-  if (turn === undefined) return yield* replay(t, $)
-  if (turn.done) return yield* replay(t, $, true)
-  const started = yield* begin(t, $, turn)
+  if (turn === undefined) return yield* replay(turned, $)
+  if (turn.done) return yield* replay(turned, $, true)
+  const started = yield* begin(turned, $, turn)
   if ('answer' in started) return started
-  w.jobs.set(agentId, started)
-  return yield* pump(w, { job: started, e, signal: next.signal, wait: joining($, agentId, e.turnId) })
+  world.jobs.set(agentId, started)
+  return yield* pump(world, { job: started, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
 }
 
-async function* finish(t: Turned, $: Engine, turn: Turn, text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-  const { w, e, agentId, adapter, record } = t
+async function* finish(turned: Turned, $: Engine, turn: Turn, text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  const { w, e, agentId, adapter, record } = turned
   const handback = await handbackOf($, agentId, record).catch(() => record.handback)
   turn.done = true
   await updateRecord(w, $, agentId, { report: text, handedBack: handback })
@@ -155,8 +156,8 @@ async function* finish(t: Turned, $: Engine, turn: Turn, text: string): AsyncGen
   return yield* respond(e, textChunks(text), text)
 }
 
-async function askedOf(t: Turned, $: Engine, turn: Turn, defaultModel: string): Promise<PromptSpec | string> {
-  const { w, adapter } = t
+async function askedOf(turned: Turned, $: Engine, turn: Turn, defaultModel: string): Promise<PromptSpec | string> {
+  const { w, adapter } = turned
   if (defaultModel && !isModel(defaultModel)) {
     return `The via plugin's defaultModel setting ${JSON.stringify(defaultModel)} is not a ${adapter.name} --model pattern.`
   }
@@ -185,8 +186,8 @@ function differs(merged: Choice, held: Choice | undefined): boolean {
   )
 }
 
-async function mergedChoice(t: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
-  const { w, agentId, adapter, record } = t
+async function mergedChoice(turned: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
+  const { w, agentId, adapter, record } = turned
   const merged = mergedOf(record.choice, asked)
   if (merged.config && (record.mode === 'plan' || merged.tools === 'read' || record.rebuilt)) {
     return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
@@ -201,8 +202,8 @@ function anywayOf(record: AgentRecord): string {
     : 'To run it anyway, start a new agent without `tools: read`, outside plan mode; or ask a harness that can enforce read-only.'
 }
 
-function chosenOf(t: Turned, merged: Choice, defaultModel: string): Choice | string {
-  const { adapter, record } = t
+function chosenOf(turned: Turned, merged: Choice, defaultModel: string): Choice | string {
+  const { adapter, record } = turned
   const withModel: Choice = merged.model ? merged : { ...merged, ...(defaultModel ? { model: defaultModel } : {}) }
   if (record.mode !== 'plan') return withModel
   if (adapter.readOnly === 'none') {
@@ -213,8 +214,8 @@ function chosenOf(t: Turned, merged: Choice, defaultModel: string): Choice | str
   return { ...withModel, tools: adapter.tools?.[0] ?? 'read,grep,find,ls' }
 }
 
-async function unsafeRefusal(t: Turned, $: Engine, chosen: Choice): Promise<string | undefined> {
-  const { adapter, record } = t
+async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise<string | undefined> {
+  const { adapter, record } = turned
   const unsafe = chosen.tools === 'read' ? adapter.unsafeReadOnly : undefined
   const ownHome = unsafe?.own ? (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) : undefined
   const own = ownHome ? (await statOf($, `${ownHome}/${unsafe?.folder}`))?.realPath : undefined
@@ -225,23 +226,23 @@ async function unsafeRefusal(t: Turned, $: Engine, chosen: Choice): Promise<stri
     : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${anywayOf(record)}`
 }
 
-async function* begin(t: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
-  const { w, e, agentId, adapter, record } = t
+async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
+  const { w, e, agentId, adapter, record } = turned
   const defaultModel = adapter.defaultModel ? w.defaultModel : ''
-  const asked = await askedOf(t, $, turn, defaultModel)
-  if (typeof asked === 'string') return yield* finish(t, $, turn, asked)
-  const merged = await mergedChoice(t, $, asked)
-  if (typeof merged === 'string') return yield* finish(t, $, turn, merged)
-  const chosen = chosenOf(t, merged, defaultModel)
-  if (typeof chosen === 'string') return yield* finish(t, $, turn, chosen)
-  const unsafe = await unsafeRefusal(t, $, chosen)
-  if (unsafe !== undefined) return yield* finish(t, $, turn, unsafe)
+  const asked = await askedOf(turned, $, turn, defaultModel)
+  if (typeof asked === 'string') return yield* finish(turned, $, turn, asked)
+  const merged = await mergedChoice(turned, $, asked)
+  if (typeof merged === 'string') return yield* finish(turned, $, turn, merged)
+  const chosen = chosenOf(turned, merged, defaultModel)
+  if (typeof chosen === 'string') return yield* finish(turned, $, turn, chosen)
+  const unsafe = await unsafeRefusal(turned, $, chosen)
+  if (unsafe !== undefined) return yield* finish(turned, $, turn, unsafe)
   const guard = chosen.tools === 'read' ? await readOnlyGuard($, adapter) : undefined
   if (typeof guard === 'string') {
-    return yield* finish(t, $, turn, `${adapter.name} cannot run read-only here: ${guard}. ${anywayOf(record)}`)
+    return yield* finish(turned, $, turn, `${adapter.name} cannot run read-only here: ${guard}. ${anywayOf(record)}`)
   }
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
-  if (typeof ready === 'string') return yield* finish(t, $, turn, ready)
+  if (typeof ready === 'string') return yield* finish(turned, $, turn, ready)
   await updateRecord(w, $, agentId, { report: '', handedBack: false })
   const mode = record.mode as Mode
   return startJob(e.turnId, (signal) =>
@@ -263,32 +264,32 @@ type Drive = {
   signal: AbortSignal
 }
 
-async function holdUntil(w: World, $: EngineInterface, agentId: string): Promise<void> {
+async function holdUntil(world: World, $: EngineInterface, agentId: string): Promise<void> {
   const now = await Promise.resolve()
     .then(() => $.clock.now())
     .catch(() => undefined)
-  if (now !== undefined) await updateRecord(w, $, agentId, { runningUntil: now + (w.timeoutMinutes + 1) * 60_000 })
+  if (now !== undefined) await updateRecord(world, $, agentId, { runningUntil: now + (world.timeoutMinutes + 1) * 60_000 })
 }
 
-async function* drive(w: World, $: EngineInterface, d: Drive): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
-  await holdUntil(w, $, d.agentId)
+async function* drive(world: World, $: EngineInterface, drive: Drive): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
+  await holdUntil(world, $, drive.agentId)
   try {
-    return yield* driveRun(w, $, d)
+    return yield* driveRun(world, $, drive)
   } finally {
-    await updateRecord(w, $, d.agentId, { runningUntil: undefined }).catch(() => undefined)
+    await updateRecord(world, $, drive.agentId, { runningUntil: undefined }).catch(() => undefined)
   }
 }
 
-async function* driveRun(w: World, $: EngineInterface, d: Drive): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
-  const { adapter, e, turn, agentId, record, chosen, mode, installed, guard, signal } = d
-  let prompt = d.prompt
+async function* driveRun(world: World, $: EngineInterface, drive: Drive): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
+  const { adapter, e, turn, agentId, record, chosen, mode, installed, guard, signal } = drive
+  let prompt = drive.prompt
   let block = 0
   let result: RunResult
-  const models = chosen.model ? await cachedModels($, adapter, w.defaultModel) : []
+  const models = chosen.model ? await cachedModels($, adapter, world.defaultModel) : []
   for (;;) {
     const session = record.session
-    const inbox = adapter.steer ? await openInbox($, adapter.name, agentId, w.inboxes) : undefined
-    result = yield* run(w, adapter, $, {
+    const inbox = adapter.steer ? await openInbox($, adapter.name, agentId, world.inboxes) : undefined
+    result = yield* run(world, adapter, $, {
       agentId,
       choice: chosen,
       prompt,
@@ -301,19 +302,19 @@ async function* driveRun(w: World, $: EngineInterface, d: Drive): AsyncGenerator
       block,
       guard,
       save: async (id) => {
-        if (id !== session) await updateRecord(w, $, agentId, { session: id })
+        if (id !== session) await updateRecord(world, $, agentId, { session: id })
       },
     })
     if (result.next === undefined) break
     if (signal.aborted) return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], '')
     prompt = result.next
     block = result.block
-    await holdUntil(w, $, agentId)
+    await holdUntil(world, $, agentId)
   }
   if (result.aborted) return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], '')
   const handback = await handbackOf($, agentId, record).catch(() => record.handback)
   turn.done = true
-  await updateRecord(w, $, agentId, { report: result.signed, handedBack: handback })
+  await updateRecord(world, $, agentId, { report: result.signed, handedBack: handback })
   if (handback) return yield* deliver(adapter.name, { e, block: result.block, report: result.signed, usage: result.usage })
   return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: result.usage }], result.signed)
 }

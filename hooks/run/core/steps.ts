@@ -67,13 +67,13 @@ export type Steps<Handed extends Line = Line> = {
   handed: Map<string, Handed[]>
 }
 
-export function dropHanded(w: Pick<Steps, 'handed'>, job: Job | undefined, agentId: string, id: string): void {
-  const line = w.handed.get(agentId)
+export function dropHanded(world: Pick<Steps, 'handed'>, job: Job | undefined, agentId: string, id: string): void {
+  const line = world.handed.get(agentId)
   const at = line?.findIndex((h) => h.id === id) ?? -1
   if (line === undefined || at < 0) return
   line.splice(at, 1)
   const [next] = line
-  if (next === undefined) w.handed.delete(agentId)
+  if (next === undefined) world.handed.delete(agentId)
   else if (at === 0 && job !== undefined) oweAfterRead(job, next.send)
 }
 
@@ -81,8 +81,8 @@ export const CHILD_CALL = 'toolu_via_child_'
 export const STEP_CALL = 'toolu_step_'
 export const SEND_CALL = 'toolu_via_send_'
 
-export async function waitStep(w: Steps, agentId: string, turnId: string, after: (wake: () => void) => Timer): Promise<void> {
-  const job = w.jobs.get(agentId)
+export async function waitStep(world: Steps, agentId: string, turnId: string, after: (wake: () => void) => Timer): Promise<void> {
+  const job = world.jobs.get(agentId)
   if (job === undefined || job.turnId !== turnId || !jobRunning(job)) return
   let timer: Timer | undefined
   try {
@@ -100,12 +100,12 @@ export async function waitStep(w: Steps, agentId: string, turnId: string, after:
   }
 }
 
-export function endJob(w: Steps, agentId: string): void {
-  const job = w.jobs.get(agentId)
+export function endJob(world: Steps, agentId: string): void {
+  const job = world.jobs.get(agentId)
   if (job === undefined) return
-  w.jobs.delete(agentId)
-  w.handed.delete(agentId)
-  for (const [id, call] of w.calls) if (call.agentId === agentId) w.calls.delete(id)
+  world.jobs.delete(agentId)
+  world.handed.delete(agentId)
+  for (const [id, call] of world.calls) if (call.agentId === agentId) world.calls.delete(id)
   job.abort.abort()
   void job.gen.return(undefined as never).catch(() => {})
 }
@@ -117,57 +117,62 @@ const callId = (prefix: string, turnId: string, count: number) => `${prefix}${tu
 
 type ToolUse = { id: string; name: string; input: unknown; usage: StepUsage | null }
 
-function toolMove(e: Turn, block: number, { id, name, input, usage }: ToolUse): Move {
+function toolMove(event: Turn, block: number, { id, name, input, usage }: ToolUse): Move {
   return {
     chunks: [
       { kind: 'tool', index: block, id, name },
       { kind: 'input', index: block, json: JSON.stringify(input) },
       { kind: 'stop', stopReason: 'tool_use', usage },
     ],
-    result: { turnId: e.turnId, index: e.index, answer: '', toolUses: [{ name, input }], stopReason: 'tool_use', usage },
+    result: { turnId: event.turnId, index: event.index, answer: '', toolUses: [{ name, input }], stopReason: 'tool_use', usage },
   }
 }
 
-function sendMove({ w, job, e, block }: Lane, c: Send): Move {
-  const head = c.question === undefined ? undefined : w.handed.get(e.agentId ?? '')?.[0]
-  if (c.question !== undefined && head?.id !== c.question) return { chunks: [] }
+function sendMove({ w: world, job, e: event, block }: Lane, send: Send): Move {
+  const head = send.question === undefined ? undefined : world.handed.get(event.agentId ?? '')?.[0]
+  if (send.question !== undefined && head?.id !== send.question) return { chunks: [] }
   if (head !== undefined) head.sent = true
   job.count += 1
-  const input = { to: c.to, summary: c.summary, message: c.message }
-  return toolMove(e, block(-1 - job.count), { id: callId(SEND_CALL, e.turnId, job.count), name: 'SendMessage', input, usage: null })
+  const input = { to: send.to, summary: send.summary, message: send.message }
+  return toolMove(event, block(-1 - job.count), { id: callId(SEND_CALL, event.turnId, job.count), name: 'SendMessage', input, usage: null })
 }
 
-function spawnMove({ w, job, e, block }: Lane, c: Extract<Mark, { kind: 'spawn' }>): Move {
+function spawnMove({ w: world, job, e: event, block }: Lane, spawn: Extract<Mark, { kind: 'spawn' }>): Move {
   job.count += 1
-  const id = callId(CHILD_CALL, e.turnId, job.count)
-  w.spawns.set(id, c.child)
-  const input = { description: c.title, prompt: c.prompt || c.title, subagent_type: c.type, run_in_background: true }
-  return toolMove(e, block(-1 - job.count), { id, name: 'Agent', input, usage: null })
+  const id = callId(CHILD_CALL, event.turnId, job.count)
+  world.spawns.set(id, spawn.child)
+  const input = { description: spawn.title, prompt: spawn.prompt || spawn.title, subagent_type: spawn.type, run_in_background: true }
+  return toolMove(event, block(-1 - job.count), { id, name: 'Agent', input, usage: null })
 }
 
-function callStartMove({ w, job, e, block }: Lane, c: Extract<Mark, { kind: 'call-start' }>): Move {
+function callStartMove({ w: world, job, e: event, block }: Lane, call: Extract<Mark, { kind: 'call-start' }>): Move {
   job.count += 1
-  const id = callId(STEP_CALL, e.turnId, job.count)
-  w.calls.set(id, { agentId: e.agentId ?? '', id: c.id, input: c.input, ...(c.input.question ? { question: true as const } : {}) })
-  return toolMove(e, block(-1 - job.count), { id, name: w.tool, input: c.input, usage: c.usage })
+  const id = callId(STEP_CALL, event.turnId, job.count)
+  world.calls.set(id, {
+    agentId: event.agentId ?? '',
+    id: call.id,
+    input: call.input,
+    ...(call.input.question ? { question: true as const } : {}),
+  })
+  return toolMove(event, block(-1 - job.count), { id, name: world.tool, input: call.input, usage: call.usage })
 }
 
-function move(lane: Lane, c: Item): Move {
+function move(lane: Lane, item: Item): Move {
   const { w, job, e, block } = lane
-  if (c.kind === 'call-end') return { chunks: [] }
-  if (c.kind === 'question-closed') {
-    dropHanded(w, job, e.agentId ?? '', c.id)
+  if (item.kind === 'call-end') return { chunks: [] }
+  if (item.kind === 'question-closed') {
+    dropHanded(w, job, e.agentId ?? '', item.id)
     return { chunks: [] }
   }
-  if (c.kind === 'send') return sendMove(lane, c)
-  if (c.kind === 'spawn') return spawnMove(lane, c)
-  if (c.kind === 'call-start') return callStartMove(lane, c)
-  return { chunks: ['index' in c ? { ...c, index: block(c.index) } : c] }
+  if (item.kind === 'send') return sendMove(lane, item)
+  if (item.kind === 'spawn') return spawnMove(lane, item)
+  if (item.kind === 'call-start') return callStartMove(lane, item)
+  return { chunks: ['index' in item ? { ...item, index: block(item.index) } : item] }
 }
 
 export type PumpInput = { job: Job; e: Turn; signal: AbortSignal; wait: () => Promise<void> }
 
-export async function* pump(w: Steps, { job, e, signal, wait }: PumpInput): AsyncGenerator<StepChunk, StepResult> {
+export async function* pump(world: Steps, { job, e: event, signal, wait }: PumpInput): AsyncGenerator<StepChunk, StepResult> {
   const unlend = lend(job, signal)
   const blocks = new Map<number, number>()
   const block = (index: number) => {
@@ -178,12 +183,12 @@ export async function* pump(w: Steps, { job, e, signal, wait }: PumpInput): Asyn
     for (;;) {
       const item = next(job)
       if (item === undefined) {
-        if (over(job)) return drained(w, job, e)
+        if (over(job)) return drained(world, job, event)
         const text = await unreadable(job, wait)
         if (text !== undefined) yield { kind: 'text', index: block(-2), text }
         continue
       }
-      const moveResult = move({ w, job, e, block }, item)
+      const moveResult = move({ w: world, job, e: event, block }, item)
       for (const chunk of moveResult.chunks) yield chunk
       if (moveResult.result !== undefined) return moveResult.result
     }
@@ -192,8 +197,12 @@ export async function* pump(w: Steps, { job, e, signal, wait }: PumpInput): Asyn
   }
 }
 
-export async function questionClosed(w: Pick<Steps, 'jobs'>, ref: { agentId: string; id: string }, stop: AbortSignal): Promise<boolean> {
-  const job = w.jobs.get(ref.agentId)
+export async function questionClosed(
+  world: Pick<Steps, 'jobs'>,
+  ref: { agentId: string; id: string },
+  stop: AbortSignal,
+): Promise<boolean> {
+  const job = world.jobs.get(ref.agentId)
   if (job === undefined) return true
   const stopped = new Promise<'stopped'>((resolve) => {
     if (stop.aborted) resolve('stopped')
@@ -255,9 +264,9 @@ function showSpawn(call: Call, from: number): { from: number; answer?: Answer } 
   return { from: at }
 }
 
-function callOf(w: Steps, toolUseId: string | undefined): Call | undefined {
-  const ref = toolUseId === undefined ? undefined : w.calls.get(toolUseId)
-  const job = ref === undefined ? undefined : w.jobs.get(ref.agentId)
+function callOf(world: Steps, toolUseId: string | undefined): Call | undefined {
+  const ref = toolUseId === undefined ? undefined : world.calls.get(toolUseId)
+  const job = ref === undefined ? undefined : world.jobs.get(ref.agentId)
   if (toolUseId === undefined || ref === undefined || job === undefined) return undefined
   const input = ref.input ?? { kind: 'other', title: 'harness tool' }
   const waiting: Mark = {
@@ -266,7 +275,7 @@ function callOf(w: Steps, toolUseId: string | undefined): Call | undefined {
     input: input.kind === 'wait' ? input : { kind: 'wait', title: `Waiting for ${input.title}` },
     usage: null,
   }
-  return { w, job, ref, toolUseId, waiting }
+  return { w: world, job, ref, toolUseId, waiting }
 }
 
 const clockOf = (now: () => Promise<number>) => (): Promise<Clock> =>
@@ -311,8 +320,8 @@ export type AnswerCallInput = {
   now: () => Promise<number>
 }
 
-export async function answerCall(w: Steps, { toolUseId, signal, wait, now }: AnswerCallInput): Promise<Answer> {
-  const call = callOf(w, toolUseId)
+export async function answerCall(world: Steps, { toolUseId, signal, wait, now }: AnswerCallInput): Promise<Answer> {
+  const call = callOf(world, toolUseId)
   if (call === undefined) return { deny: 'This tool only reports a tool call an agent harness made; it does nothing when called.' }
   const unlend = lend(call.job, signal)
   const read = clockOf(now)

@@ -22,18 +22,18 @@ export class StepWriter {
     return { kind, index: this.index, text }
   }
 
-  text(t: string): StepChunk {
-    this.report += t
+  text(text: string): StepChunk {
+    this.report += text
     this.spoke = true
-    return this.push('text', t)
+    return this.push('text', text)
   }
 
-  say(t: string): StepChunk {
-    return this.push('text', t)
+  say(text: string): StepChunk {
+    return this.push('text', text)
   }
 
-  thinking(t: string): StepChunk {
-    return this.push('thinking', t)
+  thinking(text: string): StepChunk {
+    return this.push('thinking', text)
   }
 
   message(): void {

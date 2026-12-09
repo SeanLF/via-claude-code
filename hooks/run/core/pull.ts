@@ -114,10 +114,10 @@ export async function unreadable(job: Job, wait: () => Promise<void>): Promise<s
 
 export type Turn = { turnId: string; index: number; agentId?: string }
 
-export function drained(w: Steps, job: Job, e: Turn): StepResult {
-  if (w.jobs.get(e.agentId ?? '') === job) {
-    w.jobs.delete(e.agentId ?? '')
-    w.handed.delete(e.agentId ?? '')
+export function drained(world: Steps, job: Job, event: Turn): StepResult {
+  if (world.jobs.get(event.agentId ?? '') === job) {
+    world.jobs.delete(event.agentId ?? '')
+    world.handed.delete(event.agentId ?? '')
   }
-  return { ...(job.life.k === 'ended' ? job.life.result : ended(e.turnId)), turnId: e.turnId, index: e.index }
+  return { ...(job.life.k === 'ended' ? job.life.result : ended(event.turnId)), turnId: event.turnId, index: event.index }
 }

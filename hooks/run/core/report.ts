@@ -25,39 +25,39 @@ type Finishing = {
   report: string
 }
 
-function say(f: Finishing, text: string): void {
-  f.chunks.push(f.args.writer.say(text))
+function say(finishing: Finishing, text: string): void {
+  finishing.chunks.push(finishing.args.writer.say(text))
 }
 
-function addText(f: Finishing, text: string, emptyPrefix: string): void {
-  const partial = f.report.trim()
-  f.report = partial ? `${partial}\n\n${text}` : text
-  say(f, partial ? `\n\n${text}` : `${emptyPrefix}${text}`)
+function addText(finishing: Finishing, text: string, emptyPrefix: string): void {
+  const partial = finishing.report.trim()
+  finishing.report = partial ? `${partial}\n\n${text}` : text
+  say(finishing, partial ? `\n\n${text}` : `${emptyPrefix}${text}`)
 }
 
-function initialText(f: Finishing): void {
-  if (!f.args.writer.spoke && f.report.trim()) say(f, f.report.trim())
+function initialText(finishing: Finishing): void {
+  if (!finishing.args.writer.spoke && finishing.report.trim()) say(finishing, finishing.report.trim())
 }
 
-function limitNotice(f: Finishing): void {
-  if (f.args.stopped !== 'limit') return
-  addText(f, `${f.args.name} ran past ${f.args.timeoutMinutes} minutes and was stopped.`, '')
+function limitNotice(finishing: Finishing): void {
+  if (finishing.args.stopped !== 'limit') return
+  addText(finishing, `${finishing.args.name} ran past ${finishing.args.timeoutMinutes} minutes and was stopped.`, '')
 }
 
-function noticesText(f: Finishing): void {
-  if (f.args.notices.length === 0) return
-  addText(f, f.args.notices.join('\n'), '')
+function noticesText(finishing: Finishing): void {
+  if (finishing.args.notices.length === 0) return
+  addText(finishing, finishing.args.notices.join('\n'), '')
 }
 
-function failureText(f: Finishing): void {
-  if (!f.args.failure) return
-  addText(f, f.args.failure, '\n')
+function failureText(finishing: Finishing): void {
+  if (!finishing.args.failure) return
+  addText(finishing, finishing.args.failure, '\n')
 }
 
-function undeliveredText(f: Finishing): void {
-  const undelivered = f.args.undelivered
+function undeliveredText(finishing: Finishing): void {
+  const undelivered = finishing.args.undelivered
   if (!undelivered) return
-  addText(f, undelivered, '\n\n')
+  addText(finishing, undelivered, '\n\n')
 }
 
 function requestedOf(args: FinishArgs): string | undefined {
@@ -85,18 +85,18 @@ function byOf(named: string, requested: string | undefined): string {
 }
 
 export function finish(args: FinishArgs): Finished {
-  const f: Finishing = { args, chunks: [], report: args.report }
-  initialText(f)
-  limitNotice(f)
-  noticesText(f)
-  failureText(f)
-  undeliveredText(f)
+  const finishing: Finishing = { args, chunks: [], report: args.report }
+  initialText(finishing)
+  limitNotice(finishing)
+  noticesText(finishing)
+  failureText(finishing)
+  undeliveredText(finishing)
   const requested = requestedOf(args)
   const named = namedOf(args, requested)
-  const answer = f.report.trim()
+  const answer = finishing.report.trim()
   const signedBy = args.stopped === undefined && !args.failure
   const line = `\n\n${answeredBy(args.name, byOf(named, requested))}`
   const signed = signedBy ? `${answer}${line}` : answer
-  if (signedBy) say(f, line)
-  return { signed, usage: usageOf(args, named), chunks: f.chunks }
+  if (signedBy) say(finishing, line)
+  return { signed, usage: usageOf(args, named), chunks: finishing.chunks }
 }

@@ -50,12 +50,12 @@ export function drawGroup(props: RenderPropsOf['ToolGroup']): RenderElement {
     const known = typeof kind === 'string' && Object.hasOwn(COUNTED, kind) ? kind : 'other'
     counts.set(known, (counts.get(known) ?? 0) + 1)
   }
-  const parts = [...counts].flatMap(([kind, n], i): RenderNode[] => {
+  const parts = [...counts].flatMap(([kind, count], index): RenderNode[] => {
     const [live, done, one, many] = COUNTED[kind] ?? ['', '', 'other step', 'other steps']
     const verb = props.isActive ? live : done
-    const lead = i === 0 ? verb : verb.toLowerCase()
-    const said: RenderNode[] = [{ type: 'Text', props: { bold: true }, children: [String(n)] }, ` ${n === 1 ? one : many}`]
-    return [...(i === 0 ? [] : [', ']), ...(lead ? [`${lead} `] : []), ...said]
+    const lead = index === 0 ? verb : verb.toLowerCase()
+    const said: RenderNode[] = [{ type: 'Text', props: { bold: true }, children: [String(count)] }, ` ${count === 1 ? one : many}`]
+    return [...(index === 0 ? [] : [', ']), ...(lead ? [`${lead} `] : []), ...said]
   })
   const failed = props.calls.filter((call) => call.isErrored && !call.isInterrupted).length
   const stopped = props.calls.filter((call) => call.isInterrupted).length

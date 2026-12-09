@@ -25,16 +25,16 @@ async function pause(channel: Channel, signal: AbortSignal, wait: (key: string) 
   }
 }
 
-function finish(w: Children, channel: Channel | undefined, item: Ended, outcome: Outcome): void {
+function finish(world: Children, channel: Channel | undefined, item: Ended, outcome: Outcome): void {
   outcome.failure = item.failure ?? outcome.failure
   outcome.cancelled = item.cancelled === true
   if (channel) channel.read = true
-  if (channel?.closed) for (const [key, held] of w.channels) if (held === channel) w.channels.delete(key)
+  if (channel?.closed) for (const [key, held] of world.channels) if (held === channel) world.channels.delete(key)
 }
 
-function* relay(w: Children, writer: StepWriter, item: Exclude<Item, Ended>, notices: string[]): Generator<TurnStepChunk | Mark> {
+function* relay(world: Children, writer: StepWriter, item: Exclude<Item, Ended>, notices: string[]): Generator<TurnStepChunk | Mark> {
   if (item.k === 'spawn') {
-    const grand = w.channels.get(item.child)
+    const grand = world.channels.get(item.child)
     writer.boundary()
     if (grand) yield spawnMark(grand)
   } else if (item.k === 'told') yield* each(writer.told(item.t))
@@ -74,11 +74,11 @@ export type ChildRunInput = {
 }
 
 export async function* childRun(
-  w: Children,
-  { agentId, name, e, signal, handback, wait }: ChildRunInput,
+  world: Children,
+  { agentId, name, e: event, signal, handback, wait }: ChildRunInput,
 ): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
-  const key = w.nested.get(agentId)
-  const channel = key === undefined ? undefined : w.channels.get(key)
+  const key = world.nested.get(agentId)
+  const channel = key === undefined ? undefined : world.channels.get(key)
   const writer = new StepWriter()
   const outcome: Outcome = { failure: undefined, cancelled: false, notices: [] }
   for (;;) {
@@ -90,13 +90,13 @@ export async function* childRun(
       continue
     }
     if (item.k === 'end') {
-      finish(w, channel, item, outcome)
+      finish(world, channel, item, outcome)
       break
     }
-    yield* relay(w, writer, item, outcome.notices)
+    yield* relay(world, writer, item, outcome.notices)
   }
   const { signed, say } = closing(name, writer, outcome, channel?.model)
   yield writer.say(say)
-  if (handback) return yield* deliver(name, { e, block: writer.index + 1, report: signed, usage: null })
-  return yield* respond(e, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], signed)
+  if (handback) return yield* deliver(name, { e: event, block: writer.index + 1, report: signed, usage: null })
+  return yield* respond(event, [{ kind: 'stop', stopReason: 'end_turn', usage: null }], signed)
 }

@@ -34,12 +34,12 @@ export type RunInput = {
 
 async function relayed(
   $: Pick<EngineInterface, 'clock' | 'env' | 'plugin' | 'process'>,
-  w: Pick<World, 'records'>,
+  world: Pick<World, 'records'>,
   agentId: string,
   request: ProcessSpawnRequest,
 ): Promise<ProcessSpawnRequest> {
   if (request.argv[1] !== `${$.plugin.root}/relay/relay.mjs`) return request
-  const title = w.records.get(agentId)?.description
+  const title = world.records.get(agentId)?.description
   const data = (await $.env.get('VIA_TRACE')) === '1' ? await dataDir($) : undefined
   return {
     ...request,
@@ -52,7 +52,7 @@ async function relayed(
 }
 
 export async function* run(
-  w: World,
+  world: World,
   adapter: Adapter,
   $: Pick<EngineInterface, 'process' | 'clock' | 'plugin' | 'fs' | 'env' | 'ui'>,
   { agentId, choice, prompt, signal, inbox, session, block = 0, guard, mode, installed, models = [], save }: RunInput,
@@ -70,18 +70,18 @@ export async function* run(
     installed,
   })
   const type = `${$.plugin.name}:${adapter.name}`
-  const feed = $.process.spawn(await relayed($, w, agentId, request))
+  const feed = $.process.spawn(await relayed($, world, agentId, request))
   return yield* engine(
     feed,
     {
       name: adapter.name,
-      timeoutMinutes: w.timeoutMinutes,
+      timeoutMinutes: world.timeoutMinutes,
       after: (ms, wake) => $.clock.after(ms, wake),
       save,
-      answer: (ask) => void answerAsk($, { inboxes: w.inboxes, agentId, inbox, ask, harness: adapter.name }),
+      answer: (ask) => void answerAsk($, { inboxes: world.inboxes, agentId, inbox, ask, harness: adapter.name }),
       close: async (stopped) => {
-        closeChildren(w, agentId, stopped === undefined ? undefined : 'the harness run was stopped')
-        if (inbox) await closeInbox($, inbox, agentId, w.inboxes)
+        closeChildren(world, agentId, stopped === undefined ? undefined : 'the harness run was stopped')
+        if (inbox) await closeInbox($, inbox, agentId, world.inboxes)
       },
       interrupt: () => inbox?.interrupt,
       steersLeft: (steered) => undeliveredSteers(inbox, steered),
@@ -95,7 +95,7 @@ export async function* run(
         interrupted: () => {
           if (inbox) inbox.interrupt = undefined
         },
-        route: (event) => route(w, agentId, type, event),
+        route: (event) => route(world, agentId, type, event),
       },
       parse: adapter.events(session),
       block,

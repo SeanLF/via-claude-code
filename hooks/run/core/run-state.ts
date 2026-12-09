@@ -51,16 +51,16 @@ const usageOf = (s: RunState, name: string): StepUsage => ({
   cache_creation_input_tokens: s.last.cacheWrite,
 })
 
-export function closeOpen(s: RunState, why: string): Mark[] {
-  const marks = [...s.open.keys()].map((id): Mark => ({ kind: 'call-end', id, output: why, failed: true }))
-  s.open.clear()
+export function closeOpen(state: RunState, why: string): Mark[] {
+  const marks = [...state.open.keys()].map((id): Mark => ({ kind: 'call-end', id, output: why, failed: true }))
+  state.open.clear()
   return marks
 }
 
 type Out = (StepChunk | Mark)[]
 type Spoken = Extract<Norm, { k: 'text' | 'thinking' | 'tool' }>
 type EventOf<K extends Norm['k']> = K extends 'text' | 'thinking' | 'tool' ? Spoken : Extract<Norm, { k: K }>
-type Handler<K extends Norm['k']> = (s: RunState, c: RunPorts, event: EventOf<K>) => Out
+type Handler<K extends Norm['k']> = (state: RunState, ports: RunPorts, event: EventOf<K>) => Out
 type Handlers = { [K in Norm['k']]: Handler<K> }
 
 const onMessage: Handler<'message'> = (state) => {
@@ -145,7 +145,7 @@ const onCalled: Handler<'called'> = (state, _c, event) => {
   return [{ kind: 'call-end', id: event.id, output: event.output, failed: event.failed }]
 }
 
-const onRouted: (s: RunState, c: RunPorts, event: Extract<Norm, { k: 'child' | 'of' }>) => Out = (state, ports, event) => {
+const onRouted: (state: RunState, ports: RunPorts, event: Extract<Norm, { k: 'child' | 'of' }>) => Out = (state, ports, event) => {
   const marks = ports.route(event)
   if (marks.length > 0) state.writer.boundary()
   return marks
@@ -180,7 +180,7 @@ const handlers: Handlers = {
   told: onTold,
 }
 
-export function take(s: RunState, c: RunPorts, event: Norm): Out {
-  const handle = handlers[event.k] as (s: RunState, c: RunPorts, event: Norm) => Out
-  return handle(s, c, event)
+export function take(state: RunState, ports: RunPorts, event: Norm): Out {
+  const handle = handlers[event.k] as (state: RunState, ports: RunPorts, event: Norm) => Out
+  return handle(state, ports, event)
 }

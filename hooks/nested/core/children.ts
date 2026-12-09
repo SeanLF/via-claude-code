@@ -34,8 +34,8 @@ export const put = (channel: Channel, item: Queued) => {
 const isWorking = (event: Extract<Norm, { k: 'child' | 'of' }>) =>
   (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'running')
 
-function channelFor(w: Children, key: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Channel | undefined {
-  const channel = w.channels.get(key)
+function channelFor(world: Children, key: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Channel | undefined {
+  const channel = world.channels.get(key)
   const working = isWorking(event)
   const announced = event.k === 'child' && event.title !== undefined
   const opens = channel === undefined ? working || announced || event.k === 'of' : channel.ended && working
@@ -53,8 +53,8 @@ function channelFor(w: Children, key: string, type: string, event: Extract<Norm,
     read: false,
     closed: false,
   }
-  w.channels.set(key, next)
-  w.channels.set(assignment, next)
+  world.channels.set(key, next)
+  world.channels.set(assignment, next)
   return next
 }
 
@@ -62,10 +62,10 @@ function spawnsOn(event: Extract<Norm, { k: 'child' | 'of' }>, told: string | un
   return told !== undefined || (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'idle')
 }
 
-function announce(w: Children, agentId: string, key: string, channel: Channel): Mark[] {
+function announce(world: Children, agentId: string, key: string, channel: Channel): Mark[] {
   channel.spawned = true
-  const owner = w.parents.get(key)
-  const parent = owner === undefined ? undefined : w.channels.get(`${agentId}/${owner}`)
+  const owner = world.parents.get(key)
+  const parent = owner === undefined ? undefined : world.channels.get(`${agentId}/${owner}`)
   if (parent?.spawned && !parent.ended && !parent.read) {
     put(parent, { k: 'spawn', child: channel.key })
     return []
@@ -89,18 +89,18 @@ function describe(channel: Channel, event: Extract<Norm, { k: 'child' | 'of' }>)
   if (event.description !== undefined) channel.role = event.description
 }
 
-export function route(w: Children, agentId: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Mark[] {
+export function route(world: Children, agentId: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Mark[] {
   const id = event.k === 'child' ? event.id : event.child
   const key = `${agentId}/${id}`
-  if (event.k === 'child') w.parents.set(key, event.parent)
-  const channel = channelFor(w, key, type, event)
+  if (event.k === 'child') world.parents.set(key, event.parent)
+  const channel = channelFor(world, key, type, event)
   if (channel === undefined) return []
   describe(channel, event)
   const told = event.k === 'of' && event.norm.k === 'told' ? event.norm.t : undefined
   let marks: Mark[] = []
   if (!channel.spawned) {
     if (told !== undefined) channel.prompt = told
-    if (spawnsOn(event, told)) marks = announce(w, agentId, key, channel)
+    if (spawnsOn(event, told)) marks = announce(world, agentId, key, channel)
     if (told !== undefined) return marks
   }
   file(channel, event)
@@ -148,12 +148,12 @@ export function woken(text: string, nested: ReadonlyMap<string, unknown>): strin
     .trim()
 }
 
-export function closeChildren(w: Children, agentId: string, failure?: string): void {
-  for (const key of w.parents.keys()) if (key.startsWith(`${agentId}/`)) w.parents.delete(key)
-  for (const [key, channel] of w.channels) {
+export function closeChildren(world: Children, agentId: string, failure?: string): void {
+  for (const key of world.parents.keys()) if (key.startsWith(`${agentId}/`)) world.parents.delete(key)
+  for (const [key, channel] of world.channels) {
     if (!key.startsWith(`${agentId}/`)) continue
     channel.closed = true
-    if (channel.read || !channel.spawned) w.channels.delete(key)
+    if (channel.read || !channel.spawned) world.channels.delete(key)
     else if (!channel.ended) {
       channel.ended = true
       put(channel, { k: 'end', ...(failure ? { failure } : {}) })
@@ -161,8 +161,8 @@ export function closeChildren(w: Children, agentId: string, failure?: string): v
   }
 }
 
-export async function waitChild(w: Children, key: string, after: (wake: () => void) => Timer): Promise<void> {
-  const channel = w.channels.get(key)
+export async function waitChild(world: Children, key: string, after: (wake: () => void) => Timer): Promise<void> {
+  const channel = world.channels.get(key)
   if (!channel) throw new Error('its event channel is no longer available')
   if (channel.queue.length > 0) return
   let timer: Timer | undefined

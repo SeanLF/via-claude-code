@@ -88,8 +88,8 @@ async function* pump(pieces: AsyncIterator<Piece, Exit>, host: EngineHost, loop:
   }
 }
 
-function lostNotice(host: EngineHost, s: RunState): string | undefined {
-  return s.lost
+function lostNotice(host: EngineHost, state: RunState): string | undefined {
+  return state.lost
     ? `${host.name} could not find this agent's earlier session, so this message did not run. Send it again to start a new ${host.name} session.`
     : undefined
 }
@@ -110,8 +110,8 @@ function didYouMean(host: EngineHost, input: EngineInput, failure: string): stri
   return near.length > 0 ? `\nDid you mean ${near.join(', ')}?` : ''
 }
 
-function onlyCompacted(input: EngineInput, s: RunState, exit: Exit): boolean {
-  return exit.code === 0 && !s.writer.report.trim() && s.compacted && /^\/compact\b/.test(input.prompt.trim()) && !s.error
+function onlyCompacted(input: EngineInput, state: RunState, exit: Exit): boolean {
+  return exit.code === 0 && !state.writer.report.trim() && state.compacted && /^\/compact\b/.test(input.prompt.trim()) && !state.error
 }
 
 async function settleExit(host: EngineHost, input: EngineInput, loop: Loop, exit: Exit): Promise<string> {
