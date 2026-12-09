@@ -9,6 +9,7 @@ export const CODEX: AcpSpec = {
   command: ['codex-acp'],
   env: { CODEX_PATH: 'codex' },
   steer: 'steering',
+  acp: 2,
   modes: {
     readOnly: { agentMode: 'read-only', policy: 'deny' },
     bypassPermissions: { agentMode: 'agent-full-access', policy: 'allow' },

@@ -18,6 +18,7 @@ import type * as v1 from '@agentclientprotocol/sdk/unstable'
 import * as z from 'zod/v4'
 import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/acp/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
+import { connectV2 } from './client-v2.mts'
 
 type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
@@ -45,7 +46,7 @@ export type Shell = {
   readonly onCancel: (cancel: () => Promise<void>) => void
   readonly onClose: (close: () => Promise<void>) => void
 }
-export type Driver = (shell: Shell) => Promise<{ readonly stopReason: string | null }>
+export type Driver = (shell: Shell) => Promise<{ readonly stopReason: string | null; readonly failed?: boolean }>
 
 const tracePath = process.env.RELAY_TRACE
 if (tracePath) {
@@ -228,7 +229,17 @@ function savedUpdate(update: v2.SessionUpdate): v2.SessionUpdate {
     return update.content
       ? { ...update, content: update.content.map((c) => (v2.ToolCallContent.isContent(c) ? { ...c, content: saved(c.content) } : c)) }
       : update
-  if (v2.SessionUpdate.isSessionMessage(update)) return update.content ? { ...update, content: update.content.map(saved) } : update
+  if (v2.SessionUpdate.isToolCallContentChunk(update))
+    return v2.ToolCallContent.isContent(update.content)
+      ? { ...update, content: { ...update.content, content: saved(update.content.content) } }
+      : update
+  if (
+    v2.SessionUpdate.isSessionMessage(update) ||
+    v2.SessionUpdate.isUserMessage(update) ||
+    v2.SessionUpdate.isAgentMessage(update) ||
+    v2.SessionUpdate.isAgentThought(update)
+  )
+    return update.content ? { ...update, content: update.content.map(saved) } : update
   return update
 }
 
@@ -356,7 +367,7 @@ const elicit = (request: Elicitation, signal: AbortSignal): QuestionReply | Prom
   })
 }
 
-const result = await connectV1({
+const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   input: Readable.toWeb(agent.stdout) as ReadableStream<Uint8Array>,
   output: Writable.toWeb(agent.stdin) as WritableStream<Uint8Array>,
   prompt,
@@ -382,4 +393,4 @@ const result = await connectV1({
 
 out({ relay: 'done', stopReason: result.stopReason })
 cancel = async () => {}
-await stop(0)
+await stop(result.failed ? 1 : 0)

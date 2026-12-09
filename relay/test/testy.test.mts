@@ -207,3 +207,9 @@ test("elicitations: each of testy's questions reaches the plugin, form and link,
   for (const q of asked) assert.equal(q.mode === 'url' ? typeof q.url : typeof q.requestedSchema, q.mode === 'url' ? 'string' : 'object')
   assert.equal(new Set(asked.map((q) => q.id)).size, asked.length)
 })
+
+test('with RELAY_ACP=2 testy, which answers ACP v1, is an error that says so', { skip }, async () => {
+  const r = await run('echo hello', { RELAY_ACP: '2' })
+  assert.equal(r.status, 1)
+  assert.deepEqual(r.events, [{ relay: 'error', message: 'this harness answered ACP v1, but via expected v2' }])
+})

@@ -6,6 +6,7 @@ export type Policy = 'allow' | 'deny' | 'ask'
 const relayArgv = (root: string, agent: readonly string[]) => ['node', `${root}/relay/relay.mjs`, '--', ...agent]
 
 function relayEnv(c: {
+  acp?: 2
   inbox?: string
   files?: string
   steer: 'steering' | 'prompt'
@@ -18,6 +19,7 @@ function relayEnv(c: {
 }) {
   return {
     RELAY_POLICY: c.policy,
+    ...(c.acp === 2 ? { RELAY_ACP: '2' } : {}),
     ...(c.inbox ? { RELAY_INBOX: c.inbox, RELAY_STEER: c.steer } : {}),
     ...(c.files ? { RELAY_FILES: c.files } : {}),
     ...(c.session ? { RELAY_SESSION: c.session } : {}),
@@ -37,6 +39,7 @@ export type AcpSpec = {
   readonly command: readonly string[]
   readonly env?: Readonly<Record<string, string>>
   readonly steer: 'steering' | 'prompt'
+  readonly acp?: 2
   readonly modes: AcpModes
   readonly thinking?: string
 }
@@ -76,6 +79,7 @@ export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {
     argv: relayArgv(run.root, run.command ?? command ?? spec.command),
     env: {
       ...relayEnv({
+        acp: spec.acp,
         inbox: run.inbox,
         files: run.files,
         steer: spec.steer,

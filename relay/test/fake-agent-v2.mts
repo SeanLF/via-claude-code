@@ -1,0 +1,243 @@
+import { EventEmitter, once } from 'node:events'
+import { appendFileSync, readFileSync, watch } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { Readable, Writable } from 'node:stream'
+import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
+import { PNG } from './support/png.mts'
+
+const log = (what: string) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, `${what}\n`)
+const turn = process.env.FAKE_TURN ?? 'echo'
+const SESSION = 's1'
+const USAGE = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
+const select = (configId: string, category: string, currentValue: string, values: readonly string[]): acp.SessionConfigOption => ({
+  configId,
+  name: configId,
+  category,
+  type: 'select',
+  currentValue,
+  options: values.map((value) => ({ value, name: value })),
+})
+const OPTIONS: acp.SessionConfigOption[] = [
+  select('model', 'model', 'gpt-6-luna', ['gpt-6-luna', 'gpt-6.1-sol']),
+  select('approval', 'mode', 'read-only', ['read-only', 'agent-full-access']),
+  select('reasoning_effort', 'thought_level', 'medium', ['low', 'medium', 'high']),
+  { configId: 'fast-mode', name: 'fast-mode', category: 'model_config', type: 'boolean', currentValue: false },
+]
+const options = () => (process.env.FAKE_OPTIONS === 'nomode' ? OPTIONS.filter((o) => o.category !== 'mode') : OPTIONS)
+
+const written = new EventEmitter()
+const stream = acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>)
+const watched: acp.Stream = {
+  readable: stream.readable,
+  writable: new WritableStream<acp.AnyMessage>({
+    async write(message) {
+      const writer = stream.writable.getWriter()
+      try {
+        await writer.write(message)
+      } finally {
+        writer.releaseLock()
+      }
+      const { result } = message as { result?: { messageId?: unknown } | null }
+      if (typeof result?.messageId === 'string') written.emit(result.messageId)
+    },
+  }),
+}
+const answered = (messageId: string) => new Promise<void>((resolve) => written.once(messageId, () => resolve()))
+
+let messages = 0
+const cancels = new EventEmitter()
+let hanging = false
+let inserted: ((text: string) => void) | undefined
+let held = false
+let deferring = false
+let closing = false
+let closed = false
+const turns = new EventEmitter()
+
+const released = async (fifo: string) => {
+  const handle = await open(fifo, 'r')
+  try {
+    await handle.read(Buffer.alloc(1), 0, 1)
+  } finally {
+    await handle.close()
+  }
+}
+
+const textOf = (prompt: readonly acp.ContentBlock[]) => prompt.flatMap((b) => (acp.ContentBlock.isText(b) ? [b.text] : [])).join('')
+
+await acp
+  .agent({ name: 'fake-v2' })
+  .onRequest(acp.methods.agent.initialize, (ctx) => {
+    log(`init ${JSON.stringify({ info: ctx.params.info, capabilities: ctx.params.capabilities })}`)
+    const forgets = process.env.FAKE_DELETE
+    return {
+      protocolVersion: acp.PROTOCOL_VERSION,
+      info: { name: 'fake-v2', version: '1.0.0' },
+      capabilities: {
+        session: {
+          prompt: { image: {} },
+          ...(process.env.FAKE_TITLE ? { title: {} } : {}),
+          ...(forgets === 'archive' ? { archive: {}, delete: {} } : forgets === 'delete' ? { delete: {} } : {}),
+        },
+      },
+    }
+  })
+  .onRequest(acp.methods.agent.session.new, () => {
+    log('new')
+    return process.env.FAKE_OPTIONS ? { sessionId: SESSION, configOptions: options() } : { sessionId: SESSION }
+  })
+  .onRequest(acp.methods.agent.session.resume, async (ctx) => {
+    if (process.env.FAKE_LOST === 'code') throw new acp.RequestError(-32002, 'gone away', { sessionId: ctx.params.sessionId })
+    if (process.env.FAKE_LOST === 'other') throw acp.RequestError.internalError(undefined, 'disk on fire')
+    log(`resume ${ctx.params.sessionId} replayFrom=${JSON.stringify(ctx.params.replayFrom ?? null)}`)
+    await ctx.client.notify(acp.methods.client.session.update, {
+      sessionId: ctx.params.sessionId,
+      update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' },
+    })
+    return process.env.FAKE_OPTIONS ? { configOptions: options() } : {}
+  })
+  .onRequest(acp.methods.agent.session.setConfigOption, (ctx) => {
+    if (process.env.FAKE_REFUSE === '1')
+      throw acp.RequestError.invalidParams(undefined, `no ${ctx.params.configId} ${String(ctx.params.value)} here`)
+    log(`set ${ctx.params.configId}=${String(ctx.params.value)}:${ctx.params.type}`)
+    return { configOptions: options() }
+  })
+  .onRequest(acp.methods.agent.session.setTitle, (ctx) => {
+    log(`title ${ctx.params.title}`)
+    return { title: ctx.params.title }
+  })
+  .onRequest(acp.methods.agent.session.close, async () => {
+    log('close')
+    closed = true
+    turns.emit('closed')
+    if (process.env.FAKE_CLOSE === 'inbox') {
+      closing = true
+      const trace = String(process.env.FAKE_TRACE)
+      const traced = new EventEmitter()
+      const watcher = watch(trace, () => traced.emit('change'))
+      const read = () => readFileSync(trace, 'utf8').includes('"kind":"inbox"')
+      appendFileSync(String(process.env.FAKE_INBOX), `${JSON.stringify('a message sent just as it finished')}\n`)
+      while (!read()) await once(traced, 'change')
+      watcher.close()
+    }
+    return {}
+  })
+  .onRequest(acp.methods.agent.session.delete, (ctx) => {
+    log(`delete ${ctx.params.sessionId}`)
+    return {}
+  })
+  .onRequest(acp.methods.agent.session.archive, (ctx) => {
+    log(`archive ${ctx.params.sessionId}`)
+    return {}
+  })
+  .onNotification(acp.methods.agent.session.cancel, () => {
+    log('cancel')
+    cancels.emit('cancel')
+  })
+  .onRequest(acp.methods.agent.session.prompt, async (ctx) => {
+    const text = textOf(ctx.params.prompt)
+    const messageId = `m${++messages}`
+    log(`prompt ${text}${held || deferring ? ' while running' : ''}`)
+    const say = (update: acp.SessionUpdate) => ctx.client.notify(acp.methods.client.session.update, { sessionId: SESSION, update })
+    if (process.env.FAKE_REPEAT === '1' && messages > 1)
+      await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' })
+    if (hanging && process.env.FAKE_HOLD === '1') {
+      log(`held ${text}`)
+      await say({ sessionUpdate: 'notice', severity: 'info', title: `held ${text}` })
+      await once(cancels, 'cancel')
+      throw acp.RequestError.requestCancelled()
+    }
+    if (closing) {
+      log(`prompt ${text} during close`)
+      throw acp.RequestError.requestCancelled()
+    }
+    if (deferring) {
+      turns.emit('second')
+      await once(turns, 'idle')
+    }
+    if (held && inserted) {
+      inserted(text)
+      return { messageId }
+    }
+    if (turn === 'refuse') throw acp.RequestError.internalError({ details: "You've hit your usage limit. Try again at 10:04 PM." })
+    const work = async () => {
+      await say({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }] })
+      await say({ sessionUpdate: 'state_update', state: 'running' })
+      if (turn === 'error' && messages === 1) {
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'trying' } })
+        await say({
+          sessionUpdate: 'state_update',
+          state: 'idle',
+          stopReason: 'error',
+          error: { code: -32603, message: 'the model is overloaded' },
+        })
+        return
+      }
+      if (turn === 'hang' && messages === 1) {
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'holding' } })
+        hanging = true
+        await once(cancels, 'cancel')
+        hanging = false
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+        return
+      }
+      if (turn === 'defer' && messages === 1) {
+        deferring = true
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'first' } })
+        await once(turns, 'second')
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        deferring = false
+        turns.emit('idle')
+        return
+      }
+      if (turn === 'defer' && messages === 2) {
+        await Promise.race([released(String(process.env.FAKE_RELEASE)), once(turns, 'closed')])
+        if (closed) return
+      }
+      if (turn === 'insert' && messages === 1) {
+        held = true
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'holding' } })
+        const next = await new Promise<string>((resolve) => {
+          inserted = resolve
+        })
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a2', content: { type: 'text', text: ` then ${next}` } })
+        held = false
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        return
+      }
+      if (turn === 'ask') {
+        const subject = process.env.FAKE_SUBJECT
+        const chose = await ctx.client.request(acp.methods.client.session.requestPermission, {
+          sessionId: SESSION,
+          title: 'Run a command',
+          ...(subject === 'tool_call'
+            ? {
+                subject: {
+                  type: 'tool_call',
+                  toolCall: { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', rawInput: { command: ['rm', '-rf', 'build'] } },
+                },
+              }
+            : subject === 'command'
+              ? { subject: { type: 'command', command: 'rm -rf build', cwd: '/tmp' } }
+              : {}),
+          options: [
+            { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },
+          ],
+        })
+        const picked = chose.outcome.outcome === 'selected' && 'optionId' in chose.outcome ? chose.outcome.optionId : 'cancelled'
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: `chose ${picked}` } })
+      } else if (turn === 'image')
+        await say({ sessionUpdate: 'agent_message', messageId: 'a1', content: [{ type: 'image', mimeType: 'image/png', data: PNG }] })
+      else await say({ sessionUpdate: 'agent_message_chunk', messageId: `a${messages}`, content: { type: 'text', text: `echo ${text}` } })
+      await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+      if (process.env.FAKE_RESEND === '1') await say({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }] })
+    }
+    if (process.env.FAKE_LATE === '1') {
+      await work()
+      return { messageId }
+    }
+    void answered(messageId).then(work)
+    return { messageId }
+  })
+  .connect(watched).closed

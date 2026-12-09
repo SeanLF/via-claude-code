@@ -15,7 +15,7 @@ import {
   fstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readFileSync as readFileSync2,
   realpathSync,
   writeFileSync
 } from "node:fs";
@@ -235,6 +235,13 @@ var RequestResponder = class {
   }
 };
 var nullIdResponders = /* @__PURE__ */ new WeakSet();
+function isV2RequestId(value) {
+  return typeof value === "string" || Number.isInteger(value);
+}
+function respondWithNullId(responder, error2) {
+  nullIdResponders.add(responder);
+  return responder.respondWithError(error2);
+}
 var HandlerRegistration = class {
   disposeHandler;
   active = true;
@@ -1242,6 +1249,46 @@ function ndJsonStream(output, input, options = {}) {
   return { readable, writable };
 }
 
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/index.js
+var AGENT_METHODS = {
+  initialize: "initialize",
+  auth_login: "auth/login",
+  providers_list: "providers/list",
+  providers_set: "providers/set",
+  providers_disable: "providers/disable",
+  session_new: "session/new",
+  session_set_config_option: "session/set_config_option",
+  session_prompt: "session/prompt",
+  session_cancel: "session/cancel",
+  mcp_message: "mcp/message",
+  session_list: "session/list",
+  session_delete: "session/delete",
+  session_fork: "session/fork",
+  session_archive: "session/archive",
+  session_unarchive: "session/unarchive",
+  session_status: "session/status",
+  session_options: "session/options",
+  session_set_title: "session/set_title",
+  session_resume: "session/resume",
+  session_close: "session/close",
+  tool_call_cancel: "tool_call/cancel",
+  terminal_cancel: "terminal/cancel",
+  auth_logout: "auth/logout",
+  auth_status: "auth/status"
+};
+var CLIENT_METHODS = {
+  session_request_permission: "session/request_permission",
+  session_update: "session/update",
+  mcp_message: "mcp/message",
+  elicitation_create: "elicitation/create",
+  elicitation_complete: "elicitation/complete",
+  auth_status_update: "auth/status_update"
+};
+var PROTOCOL_METHODS = {
+  cancel_request: "$/cancel_request"
+};
+var PROTOCOL_VERSION = 2;
+
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
@@ -2177,9 +2224,9 @@ function $constructor(name, initializer3, proto, params) {
   function _(def) {
     const inst = params?.Parent ? newError(Definition) : this;
     init(inst, def);
-    const deferred = inst._zod.deferred;
-    if (deferred) {
-      for (const fn of deferred) {
+    const deferred2 = inst._zod.deferred;
+    if (deferred2) {
+      for (const fn of deferred2) {
         fn();
       }
       inst._zod.deferred = void 0;
@@ -3411,13 +3458,13 @@ var $ZodNumber = /* @__PURE__ */ $constructor("$ZodNumber", (inst, def) => {
     if (typeof input === "number" && !Number.isNaN(input) && Number.isFinite(input)) {
       return payload;
     }
-    const received2 = typeof input === "number" ? Number.isNaN(input) ? "NaN" : !Number.isFinite(input) ? String(input) : void 0 : void 0;
+    const received3 = typeof input === "number" ? Number.isNaN(input) ? "NaN" : !Number.isFinite(input) ? String(input) : void 0 : void 0;
     payload.issues.push({
       expected: "number",
       code: "invalid_type",
       input,
       inst,
-      ...received2 ? { received: received2 } : {}
+      ...received3 ? { received: received3 } : {}
     });
     return payload;
   };
@@ -4912,8 +4959,8 @@ var error = () => {
       case "invalid_type": {
         const expected = getTypeName(issue2.expected);
         const receivedType = parsedType(issue2.input);
-        const received2 = getTypeName(receivedType, issue2.input);
-        return `Invalid input: expected ${expected}, received ${received2}`;
+        const received3 = getTypeName(receivedType, issue2.input);
+        return `Invalid input: expected ${expected}, received ${received3}`;
       }
       case "invalid_value":
         if (issue2.values.length === 1)
@@ -9834,6 +9881,27 @@ var zGuardCreateElicitationResponseDecline = object({
 var zGuardCreateElicitationResponseCancel = object({
   action: literal("cancel")
 });
+var RequestPermissionSubject = {
+  /** Narrow to the `tool_call` variant, validating its payload. */
+  isToolCall(value) {
+    return tagOf(value, "type") === "tool_call" && zGuardRequestPermissionSubjectToolCall.safeParse(value).success;
+  },
+  /** Narrow to the `command` variant, validating its payload. */
+  isCommand(value) {
+    return tagOf(value, "type") === "command" && zGuardRequestPermissionSubjectCommand.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `type` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "type");
+    return typeof tag === "string" && !["command", "tool_call"].includes(tag);
+  }
+};
 var ToolCallContent = {
   /** Narrow to the `content` variant, validating its payload. */
   isContent(value) {
@@ -9905,6 +9973,81 @@ var ContentBlock = {
       "skill",
       "text"
     ].includes(tag);
+  }
+};
+var SessionConfigOption = {
+  /** Narrow to the `select` variant, validating its payload. */
+  isSelect(value) {
+    return tagOf(value, "type") === "select" && zGuardSessionConfigOptionSelect.safeParse(value).success;
+  },
+  /** Narrow to the `boolean` variant, validating its payload. */
+  isBoolean(value) {
+    return tagOf(value, "type") === "boolean" && zGuardSessionConfigOptionBoolean.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `type` tag matches no known variant, with a valid payload.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "type");
+    return typeof tag === "string" && !["boolean", "select"].includes(tag) && zGuardSessionConfigOptionCustom.safeParse(value).success;
+  }
+};
+var StateUpdate = {
+  /** Narrow to the `running` variant, validating its payload. */
+  isRunning(value) {
+    return tagOf(value, "state") === "running" && zGuardStateUpdateRunning.safeParse(value).success;
+  },
+  /** Narrow to the `idle` variant, validating its payload. */
+  isIdle(value) {
+    return tagOf(value, "state") === "idle" && zGuardStateUpdateIdle.safeParse(value).success;
+  },
+  /** Narrow to the `requires_action` variant, validating its payload. */
+  isRequiresAction(value) {
+    return tagOf(value, "state") === "requires_action" && zGuardStateUpdateRequiresAction.safeParse(value).success;
+  },
+  /** Narrow to the `unknown` variant, validating its payload. */
+  isUnknown(value) {
+    return tagOf(value, "state") === "unknown" && zGuardStateUpdateUnknown.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `state` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "state");
+    return typeof tag === "string" && !["idle", "requires_action", "running", "unknown"].includes(tag);
+  }
+};
+var BackgroundWork = {
+  /** Narrow to the `terminal` variant, validating its payload. */
+  isTerminal(value) {
+    return tagOf(value, "type") === "terminal" && zGuardBackgroundWorkTerminal.safeParse(value).success;
+  },
+  /** Narrow to the `tool_call` variant, validating its payload. */
+  isToolCall(value) {
+    return tagOf(value, "type") === "tool_call" && zGuardBackgroundWorkToolCall.safeParse(value).success;
+  },
+  /** Narrow to the `subagent` variant, validating its payload. */
+  isSubagent(value) {
+    return tagOf(value, "type") === "subagent" && zGuardBackgroundWorkSubagent.safeParse(value).success;
+  },
+  /**
+   * Narrow to a custom or future variant: the `type` tag matches no known variant.
+   *
+   * TypeScript keeps the known variants in the narrowed union (they are
+   * structural subtypes of the catch-all), so read vendor payload keys
+   * via a widening cast: `(value as Record<string, unknown>).someKey`.
+   */
+  isCustom(value) {
+    const tag = tagOf(value, "type");
+    return typeof tag === "string" && !["subagent", "terminal", "tool_call"].includes(tag);
   }
 };
 var SessionUpdate = {
@@ -10104,6 +10247,1541 @@ function registerAppNotification(builder, spec, context, handler) {
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
 var connectionContextOf = /* @__PURE__ */ Symbol("connectionContextOf");
+
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/bindings.js
+function emptyObjectResponse(response) {
+  return response ?? {};
+}
+var knownProtocolMethods = /* @__PURE__ */ new Set([
+  ...Object.values(AGENT_METHODS),
+  ...Object.values(CLIENT_METHODS),
+  ...Object.values(PROTOCOL_METHODS)
+]);
+function assertV2MethodDirection(method, builtIns, kind, allowProtocolNotification = false) {
+  if (Object.hasOwn(builtIns, method) || allowProtocolNotification && method === PROTOCOL_METHODS.cancel_request) {
+    return;
+  }
+  if (knownProtocolMethods.has(method)) {
+    throw new TypeError(`ACP v2 ${kind} method '${method}' is not valid in this direction`);
+  }
+}
+function assertUnrecognizedV2Method(method, kind) {
+  if (knownProtocolMethods.has(method)) {
+    throw new TypeError(`Cannot replace the built-in ACP v2 ${kind} parser for '${method}'`);
+  }
+}
+var UNKNOWN_IMPLEMENTATION = {
+  name: "unknown",
+  version: "unknown"
+};
+function readInitializeProtocolVersion(params) {
+  return received(zProtocolVersion).parse(isPlainObject2(params) ? params["protocolVersion"] : void 0);
+}
+function parseV2InitializeRequest(params) {
+  const protocolVersion = readInitializeProtocolVersion(params);
+  if (protocolVersion < PROTOCOL_VERSION) {
+    throw RequestError.unsupportedProtocolVersion(protocolVersion, [
+      PROTOCOL_VERSION
+    ]);
+  }
+  const lenient = protocolVersion > PROTOCOL_VERSION && isPlainObject2(params);
+  const request = received(zInitializeRequest).parse(lenient && !zImplementation.safeParse(params["info"]).success ? { ...params, info: UNKNOWN_IMPLEMENTATION } : params);
+  return structuredClone({
+    ...request,
+    protocolVersion: PROTOCOL_VERSION
+  });
+}
+function isPlainObject2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function normalizeOutgoingV2InitializeRequest(params) {
+  const request = typeof params === "object" && params !== null && !Array.isArray(params) ? params : {};
+  const outgoing = {
+    ...request,
+    protocolVersion: PROTOCOL_VERSION
+  };
+  const parsed = parseV2InitializeRequest(outgoing);
+  return {
+    wire: structuredClone(outgoing),
+    parsed
+  };
+}
+function mapV2InitializeResponse(response) {
+  const parsed = received(zInitializeResponse).parse(response);
+  if (parsed.protocolVersion !== PROTOCOL_VERSION) {
+    throw RequestError.invalidRequest({
+      expectedProtocolVersion: PROTOCOL_VERSION,
+      receivedProtocolVersion: parsed.protocolVersion
+    }, `The v2 API only supports protocol version ${PROTOCOL_VERSION}`);
+  }
+  return structuredClone(parsed);
+}
+function serializeV2InitializeResponse(response) {
+  mapV2InitializeResponse(response);
+  return structuredClone(response);
+}
+function cloneInitialization(initialization) {
+  return structuredClone(initialization);
+}
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+var InitializationState = class {
+  phase = "uninitialized";
+  request;
+  snapshot;
+  otherRequestSeen = false;
+  attempt = deferred();
+  barrier = deferred();
+  constructor() {
+    void this.barrier.promise.catch(() => {
+    });
+    this.attempt.resolve();
+  }
+  get status() {
+    return this.phase;
+  }
+  get initialized() {
+    return this.barrier.promise.then(() => this.attempt.promise).then(() => cloneInitialization(this.snapshot));
+  }
+  /**
+   * Returns why `initialize` cannot start now, or `undefined` if it can.
+   */
+  beginError() {
+    if (this.phase === "initializing") {
+      return RequestError.invalidRequest("ACP v2 initialize is already in progress");
+    }
+    if (this.phase === "failed") {
+      return RequestError.invalidRequest("ACP v2 connection initialization failed");
+    }
+    if (this.phase === "initialized" && this.otherRequestSeen) {
+      return RequestError.invalidRequest("ACP v2 initialize must not be repeated after other requests");
+    }
+    return void 0;
+  }
+  begin(request) {
+    const error2 = this.beginError();
+    if (error2) {
+      throw error2;
+    }
+    const requestSnapshot = structuredClone(request);
+    this.request = requestSnapshot;
+    this.phase = "initializing";
+    this.attempt = deferred();
+  }
+  complete(response) {
+    if (this.phase !== "initializing" || !this.request) {
+      throw RequestError.invalidRequest("ACP v2 initialization is not in progress");
+    }
+    const initialization = {
+      request: structuredClone(this.request),
+      response: structuredClone(response)
+    };
+    this.snapshot = initialization;
+    this.request = void 0;
+    this.phase = "initialized";
+    this.barrier.resolve(initialization);
+    this.attempt.resolve();
+  }
+  /**
+   * Whether an `initialize` exchange has completed, including while a repeat
+   * is in progress.
+   */
+  get hasInitialized() {
+    return this.snapshot !== void 0 && this.phase !== "failed";
+  }
+  /**
+   * Fails the initialize attempt in progress. A failed repeat keeps the
+   * previous initialization; a failed first attempt leaves the connection
+   * uninitialized so `initialize` can be sent again.
+   */
+  failAttempt() {
+    if (this.phase !== "initializing") {
+      return;
+    }
+    this.phase = this.snapshot ? "initialized" : "uninitialized";
+    this.request = void 0;
+    this.attempt.resolve();
+  }
+  /**
+   * Fails initialization for good, such as when the connection closes before
+   * it was initialized. A failed repeat keeps the previous initialization.
+   */
+  fail(error2) {
+    if (this.phase === "initializing" && this.snapshot) {
+      this.failAttempt();
+      return;
+    }
+    if (this.phase === "uninitialized" || this.phase === "initializing") {
+      this.phase = "failed";
+      this.request = void 0;
+      this.barrier.reject(error2 ?? RequestError.invalidRequest("ACP v2 connection initialization failed"));
+      this.attempt.resolve();
+    }
+  }
+  /**
+   * Records a request other than `initialize`, after which `initialize` may
+   * no longer be repeated.
+   */
+  noteRequest() {
+    if (this.phase === "initializing" || this.phase === "initialized") {
+      this.otherRequestSeen = true;
+    }
+  }
+  waitUntilInitialized(method) {
+    if (this.phase === "initialized") {
+      return Promise.resolve();
+    }
+    if (this.phase === "initializing") {
+      return this.attempt.promise.then(() => this.waitUntilInitialized(method));
+    }
+    if (this.phase === "failed") {
+      return this.barrier.promise.then(() => {
+      });
+    }
+    return Promise.reject(initializationUnavailable(method));
+  }
+};
+var initializationStates = /* @__PURE__ */ new WeakMap();
+function initializationState(cx) {
+  let state = initializationStates.get(cx);
+  if (!state) {
+    state = new InitializationState();
+    initializationStates.set(cx, state);
+    if (cx.signal.aborted) {
+      state.fail(cx.signal.reason);
+    } else {
+      cx.signal.addEventListener("abort", () => state?.fail(cx.signal.reason), {
+        once: true
+      });
+    }
+  }
+  return state;
+}
+function initializationUnavailable(method) {
+  return RequestError.invalidRequest(`ACP v2 connection must be initialized before '${method}'`);
+}
+async function blockUninitializedIncoming(message) {
+  return rejectIncoming(message, initializationUnavailable(message.method));
+}
+async function rejectIncoming(message, error2) {
+  if (message.kind === "request") {
+    await message.responder.respondWithError(error2);
+  }
+  return Handled.yes();
+}
+async function rejectInvalidRequestId(message) {
+  if (message.kind !== "request" || isV2RequestId(message.raw.id)) {
+    return void 0;
+  }
+  await respondWithNullId(message.responder, RequestError.invalidRequest(void 0, "ACP v2 request IDs must be strings or integers"));
+  return Handled.yes();
+}
+async function waitUntilInitializedIncoming(message, state) {
+  if (state.status === "initialized") {
+    return Handled.no(message);
+  }
+  if (state.status === "initializing") {
+    try {
+      await state.waitUntilInitialized(message.method);
+    } catch {
+      return blockUninitializedIncoming(message);
+    }
+    return Handled.no(message);
+  }
+  return blockUninitializedIncoming(message);
+}
+function agentInitializationGuard() {
+  return {
+    async handleMessage(message, cx) {
+      const invalidId = await rejectInvalidRequestId(message);
+      if (invalidId) {
+        return invalidId;
+      }
+      const state = initializationState(cx);
+      if (message.kind === "notification") {
+        if (message.method === PROTOCOL_METHODS.cancel_request || !state.hasInitialized) {
+          return Handled.yes();
+        }
+        return waitUntilInitializedIncoming(message, state);
+      }
+      if (message.method === AGENT_METHODS.initialize) {
+        const beginError = state.beginError();
+        if (beginError) {
+          return rejectIncoming(message, beginError);
+        }
+        state.begin(parseV2InitializeRequest(message.params));
+        return Handled.no(message);
+      }
+      if (state.status === "initialized") {
+        state.noteRequest();
+        return Handled.no(message);
+      }
+      return blockUninitializedIncoming(message);
+    },
+    describe: () => "agent-initialization"
+  };
+}
+function clientInitializationGuard() {
+  return {
+    async handleMessage(message, cx) {
+      const invalidId = await rejectInvalidRequestId(message);
+      if (invalidId) {
+        return invalidId;
+      }
+      const state = initializationState(cx);
+      if (message.kind === "notification" && message.method === PROTOCOL_METHODS.cancel_request) {
+        return Handled.yes();
+      }
+      return waitUntilInitializedIncoming(message, state);
+    },
+    describe: () => "client-initialization"
+  };
+}
+function parseRequestResponse(spec, response) {
+  return parseParams(spec.response, response);
+}
+function isStream(value) {
+  return typeof value === "object" && value !== null && "readable" in value && "writable" in value;
+}
+function memoryStreamPair() {
+  const leftToRight = new TransformStream();
+  const rightToLeft = new TransformStream();
+  return [
+    {
+      readable: rightToLeft.readable,
+      writable: leftToRight.writable
+    },
+    {
+      readable: leftToRight.readable,
+      writable: rightToLeft.writable
+    }
+  ];
+}
+var MCP_TRANSPORT_CAPABILITIES = Object.keys(zMcpCapabilities.shape).filter((key) => key !== "_meta");
+var startActiveSession = /* @__PURE__ */ Symbol("startActiveSession");
+var routeActiveSessionUpdate = /* @__PURE__ */ Symbol("routeActiveSessionUpdate");
+var AcpContext = class {
+  cx;
+  currentRequestId;
+  /** @internal */
+  constructor(cx, currentRequestId) {
+    this.cx = cx;
+    this.currentRequestId = currentRequestId;
+  }
+  /**
+   * Validated initialize exchange, once this connection is initialized.
+   */
+  get initialized() {
+    return initializationState(this.cx).initialized;
+  }
+  /** @internal */
+  get initializationLifecycle() {
+    return initializationState(this.cx);
+  }
+  /**
+   * JSON-RPC id of the request currently being handled.
+   *
+   * This is `undefined` for notification handlers and for contexts created
+   * outside an inbound request, such as `connect(...)` and `connectWith(...)`.
+   */
+  get requestId() {
+    return this.currentRequestId;
+  }
+  /** @internal */
+  get connectionContext() {
+    return this.cx;
+  }
+  /** @hidden SDK helpers use this to identify the connection. */
+  [connectionContextOf]() {
+    return this.cx;
+  }
+  /** @internal */
+  sendRequest(method, params, mapResponse, options) {
+    return this.cx.sendRequest(method, params, mapResponse, options);
+  }
+  /** @internal */
+  sendNotification(method, params) {
+    return this.cx.sendNotification(method, params);
+  }
+  /** @internal */
+  addDynamicHandler(handler) {
+    return this.cx.addDynamicHandler(handler);
+  }
+};
+var AgentContext = class _AgentContext extends AcpContext {
+  constructor(cx, requestId) {
+    super(cx, requestId);
+  }
+  /** @internal */
+  static create(cx, requestId) {
+    return new _AgentContext(cx, requestId);
+  }
+  request(method, params, options) {
+    assertV2MethodDirection(method, clientRequestSpecsByMethod, "request");
+    const spec = clientRequestSpecsByMethod[method];
+    return this.initializationLifecycle.waitUntilInitialized(method).then(() => this.sendRequest(method, params, spec ? (response) => parseRequestResponse(spec, response) : void 0, options));
+  }
+  notify(method, params) {
+    assertV2MethodDirection(method, clientNotificationSpecsByMethod, "notification", true);
+    return this.initializationLifecycle.waitUntilInitialized(method).then(() => this.sendNotification(method, params));
+  }
+};
+var ClientContext = class _ClientContext extends AcpContext {
+  closeOnInitializationFailure;
+  constructor(cx, requestId, closeOnInitializationFailure) {
+    super(cx, requestId);
+    this.closeOnInitializationFailure = closeOnInitializationFailure;
+  }
+  /** @internal */
+  static create(cx, requestId, closeOnInitializationFailure) {
+    return new _ClientContext(cx, requestId, closeOnInitializationFailure);
+  }
+  /** @internal */
+  [startActiveSession](params, options) {
+    return this.request(AGENT_METHODS.session_new, params, options).then((response) => this.attachSession(response));
+  }
+  buildSession(cwdOrRequest) {
+    if (typeof cwdOrRequest === "string") {
+      return SessionBuilder.create(this, {
+        cwd: cwdOrRequest,
+        mcpServers: []
+      });
+    }
+    return SessionBuilder.create(this, cwdOrRequest);
+  }
+  /**
+   * Builds active-session helpers around a `session/new` response.
+   */
+  attachSession(response) {
+    const updates = new AsyncQueue();
+    const closeSignal = this.connectionContext.signal;
+    const failUpdatesOnClose = () => {
+      updates.fail(closeSignal.reason ?? new Error("ACP connection closed"));
+    };
+    if (closeSignal.aborted) {
+      failUpdatesOnClose();
+    } else {
+      closeSignal.addEventListener("abort", failUpdatesOnClose);
+    }
+    const registrations = [];
+    const session = ActiveSession.create(this, response, updates, registrations);
+    registrations.push(sessionUpdateRouter(this.connectionContext).attach(response, {
+      enqueue: (message) => session[routeActiveSessionUpdate](message)
+    }), new HandlerRegistration(() => {
+      closeSignal.removeEventListener("abort", failUpdatesOnClose);
+    }));
+    return session;
+  }
+  request(method, params, options) {
+    assertV2MethodDirection(method, agentRequestSpecsByMethod, "request");
+    const spec = agentRequestSpecsByMethod[method];
+    const state = this.initializationLifecycle;
+    if (method === AGENT_METHODS.initialize) {
+      const { wire: request, parsed } = normalizeOutgoingV2InitializeRequest(params);
+      state.begin(parsed);
+      let response;
+      let unusableResponse = false;
+      try {
+        response = this.sendRequest(method, request, (value) => {
+          try {
+            const parsed2 = parseRequestResponse(spec, value);
+            state.complete(parsed2);
+            return parsed2;
+          } catch (error2) {
+            unusableResponse = true;
+            throw error2;
+          }
+        }, options);
+      } catch (error2) {
+        this.failInitialization(error2);
+        throw error2;
+      }
+      void response.catch((error2) => {
+        if (state.status === "initializing") {
+          if (unusableResponse) {
+            this.failInitialization(error2);
+          } else {
+            state.failAttempt();
+          }
+        }
+      });
+      return response;
+    }
+    state.noteRequest();
+    const mapResponse = spec ? (response) => parseRequestResponse(spec, response) : void 0;
+    return state.waitUntilInitialized(method).then(() => treatSessionNotFoundAsSuccess(method, this.sendRequest(method, params, mapResponse, options), () => mapResponse ? mapResponse({}) : {}));
+  }
+  /**
+   * Fails an initialize attempt. Closes the connection unless a previous
+   * initialization remains in effect.
+   */
+  failInitialization(error2) {
+    const state = this.initializationLifecycle;
+    state.fail(error2);
+    if (state.status === "failed") {
+      this.closeOnInitializationFailure?.(error2);
+    }
+  }
+  notify(method, params) {
+    assertV2MethodDirection(method, agentNotificationSpecsByMethod, "notification", true);
+    return this.initializationLifecycle.waitUntilInitialized(method).then(() => this.sendNotification(method, params));
+  }
+};
+var AcpConnectionHandle = class {
+  connection;
+  constructor(connection) {
+    this.connection = connection;
+  }
+  get initialized() {
+    return initializationState(this.connection.getContext()).initialized;
+  }
+  get signal() {
+    return this.connection.signal;
+  }
+  get closed() {
+    return this.connection.closed;
+  }
+  close(error2) {
+    this.connection.close(error2);
+  }
+};
+var AgentConnectionHandle = class extends AcpConnectionHandle {
+  connectHandlers;
+  client;
+  didStartConnectHandlers = false;
+  constructor(connection, connectHandlers = []) {
+    super(connection);
+    this.connectHandlers = connectHandlers;
+    this.client = AgentContext.create(connection.getContext());
+  }
+  /** @internal */
+  startConnectHandlers() {
+    if (this.didStartConnectHandlers) {
+      return;
+    }
+    this.didStartConnectHandlers = true;
+    runConnectHandlers(this, this.connectHandlers);
+  }
+};
+var ClientConnectionHandle = class extends AcpConnectionHandle {
+  connectHandlers;
+  agent;
+  didStartConnectHandlers = false;
+  constructor(connection, connectHandlers = []) {
+    super(connection);
+    this.connectHandlers = connectHandlers;
+    this.agent = ClientContext.create(connection.getContext(), void 0, (error2) => connection.close(error2));
+  }
+  /** @internal */
+  startConnectHandlers() {
+    if (this.didStartConnectHandlers) {
+      return;
+    }
+    this.didStartConnectHandlers = true;
+    runConnectHandlers(this, this.connectHandlers);
+  }
+};
+function agentConnection(connection, connectHandlers = []) {
+  return new AgentConnectionHandle(connection, connectHandlers);
+}
+function clientConnection(connection, connectHandlers = []) {
+  return new ClientConnectionHandle(connection, connectHandlers);
+}
+var AsyncQueue = class {
+  values = [];
+  waiters = [];
+  failed = false;
+  failure;
+  enqueue(value) {
+    if (this.failed) {
+      return;
+    }
+    const waiter = this.waiters.shift();
+    if (waiter) {
+      waiter.resolve(value);
+    } else {
+      this.values.push(value);
+    }
+  }
+  fail(error2) {
+    if (this.failed) {
+      return;
+    }
+    this.failed = true;
+    this.failure = error2;
+    for (const waiter of this.waiters.splice(0)) {
+      waiter.reject(error2);
+    }
+  }
+  next(signal) {
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason);
+    }
+    if (this.values.length > 0) {
+      return Promise.resolve(this.values.shift());
+    }
+    if (this.failed) {
+      return Promise.reject(this.failure);
+    }
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const waiter = {
+        resolve: (value) => {
+          cleanup();
+          resolve(value);
+        },
+        reject: (error2) => {
+          cleanup();
+          reject(error2);
+        }
+      };
+      const onAbort = () => {
+        const index = this.waiters.indexOf(waiter);
+        if (index >= 0) {
+          this.waiters.splice(index, 1);
+        }
+        waiter.reject(signal?.reason);
+      };
+      this.waiters.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) {
+        onAbort();
+      }
+    });
+  }
+};
+function applyCancelCapability(cancellable, id, capabilities) {
+  if (capabilities === void 0) {
+    return;
+  }
+  if (capabilities?.cancel != null) {
+    cancellable.add(id);
+  } else {
+    cancellable.delete(id);
+  }
+}
+function cloneNewSessionRequest(request) {
+  return structuredClone(request);
+}
+var SessionBuilder = class _SessionBuilder {
+  cx;
+  request;
+  constructor(cx, request) {
+    this.cx = cx;
+    this.request = cloneNewSessionRequest(request);
+  }
+  /** @internal */
+  static create(cx, request) {
+    return new _SessionBuilder(cx, request);
+  }
+  /**
+   * Returns the `session/new` request that will be sent.
+   *
+   * The returned object is a defensive copy, so mutating it does not change the
+   * builder.
+   */
+  toRequest() {
+    return cloneNewSessionRequest(this.request);
+  }
+  /**
+   * Replaces the additional workspace roots for this session.
+   *
+   * `additionalDirectories` expand the session's file-system scope without
+   * changing `cwd`. Each path should be absolute.
+   */
+  withAdditionalDirectories(additionalDirectories) {
+    this.request = {
+      ...this.request,
+      additionalDirectories: [...additionalDirectories]
+    };
+    return this;
+  }
+  /**
+   * Adds one MCP server to the `session/new` request.
+   */
+  withMcpServer(mcpServer) {
+    this.request = {
+      ...this.request,
+      mcpServers: [
+        ...this.request.mcpServers ?? [],
+        structuredClone(mcpServer)
+      ]
+    };
+    return this;
+  }
+  /**
+   * Starts the session and returns an `ActiveSession` for prompting and reading
+   * updates.
+   *
+   * Call `dispose()` on the returned session when you no longer need update
+   * routing, or use `withSession(...)` to scope disposal automatically.
+   */
+  async start(options) {
+    return this.cx[startActiveSession](this.toRequest(), options);
+  }
+  /**
+   * Starts the session, runs `op`, and disposes the active-session update
+   * routing when `op` finishes or throws.
+   */
+  async withSession(op) {
+    const session = await this.start();
+    try {
+      return await op(session);
+    } finally {
+      session.dispose();
+    }
+  }
+};
+var ActiveSession = class _ActiveSession {
+  cx;
+  sessionResponse;
+  updates;
+  registrations;
+  currentConfigOptions;
+  latestBackground;
+  cancellableToolCalls = /* @__PURE__ */ new Set();
+  cancellableTerminals = /* @__PURE__ */ new Set();
+  constructor(cx, sessionResponse, updates, registrations) {
+    this.cx = cx;
+    this.sessionResponse = sessionResponse;
+    this.updates = updates;
+    this.registrations = registrations;
+    this.currentConfigOptions = sessionResponse.configOptions ?? void 0;
+  }
+  /** @internal */
+  static create(cx, sessionResponse, updates, registrations) {
+    return new _ActiveSession(cx, sessionResponse, updates, registrations);
+  }
+  /**
+   * Session ID returned by `session/new`.
+   */
+  get sessionId() {
+    return this.sessionResponse.sessionId;
+  }
+  /**
+   * Current configuration options for this session, if the agent provided any.
+   *
+   * Starts with the `configOptions` from `session/new`. It is replaced with the
+   * full list from each `config_option_update` routed to this session (applied
+   * when the notification arrives, before it is read with `nextUpdate()`) and
+   * from each `setConfigOption(...)` response. Updates stop after `dispose()`.
+   * `newSessionResponse.configOptions` keeps the original `session/new` value.
+   */
+  get configOptions() {
+    return this.currentConfigOptions;
+  }
+  /**
+   * Metadata returned when the session was created.
+   */
+  get meta() {
+    return this.sessionResponse._meta;
+  }
+  /**
+   * The `background` list from the latest `state_update` routed to this
+   * session, or `undefined` while background work is not reported.
+   *
+   * Each `state_update` replaces it, applied when the notification arrives,
+   * before it is read with `nextUpdate()`. `[]` means no background work is
+   * running. A snapshot that omits the list, carries `null` or a malformed
+   * list, or reports a state this SDK does not know resets it to `undefined`:
+   * background work is unknown until a list arrives, and nothing should be
+   * treated as abandoned. Updates stop after `dispose()`.
+   */
+  get background() {
+    return this.latestBackground;
+  }
+  /**
+   * Whether `request` is for work in the latest `background` list of this
+   * session. For a request of this session, that is a listed tool call (by
+   * the subject's `toolCall.toolCallId`, or a command subject's `toolCallId`)
+   * or a listed terminal (by a command subject's `terminalId`). A request of
+   * another session is for listed work when that session is a listed
+   * `subagent`: tool call and terminal IDs are scoped to the session that
+   * reports them, so its subject is not compared with this session's items.
+   *
+   * `session/cancel` does not cover listed work, so permission requests for
+   * it stay open. For the cancelled foreground work, the Agent stops waiting
+   * on its permission requests and cancels them with `$/cancel_request`, and
+   * the Client dismisses each cancelled request and answers it with the
+   * `cancelled` outcome. A Client may also answer a request with `cancelled`
+   * right after sending `session/cancel`, without waiting for
+   * `$/cancel_request`, but only when it knows the request belongs to the
+   * cancelled work. A `false` result alone does not establish that: it is
+   * also returned for requests without a `subject`, custom subjects, a
+   * request of a child session that is not listed, such as a listed child's
+   * own child, and any request while `background` is not reported. On
+   * `session/close`, the Agent
+   * cancels every pending permission request in the session with
+   * `$/cancel_request`. When an Agent sends a permission request with
+   * `cancellationSignal` and `stopWaitingOnCancel: true`, aborting the signal
+   * sends `$/cancel_request` and stops waiting for the answer.
+   */
+  isForBackgroundWork(request) {
+    const background = this.latestBackground;
+    if (!background) {
+      return false;
+    }
+    if (request.sessionId !== this.sessionId) {
+      return background.some((work) => BackgroundWork.isSubagent(work) && work.sessionId === request.sessionId);
+    }
+    const subject = request.subject;
+    if (!subject) {
+      return false;
+    }
+    let toolCallId;
+    let terminalId;
+    if (RequestPermissionSubject.isToolCall(subject)) {
+      toolCallId = subject.toolCall.toolCallId;
+    } else if (RequestPermissionSubject.isCommand(subject)) {
+      toolCallId = subject.toolCallId;
+      terminalId = subject.terminalId;
+    }
+    return background.some((work) => toolCallId != null && BackgroundWork.isToolCall(work) && work.toolCallId === toolCallId || terminalId != null && BackgroundWork.isTerminal(work) && work.terminalId === terminalId);
+  }
+  /**
+   * Whether the tool call currently advertises `capabilities.cancel`, from
+   * the `tool_call_update` patches routed to this session.
+   */
+  canCancelToolCall(toolCallId) {
+    return this.cancellableToolCalls.has(toolCallId);
+  }
+  /**
+   * Whether the terminal currently advertises `capabilities.cancel`, from the
+   * `terminal_update` patches routed to this session.
+   */
+  canCancelTerminal(terminalId) {
+    return this.cancellableTerminals.has(terminalId);
+  }
+  /**
+   * Cancels one tool call with `tool_call/cancel`.
+   *
+   * Rejects with a `TypeError`, without sending the request, unless the tool
+   * call currently advertises `capabilities.cancel` (see
+   * `canCancelToolCall`). The response means the Agent accepted the
+   * cancellation, not that the work stopped. The Agent confirms it with a
+   * `tool_call_update` to a final status.
+   *
+   * This only covers tool calls reported in this session. A subagent's tool
+   * call is reported in its child session, so send
+   * `methods.agent.toolCall.cancel` through `ClientContext.request` with the
+   * child's `sessionId`. The tool call's own `capabilities.cancel` enables
+   * that even when the child session doesn't advertise `cancel`.
+   *
+   * The Agent answers `-32602` once the tool call has a final status. This
+   * includes a request sent again after the first one was accepted. The
+   * `tool_call_update` with that status reports the outcome.
+   */
+  cancelToolCall(toolCallId, options) {
+    if (!this.canCancelToolCall(toolCallId)) {
+      return Promise.reject(new TypeError(`Tool call ${JSON.stringify(toolCallId)} does not advertise cancel`));
+    }
+    return this.cx.request(AGENT_METHODS.tool_call_cancel, { sessionId: this.sessionId, toolCallId }, options);
+  }
+  /**
+   * Stops a terminal's process with `terminal/cancel`.
+   *
+   * Rejects with a `TypeError`, without sending the request, unless the
+   * terminal currently advertises `capabilities.cancel` (see
+   * `canCancelTerminal`). The response means the Agent accepted the
+   * cancellation, not that the process stopped. The Agent confirms it with a
+   * `terminal_update` that sets `exitStatus`. The terminal is not released.
+   *
+   * This only covers terminals reported in this session. A subagent's
+   * terminal is reported in its child session, so send
+   * `methods.agent.terminal.cancel` through `ClientContext.request` with the
+   * child's `sessionId`. The terminal's own `capabilities.cancel` enables
+   * that even when the child session doesn't advertise `cancel`.
+   *
+   * The Agent answers `-32602` once the process has exited. This includes a
+   * request sent again after the first one was accepted. The
+   * `terminal_update` that sets `exitStatus` reports the outcome.
+   */
+  cancelTerminal(terminalId, options) {
+    if (!this.canCancelTerminal(terminalId)) {
+      return Promise.reject(new TypeError(`Terminal ${JSON.stringify(terminalId)} does not advertise cancel`));
+    }
+    return this.cx.request(AGENT_METHODS.terminal_cancel, { sessionId: this.sessionId, terminalId }, options);
+  }
+  /**
+   * Full response returned by `session/new`.
+   */
+  get newSessionResponse() {
+    return this.sessionResponse;
+  }
+  /**
+   * Sends a prompt to this session.
+   *
+   * Strings are converted to one text content block. A single content block is
+   * wrapped in an array. A prompt must contain at least one block. The returned
+   * promise resolves with the inserted user message's ID once the agent
+   * inserts it into the ACP conversation, not when processing finishes.
+   *
+   * A prompt may be sent while the agent is working. The agent inserts it
+   * right away or holds it and inserts it later, in the order received; the
+   * promise stays pending until then. `session/cancel` and `session/close`
+   * drop the prompts the agent has received but not inserted, and the agent
+   * answers each with `-32800`. `session/cancel` does not affect a prompt
+   * sent after it: the agent does not reject that prompt because a
+   * cancellation is in progress, and starts its work only after it reported
+   * `idle` with `stopReason: "cancelled"` for the cancelled work.
+   * Aborting `options.cancellationSignal` sends `$/cancel_request` for the
+   * prompt, which is best effort. An agent that honors it answers `-32800`
+   * and does not insert the message. Otherwise the prompt is inserted and the
+   * promise resolves with its `messageId`. An inserted prompt cannot be
+   * withdrawn. Stop the work it started with `session/cancel`.
+   *
+   * If the response is lost, for example because the connection ended, the
+   * session does not show whether the message was inserted. Pass
+   * `options.idempotencyKey` to identify retries of the same submission:
+   * while the agent recognizes the key, a retry resolves with the original
+   * `messageId` and inserts no second message. A retry with a key the agent
+   * has forgotten is a new submission. See {@link ActiveSessionPromptOptions}.
+   *
+   * Session updates remain independent of this request and have no fixed
+   * order relative to its response; an idle `state_update` does not establish
+   * that this message was processed. Rejection is reported only by this
+   * promise, not by the session update queue. The agent reports the inserted
+   * message with a `user_message` update that carries the same `messageId`.
+   * The agent owns that message, so its content can differ from the prompt
+   * you sent.
+   */
+  prompt(prompt2, options) {
+    const blocks = this.promptBlocks(prompt2);
+    if (blocks.length === 0) {
+      return Promise.reject(new TypeError("A prompt must contain at least one content block"));
+    }
+    const { idempotencyKey, ...requestOptions } = options ?? {};
+    return this.cx.request(AGENT_METHODS.session_prompt, {
+      sessionId: this.sessionId,
+      prompt: blocks,
+      ...idempotencyKey === void 0 ? {} : { idempotencyKey }
+    }, requestOptions);
+  }
+  /**
+   * Sets a configuration option for this session with
+   * `session/set_config_option`.
+   *
+   * The response carries the agent's complete `configOptions` list, which
+   * replaces `configOptions` on this session. For example,
+   * `session.setConfigOption({ configId: "model", type: "id", value: "fast" })`.
+   */
+  async setConfigOption(request, options) {
+    const response = await this.cx.request(AGENT_METHODS.session_set_config_option, { ...request, sessionId: this.sessionId }, options);
+    this.currentConfigOptions = response.configOptions;
+    return response;
+  }
+  /**
+   * Reads the next update or stop message for this session.
+   *
+   * Idle updates are always returned as `stop` messages, whether or not a prompt
+   * is pending. Queued updates are consumed in arrival order. An abort signal
+   * cancels this read without cancelling session work or discarding updates.
+   */
+  nextUpdate(signal) {
+    return this.updates.next(signal);
+  }
+  /**
+   * Collects agent text from the session queue until the next idle update.
+   *
+   * This consumes the same queue as `nextUpdate()`, including already queued
+   * updates. It does not associate output or idle with any submitted prompt,
+   * skip updates when a prompt is sent, or wait for a prompt to be inserted.
+   * Use one reader at a time to avoid splitting the session's updates.
+   * An abort signal cancels the read without cancelling session work.
+   *
+   * Full `agent_message` updates replace content for their `messageId`, while
+   * `agent_message_chunk` updates append to it. Non-text content and other
+   * update types are ignored; use `nextUpdate()` when you need them.
+   */
+  async readTextUntilIdle(signal) {
+    const messageOrder = [];
+    const messageContent = /* @__PURE__ */ new Map();
+    const ensureMessage = (messageId) => {
+      let content = messageContent.get(messageId);
+      if (!content) {
+        content = [];
+        messageOrder.push(messageId);
+        messageContent.set(messageId, content);
+      }
+      return content;
+    };
+    for (; ; ) {
+      const message = await this.nextUpdate(signal);
+      if (message.kind === "stop") {
+        return messageOrder.flatMap((messageId) => messageContent.get(messageId) ?? []).filter(ContentBlock.isText).map((content) => content.text).join("");
+      }
+      const { update } = message;
+      if (SessionUpdate.isAgentMessage(update)) {
+        ensureMessage(update.messageId);
+        if (update.content !== void 0) {
+          messageContent.set(update.messageId, update.content ?? []);
+        }
+      } else if (SessionUpdate.isAgentMessageChunk(update)) {
+        ensureMessage(update.messageId).push(update.content);
+      }
+    }
+  }
+  /** @internal */
+  [routeActiveSessionUpdate](message) {
+    const { update } = message;
+    if (SessionUpdate.isConfigOptionUpdate(update)) {
+      this.currentConfigOptions = update.configOptions;
+    } else if (SessionUpdate.isStateUpdate(update)) {
+      this.latestBackground = !StateUpdate.isCustom(update) && Array.isArray(update.background) ? update.background : void 0;
+    } else if (SessionUpdate.isToolCallUpdate(update)) {
+      applyCancelCapability(this.cancellableToolCalls, update.toolCallId, update.capabilities);
+    } else if (SessionUpdate.isTerminalUpdate(update)) {
+      applyCancelCapability(this.cancellableTerminals, update.terminalId, update.capabilities);
+    }
+    this.updates.enqueue(message);
+  }
+  /**
+   * Stops routing updates to this active-session helper.
+   *
+   * This does not close the ACP session on the agent. Use `ClientContext`
+   * session lifecycle methods when the protocol session itself should be closed
+   * or deleted.
+   */
+  dispose() {
+    for (const registration of this.registrations.splice(0)) {
+      registration.dispose();
+    }
+    this.updates.fail(new Error("Active session disposed"));
+  }
+  /**
+   * Supports explicit resource management with `using`.
+   */
+  [Symbol.dispose]() {
+    this.dispose();
+  }
+  promptBlocks(prompt2) {
+    if (typeof prompt2 === "string") {
+      return [{ type: "text", text: prompt2 }];
+    }
+    if (Array.isArray(prompt2)) {
+      return prompt2;
+    }
+    return [prompt2];
+  }
+};
+function received(validator) {
+  return validator;
+}
+function requestSpec(method, params, response, serializeResponse) {
+  return {
+    method,
+    // Match Rust's empty-payload handling without bypassing required fields.
+    params: (value) => parseParams(params, value ?? {}),
+    response,
+    serializeResponse
+  };
+}
+function notificationSpec(method, params) {
+  return { method, params };
+}
+function specsByMethod(specs) {
+  const byMethod = /* @__PURE__ */ Object.create(null);
+  for (const spec of Object.values(specs)) {
+    byMethod[spec.method] = spec;
+  }
+  return byMethod;
+}
+var agentRequestSpecs = {
+  initialize: requestSpec(AGENT_METHODS.initialize, parseV2InitializeRequest, mapV2InitializeResponse, serializeV2InitializeResponse),
+  loginAuth: requestSpec(AGENT_METHODS.auth_login, zLoginAuthRequest, zLoginAuthResponse, emptyObjectResponse),
+  unstable_listProviders: requestSpec(AGENT_METHODS.providers_list, zListProvidersRequest, zListProvidersResponse),
+  unstable_setProvider: requestSpec(AGENT_METHODS.providers_set, zSetProviderRequest, zSetProviderResponse, emptyObjectResponse),
+  unstable_disableProvider: requestSpec(AGENT_METHODS.providers_disable, zDisableProviderRequest, zDisableProviderResponse, emptyObjectResponse),
+  newSession: requestSpec(AGENT_METHODS.session_new, received(zNewSessionRequest), received(zNewSessionResponse)),
+  setSessionConfigOption: requestSpec(AGENT_METHODS.session_set_config_option, received(zSetSessionConfigOptionRequest), received(zSetSessionConfigOptionResponse)),
+  prompt: requestSpec(AGENT_METHODS.session_prompt, received(zPromptRequest), received(zPromptResponse)),
+  listSessions: requestSpec(AGENT_METHODS.session_list, zListSessionsRequest, zListSessionsResponse),
+  deleteSession: requestSpec(AGENT_METHODS.session_delete, zDeleteSessionRequest, zDeleteSessionResponse, emptyObjectResponse),
+  unstable_forkSession: requestSpec(AGENT_METHODS.session_fork, received(zForkSessionRequest), received(zForkSessionResponse)),
+  unstable_archiveSession: requestSpec(AGENT_METHODS.session_archive, zArchiveSessionRequest, zArchiveSessionResponse, emptyObjectResponse),
+  unstable_unarchiveSession: requestSpec(AGENT_METHODS.session_unarchive, zUnarchiveSessionRequest, zUnarchiveSessionResponse, emptyObjectResponse),
+  unstable_sessionStatus: requestSpec(AGENT_METHODS.session_status, zSessionStatusRequest, received(zSessionStatusResponse)),
+  unstable_sessionOptions: requestSpec(AGENT_METHODS.session_options, zSessionOptionsRequest, received(zSessionOptionsResponse)),
+  unstable_setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest, zSetSessionTitleResponse),
+  resumeSession: requestSpec(AGENT_METHODS.session_resume, received(zResumeSessionRequest), received(zResumeSessionResponse)),
+  closeSession: requestSpec(AGENT_METHODS.session_close, zCloseSessionRequest, zCloseSessionResponse, emptyObjectResponse),
+  cancelToolCall: requestSpec(AGENT_METHODS.tool_call_cancel, zCancelToolCallRequest, zCancelToolCallResponse, emptyObjectResponse),
+  cancelTerminal: requestSpec(AGENT_METHODS.terminal_cancel, zCancelTerminalRequest, zCancelTerminalResponse, emptyObjectResponse),
+  logoutAuth: requestSpec(AGENT_METHODS.auth_logout, zLogoutAuthRequest, zLogoutAuthResponse, emptyObjectResponse),
+  unstable_authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest, zAuthStatusResponse)
+};
+var agentNotificationSpecs = {
+  cancelSession: notificationSpec(AGENT_METHODS.session_cancel, zCancelSessionNotification),
+  unstable_messageMcp: notificationSpec(AGENT_METHODS.mcp_message, zMessageMcpNotification)
+};
+var clientRequestSpecs = {
+  requestPermission: requestSpec(CLIENT_METHODS.session_request_permission, received(zRequestPermissionRequest), received(zRequestPermissionResponse)),
+  unstable_messageMcp: requestSpec(CLIENT_METHODS.mcp_message, zMessageMcpRequest, zMessageMcpResponse),
+  createElicitation: requestSpec(CLIENT_METHODS.elicitation_create, received(zCreateElicitationRequest), received(zCreateElicitationResponse))
+};
+var clientNotificationSpecs = {
+  sessionUpdate: notificationSpec(CLIENT_METHODS.session_update, received(zUpdateSessionNotification)),
+  completeElicitation: notificationSpec(CLIENT_METHODS.elicitation_complete, zCompleteElicitationNotification),
+  unstable_authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification)
+};
+var agentRequestSpecsByMethod = specsByMethod(agentRequestSpecs);
+var agentNotificationSpecsByMethod = specsByMethod(agentNotificationSpecs);
+var clientRequestSpecsByMethod = specsByMethod(clientRequestSpecs);
+var clientNotificationSpecsByMethod = specsByMethod(clientNotificationSpecs);
+function agentRequestContext(params, client3, signal, requestId, method) {
+  return {
+    method,
+    params,
+    requestId,
+    signal,
+    client: client3
+  };
+}
+function agentNotificationContext(params, client3, signal, method) {
+  return {
+    method,
+    params,
+    signal,
+    client: client3
+  };
+}
+function clientRequestContext(params, agent2, signal, requestId, method) {
+  return {
+    method,
+    params,
+    requestId,
+    signal,
+    agent: agent2
+  };
+}
+function clientNotificationContext(params, agent2, signal, method) {
+  return {
+    method,
+    params,
+    signal,
+    agent: agent2
+  };
+}
+var SessionUpdateRouter = class {
+  activeSessions = /* @__PURE__ */ new Map();
+  handleMessage(message) {
+    if (message.kind !== "notification" || message.method !== CLIENT_METHODS.session_update) {
+      return Handled.no(message);
+    }
+    const notification = received(zUpdateSessionNotification).parse(message.params);
+    const { update } = notification;
+    const isIdle = SessionUpdate.isStateUpdate(update) && StateUpdate.isIdle(update);
+    const activeSessions = this.activeSessions.get(notification.sessionId);
+    if (activeSessions && activeSessions.size > 0) {
+      for (const session of activeSessions) {
+        if (isIdle) {
+          session.enqueue({
+            kind: "stop",
+            notification,
+            update,
+            stopReason: update.stopReason
+          });
+        } else {
+          session.enqueue({
+            kind: "session_update",
+            notification,
+            update
+          });
+        }
+      }
+    }
+    return Handled.no(message);
+  }
+  attach(response, updates) {
+    const sessions = this.activeSessions.get(response.sessionId) ?? /* @__PURE__ */ new Set();
+    sessions.add(updates);
+    this.activeSessions.set(response.sessionId, sessions);
+    return new HandlerRegistration(() => {
+      sessions.delete(updates);
+      if (sessions.size === 0) {
+        this.activeSessions.delete(response.sessionId);
+      }
+    });
+  }
+};
+var sessionUpdateRouters = /* @__PURE__ */ new WeakMap();
+function sessionUpdateRouter(cx) {
+  let router = sessionUpdateRouters.get(cx);
+  if (!router) {
+    router = new SessionUpdateRouter();
+    sessionUpdateRouters.set(cx, router);
+  }
+  return router;
+}
+function runConnectHandlers(connection, handlers) {
+  for (const handler of handlers) {
+    let result2;
+    try {
+      result2 = handler(connection);
+    } catch (error2) {
+      connection.close(error2);
+      throw error2;
+    }
+    void Promise.resolve(result2).catch((error2) => {
+      connection.close(error2);
+    });
+  }
+}
+var appBuilder = /* @__PURE__ */ Symbol("appBuilder");
+var runAgentConnectHandlers = /* @__PURE__ */ Symbol("runAgentConnectHandlers");
+var runClientConnectHandlers = /* @__PURE__ */ Symbol("runClientConnectHandlers");
+function bridgeConnectionClose(source, peer) {
+  void source.closed.then(async () => {
+    if (initializationState(source.getContext()).status === "initialized") {
+      await initializationState(peer.getContext()).initialized.catch(() => {
+      });
+    }
+    peer.closeFromPeer(source.signal.reason);
+  });
+}
+var AgentApp = class {
+  builder = Connection.builder();
+  connectHandlers = [];
+  fallbackKinds = /* @__PURE__ */ new Set();
+  hasInitializeHandler = false;
+  constructor(options = {}) {
+    this.builder.withHandler(agentInitializationGuard());
+    if (options.name) {
+      this.builder.name(options.name);
+    }
+  }
+  /** @internal */
+  [appBuilder]() {
+    this.assertInitializeHandler();
+    return this.builder;
+  }
+  /** @internal */
+  [runAgentConnectHandlers](connection) {
+    runConnectHandlers(connection, this.connectHandlers);
+  }
+  connect(target, options = {}) {
+    return this.connectConnection(target, options).connection;
+  }
+  /**
+   * Connects this agent app to a stream or client app for the lifetime of `op`.
+   *
+   * The callback receives an `AgentContext` for calling client-side methods.
+   * When `op` resolves or rejects, the connection is closed.
+   */
+  connectWith(target, op) {
+    const { rawConnection, connection } = this.connectConnection(target);
+    return rawConnection.runUntil(() => op(connection.client));
+  }
+  /**
+   * Registers a handler that runs when this agent app opens a connection.
+   *
+   * Use this for connection-scoped work that needs to call client-side ACP
+   * methods outside an inbound request handler, or to set up per-connection
+   * state that the request handlers use. Requests and notifications sent
+   * through `connection.client` wait until `initialize` has completed.
+   *
+   * Handlers are called synchronously in registration order and are not
+   * awaited. A handler that throws or rejects closes the connection. When they
+   * are called depends on who opens the connection:
+   *
+   * - `connect(...)` and `connectWith(...)` call them before the connection
+   *   handles its first inbound message, and so does
+   *   {@link AgentProtocolRouter.connect} when it routes to this app. Only the
+   *   work a handler does before its first `await` is guaranteed to come first.
+   * - The experimental `AcpServer` calls them after the client has completed
+   *   `initialize`. Request handlers, including `initialize`, can run before
+   *   them.
+   */
+  onConnect(handler) {
+    this.connectHandlers.push(handler);
+    return this;
+  }
+  onRequest(method, handlerOrParams, handler) {
+    if (method === "*") {
+      if (handler)
+        throw new Error("Wildcard handlers receive raw params; omit the parser.");
+      if (this.fallbackKinds.has("request"))
+        throw new Error("A request fallback is already registered.");
+      this.fallbackKinds.add("request");
+      return this.request({ method }, handlerOrParams);
+    }
+    if (handler) {
+      assertUnrecognizedV2Method(method, "request");
+      return this.request({ method, params: handlerOrParams }, handler);
+    }
+    const spec = agentRequestSpecsByMethod[method];
+    if (!spec) {
+      throw new Error(`Unknown ACP request method '${method}'. Pass a params parser for custom methods.`);
+    }
+    if (method === AGENT_METHODS.initialize) {
+      this.hasInitializeHandler = true;
+    }
+    return this.request(spec, handlerOrParams);
+  }
+  onNotification(method, handlerOrParams, handler) {
+    if (method === "*") {
+      if (handler)
+        throw new Error("Wildcard handlers receive raw params; omit the parser.");
+      if (this.fallbackKinds.has("notification"))
+        throw new Error("A notification fallback is already registered.");
+      this.fallbackKinds.add("notification");
+      return this.notification({ method }, handlerOrParams);
+    }
+    if (handler) {
+      assertUnrecognizedV2Method(method, "notification");
+      return this.notification({ method, params: handlerOrParams }, handler);
+    }
+    const spec = agentNotificationSpecsByMethod[method];
+    if (!spec) {
+      throw new Error(`Unknown ACP notification method '${method}'. Pass a params parser for custom methods.`);
+    }
+    return this.notification(spec, handlerOrParams);
+  }
+  request(spec, handler) {
+    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => agentRequestContext(params, AgentContext.create(cx, requestId), signal, requestId, method), handler, spec.serializeResponse, spec.method === AGENT_METHODS.initialize ? {
+      beforeResponse: (_params, response, cx) => {
+        initializationState(cx).complete(mapV2InitializeResponse(response));
+      },
+      onError: (cx) => initializationState(cx).failAttempt()
+    } : void 0);
+    return this;
+  }
+  notification(spec, handler) {
+    registerAppNotification(this.builder, spec, (params, cx, signal, method) => agentNotificationContext(params, AgentContext.create(cx), signal, method), handler);
+    return this;
+  }
+  connectConnection(target, options = {}) {
+    this.assertInitializeHandler();
+    if (isStream(target)) {
+      const state2 = this.openStreamConnection(target);
+      if (!options.deferConnectHandlers) {
+        this[runAgentConnectHandlers](state2.connection);
+      }
+      return state2;
+    }
+    const [thisStream, peerStream] = memoryStreamPair();
+    const peerRawConnection = target[appBuilder]().connect(peerStream);
+    const peerConnection = clientConnection(peerRawConnection);
+    const state = this.openStreamConnection(thisStream);
+    bridgeConnectionClose(state.rawConnection, peerRawConnection);
+    bridgeConnectionClose(peerRawConnection, state.rawConnection);
+    try {
+      target[runClientConnectHandlers](peerConnection);
+      this[runAgentConnectHandlers](state.connection);
+    } catch (error2) {
+      peerConnection.close(error2);
+      state.connection.close(error2);
+      throw error2;
+    }
+    return state;
+  }
+  openStreamConnection(stream) {
+    const rawConnection = this.builder.connect(stream);
+    return {
+      rawConnection,
+      connection: agentConnection(rawConnection, this.connectHandlers)
+    };
+  }
+  assertInitializeHandler() {
+    if (!this.hasInitializeHandler) {
+      throw new Error("AgentApp requires an initialize request handler before connecting");
+    }
+  }
+};
+function client(options) {
+  return new ClientApp(options);
+}
+var ClientApp = class {
+  builder = Connection.builder();
+  connectHandlers = [];
+  fallbackKinds = /* @__PURE__ */ new Set();
+  constructor(options = {}) {
+    if (options.name) {
+      this.builder.name(options.name);
+    }
+    this.builder.withHandler(clientInitializationGuard());
+    this.builder.withHandler({
+      handleMessage: (message, cx) => sessionUpdateRouter(cx).handleMessage(message),
+      describe: () => "client-session-update-router"
+    });
+  }
+  /** @internal */
+  [appBuilder]() {
+    return this.builder;
+  }
+  /** @internal */
+  [runClientConnectHandlers](connection) {
+    runConnectHandlers(connection, this.connectHandlers);
+  }
+  connect(target) {
+    return this.connectConnection(target).connection;
+  }
+  /**
+   * Connects this client app to a stream or agent app for the lifetime of `op`.
+   *
+   * The callback receives a `ClientContext` for calling agent-side methods.
+   * When `op` resolves or rejects, the connection is closed.
+   */
+  connectWith(target, op) {
+    const { rawConnection, connection } = this.connectConnection(target);
+    return rawConnection.runUntil(() => op(connection.agent));
+  }
+  /**
+   * Registers a handler that runs when this client app opens a connection.
+   *
+   * Use this for connection-scoped work that needs to call agent-side ACP
+   * methods outside an inbound request handler.
+   */
+  onConnect(handler) {
+    this.connectHandlers.push(handler);
+    return this;
+  }
+  onRequest(method, handlerOrParams, handler) {
+    if (method === "*") {
+      if (handler)
+        throw new Error("Wildcard handlers receive raw params; omit the parser.");
+      if (this.fallbackKinds.has("request"))
+        throw new Error("A request fallback is already registered.");
+      this.fallbackKinds.add("request");
+      return this.request({ method }, handlerOrParams);
+    }
+    if (handler) {
+      assertUnrecognizedV2Method(method, "request");
+      return this.request({ method, params: handlerOrParams }, handler);
+    }
+    const spec = clientRequestSpecsByMethod[method];
+    if (!spec) {
+      throw new Error(`Unknown ACP request method '${method}'. Pass a params parser for custom methods.`);
+    }
+    return this.request(spec, handlerOrParams);
+  }
+  onNotification(method, handlerOrParams, handler) {
+    if (method === "*") {
+      if (handler)
+        throw new Error("Wildcard handlers receive raw params; omit the parser.");
+      if (this.fallbackKinds.has("notification"))
+        throw new Error("A notification fallback is already registered.");
+      this.fallbackKinds.add("notification");
+      return this.notification({ method }, handlerOrParams);
+    }
+    if (handler) {
+      assertUnrecognizedV2Method(method, "notification");
+      return this.notification({ method, params: handlerOrParams }, handler);
+    }
+    const spec = clientNotificationSpecsByMethod[method];
+    if (!spec) {
+      throw new Error(`Unknown ACP notification method '${method}'. Pass a params parser for custom methods.`);
+    }
+    return this.notification(spec, handlerOrParams);
+  }
+  request(spec, handler) {
+    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => clientRequestContext(params, ClientContext.create(cx, requestId), signal, requestId, method), handler, spec.serializeResponse);
+    return this;
+  }
+  notification(spec, handler) {
+    registerAppNotification(this.builder, spec, (params, cx, signal, method) => clientNotificationContext(params, ClientContext.create(cx), signal, method), handler);
+    return this;
+  }
+  connectConnection(target) {
+    if (isStream(target)) {
+      const state2 = this.openStreamConnection(target);
+      this[runClientConnectHandlers](state2.connection);
+      return state2;
+    }
+    const [thisStream, peerStream] = memoryStreamPair();
+    const peerRawConnection = target[appBuilder]().connect(peerStream);
+    const peerConnection = agentConnection(peerRawConnection);
+    const state = this.openStreamConnection(thisStream);
+    bridgeConnectionClose(state.rawConnection, peerRawConnection);
+    bridgeConnectionClose(peerRawConnection, state.rawConnection);
+    try {
+      target[runAgentConnectHandlers](peerConnection);
+      this[runClientConnectHandlers](state.connection);
+    } catch (error2) {
+      peerConnection.close(error2);
+      state.connection.close(error2);
+      throw error2;
+    }
+    return state;
+  }
+  openStreamConnection(stream) {
+    const rawConnection = this.builder.connect(stream);
+    return {
+      rawConnection,
+      connection: clientConnection(rawConnection, this.connectHandlers)
+    };
+  }
+};
+
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/methods.js
+var methods = {
+  agent: {
+    initialize: AGENT_METHODS.initialize,
+    auth: {
+      login: AGENT_METHODS.auth_login,
+      logout: AGENT_METHODS.auth_logout,
+      status: AGENT_METHODS.auth_status
+    },
+    providers: {
+      list: AGENT_METHODS.providers_list,
+      set: AGENT_METHODS.providers_set,
+      disable: AGENT_METHODS.providers_disable
+    },
+    session: {
+      new: AGENT_METHODS.session_new,
+      list: AGENT_METHODS.session_list,
+      delete: AGENT_METHODS.session_delete,
+      fork: AGENT_METHODS.session_fork,
+      archive: AGENT_METHODS.session_archive,
+      unarchive: AGENT_METHODS.session_unarchive,
+      status: AGENT_METHODS.session_status,
+      options: AGENT_METHODS.session_options,
+      setTitle: AGENT_METHODS.session_set_title,
+      resume: AGENT_METHODS.session_resume,
+      close: AGENT_METHODS.session_close,
+      setConfigOption: AGENT_METHODS.session_set_config_option,
+      prompt: AGENT_METHODS.session_prompt,
+      cancel: AGENT_METHODS.session_cancel
+    },
+    toolCall: {
+      cancel: AGENT_METHODS.tool_call_cancel
+    },
+    terminal: {
+      cancel: AGENT_METHODS.terminal_cancel
+    },
+    mcp: {
+      message: AGENT_METHODS.mcp_message
+    }
+  },
+  client: {
+    session: {
+      requestPermission: CLIENT_METHODS.session_request_permission,
+      update: CLIENT_METHODS.session_update
+    },
+    mcp: {
+      message: CLIENT_METHODS.mcp_message
+    },
+    elicitation: {
+      create: CLIENT_METHODS.elicitation_create,
+      complete: CLIENT_METHODS.elicitation_complete
+    },
+    auth: {
+      statusUpdate: CLIENT_METHODS.auth_status_update
+    }
+  },
+  protocol: {
+    cancelRequest: PROTOCOL_METHODS.cancel_request
+  }
+};
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
 var zRequestId2 = union([wideInt(), string2()]).nullable();
@@ -11803,8 +13481,13 @@ var zProxyNotification2 = object({
   params: zProxySuccessorNotification2.nullish()
 });
 
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/acp.js
+function ndJsonStream2(output, input, options) {
+  return ndJsonStream(output, input, options);
+}
+
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
-var AGENT_METHODS = {
+var AGENT_METHODS2 = {
   initialize: "initialize",
   authenticate: "authenticate",
   providers_list: "providers/list",
@@ -11830,7 +13513,7 @@ var AGENT_METHODS = {
   logout: "logout",
   auth_status: "auth/status"
 };
-var CLIENT_METHODS = {
+var CLIENT_METHODS2 = {
   session_request_permission: "session/request_permission",
   session_update: "session/update",
   fs_write_text_file: "fs/write_text_file",
@@ -11845,10 +13528,10 @@ var CLIENT_METHODS = {
   elicitation_complete: "elicitation/complete",
   auth_status_update: "auth/status_update"
 };
-var PROTOCOL_METHODS = {
+var PROTOCOL_METHODS2 = {
   cancel_request: "$/cancel_request"
 };
-var PROTOCOL_VERSION = 1;
+var PROTOCOL_VERSION2 = 1;
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
 var initializedConnections = /* @__PURE__ */ new WeakSet();
@@ -11858,7 +13541,7 @@ function agentInitializationGate(enabled) {
       if (message.kind !== "request" || !enabled() || initializedConnections.has(cx)) {
         return Handled.no(message);
       }
-      if (message.method !== AGENT_METHODS.initialize) {
+      if (message.method !== AGENT_METHODS2.initialize) {
         return message.responder.respondWithError(RequestError.invalidRequest(void 0, `ACP connection must be initialized before '${message.method}'`)).then(() => Handled.yes());
       }
       const { responder } = message;
@@ -11875,13 +13558,13 @@ function agentInitializationGate(enabled) {
     describe: () => "agent-initialization"
   };
 }
-function emptyObjectResponse(response) {
+function emptyObjectResponse2(response) {
   return response ?? {};
 }
-function isStream(value) {
+function isStream2(value) {
   return typeof value === "object" && value !== null && "readable" in value && "writable" in value;
 }
-function memoryStreamPair() {
+function memoryStreamPair2() {
   const leftToRight = new TransformStream();
   const rightToLeft = new TransformStream();
   return [
@@ -11895,8 +13578,8 @@ function memoryStreamPair() {
     }
   ];
 }
-var startActiveSession = /* @__PURE__ */ Symbol("startActiveSession");
-var AcpContext = class {
+var startActiveSession2 = /* @__PURE__ */ Symbol("startActiveSession");
+var AcpContext2 = class {
   cx;
   currentRequestId;
   /** @internal */
@@ -11934,7 +13617,7 @@ var AcpContext = class {
     return this.cx.addDynamicHandler(handler);
   }
 };
-var AgentContext = class _AgentContext extends AcpContext {
+var AgentContext2 = class _AgentContext extends AcpContext2 {
   constructor(cx, requestId) {
     super(cx, requestId);
   }
@@ -11950,18 +13633,18 @@ var AgentContext = class _AgentContext extends AcpContext {
    * Use `await using` or call `release()` when finished.
    */
   async createTerminal(params, options) {
-    const response = await this.request(CLIENT_METHODS.terminal_create, params, options);
+    const response = await this.request(CLIENT_METHODS2.terminal_create, params, options);
     return TerminalHandle.create(response.terminalId, params.sessionId, this.connectionContext);
   }
   request(method, params, options) {
-    const spec = clientRequestSpecsByMethod[method];
+    const spec = clientRequestSpecsByMethod2[method];
     return this.sendRequest(method, params, spec?.mapResponse, options);
   }
   notify(method, params) {
     return this.sendNotification(method, params);
   }
 };
-var ClientContext = class _ClientContext extends AcpContext {
+var ClientContext2 = class _ClientContext extends AcpContext2 {
   constructor(cx, requestId) {
     super(cx, requestId);
   }
@@ -11970,23 +13653,23 @@ var ClientContext = class _ClientContext extends AcpContext {
     return new _ClientContext(cx, requestId);
   }
   /** @internal */
-  [startActiveSession](params, options) {
-    return this.sendRequest(AGENT_METHODS.session_new, params, (response) => this.attachSession(response), options);
+  [startActiveSession2](params, options) {
+    return this.sendRequest(AGENT_METHODS2.session_new, params, (response) => this.attachSession(response), options);
   }
   buildSession(cwdOrRequest) {
     if (typeof cwdOrRequest === "string") {
-      return SessionBuilder.create(this, {
+      return SessionBuilder2.create(this, {
         cwd: cwdOrRequest,
         mcpServers: []
       });
     }
-    return SessionBuilder.create(this, cwdOrRequest);
+    return SessionBuilder2.create(this, cwdOrRequest);
   }
   /**
    * Builds active-session helpers around a `session/new` response.
    */
   attachSession(response) {
-    const updates = new AsyncQueue();
+    const updates = new AsyncQueue2();
     const closeSignal = this.connectionContext.signal;
     const failUpdatesOnClose = () => {
       updates.fail(closeSignal.reason ?? new Error("ACP connection closed"));
@@ -11996,24 +13679,24 @@ var ClientContext = class _ClientContext extends AcpContext {
     } else {
       closeSignal.addEventListener("abort", failUpdatesOnClose);
     }
-    const sessionRegistration = sessionUpdateRouter(this.connectionContext).attach(response, updates);
+    const sessionRegistration = sessionUpdateRouter2(this.connectionContext).attach(response, updates);
     const closeRegistration = new HandlerRegistration(() => {
       closeSignal.removeEventListener("abort", failUpdatesOnClose);
     });
-    return ActiveSession.create(this, response, updates, [
+    return ActiveSession2.create(this, response, updates, [
       sessionRegistration,
       closeRegistration
     ]);
   }
   request(method, params, options) {
-    const spec = agentRequestSpecsByMethod[method];
+    const spec = agentRequestSpecsByMethod2[method];
     return treatSessionNotFoundAsSuccess(method, this.sendRequest(method, params, spec?.mapResponse, options), () => spec?.mapResponse ? spec.mapResponse({}) : {});
   }
   notify(method, params) {
     return this.sendNotification(method, params);
   }
 };
-var AcpConnectionHandle = class {
+var AcpConnectionHandle2 = class {
   connection;
   constructor(connection) {
     this.connection = connection;
@@ -12028,14 +13711,14 @@ var AcpConnectionHandle = class {
     this.connection.close(error2);
   }
 };
-var AgentConnectionHandle = class extends AcpConnectionHandle {
+var AgentConnectionHandle2 = class extends AcpConnectionHandle2 {
   connectHandlers;
   client;
   didStartConnectHandlers = false;
   constructor(connection, connectHandlers = []) {
     super(connection);
     this.connectHandlers = connectHandlers;
-    this.client = AgentContext.create(connection.getContext());
+    this.client = AgentContext2.create(connection.getContext());
   }
   /** @internal */
   startConnectHandlers() {
@@ -12043,17 +13726,17 @@ var AgentConnectionHandle = class extends AcpConnectionHandle {
       return;
     }
     this.didStartConnectHandlers = true;
-    runConnectHandlers(this, this.connectHandlers);
+    runConnectHandlers2(this, this.connectHandlers);
   }
 };
-var ClientConnectionHandle = class extends AcpConnectionHandle {
+var ClientConnectionHandle2 = class extends AcpConnectionHandle2 {
   connectHandlers;
   agent;
   didStartConnectHandlers = false;
   constructor(connection, connectHandlers = []) {
     super(connection);
     this.connectHandlers = connectHandlers;
-    this.agent = ClientContext.create(connection.getContext());
+    this.agent = ClientContext2.create(connection.getContext());
   }
   /** @internal */
   startConnectHandlers() {
@@ -12061,16 +13744,16 @@ var ClientConnectionHandle = class extends AcpConnectionHandle {
       return;
     }
     this.didStartConnectHandlers = true;
-    runConnectHandlers(this, this.connectHandlers);
+    runConnectHandlers2(this, this.connectHandlers);
   }
 };
-function agentConnection(connection, connectHandlers = []) {
-  return new AgentConnectionHandle(connection, connectHandlers);
+function agentConnection2(connection, connectHandlers = []) {
+  return new AgentConnectionHandle2(connection, connectHandlers);
 }
-function clientConnection(connection, connectHandlers = []) {
-  return new ClientConnectionHandle(connection, connectHandlers);
+function clientConnection2(connection, connectHandlers = []) {
+  return new ClientConnectionHandle2(connection, connectHandlers);
 }
-var AsyncQueue = class {
+var AsyncQueue2 = class {
   values = [];
   waiters = [];
   failed = false;
@@ -12127,19 +13810,19 @@ var AsyncQueue = class {
     });
   }
 };
-function cloneNewSessionRequest(request) {
+function cloneNewSessionRequest2(request) {
   return {
     ...request,
     additionalDirectories: request.additionalDirectories ? [...request.additionalDirectories] : void 0,
     mcpServers: [...request.mcpServers]
   };
 }
-var SessionBuilder = class _SessionBuilder {
+var SessionBuilder2 = class _SessionBuilder {
   cx;
   request;
   constructor(cx, request) {
     this.cx = cx;
-    this.request = cloneNewSessionRequest(request);
+    this.request = cloneNewSessionRequest2(request);
   }
   /** @internal */
   static create(cx, request) {
@@ -12152,7 +13835,7 @@ var SessionBuilder = class _SessionBuilder {
    * builder.
    */
   toRequest() {
-    return cloneNewSessionRequest(this.request);
+    return cloneNewSessionRequest2(this.request);
   }
   /**
    * Replaces the additional workspace roots for this session.
@@ -12185,7 +13868,7 @@ var SessionBuilder = class _SessionBuilder {
    * routing, or use `withSession(...)` to scope disposal automatically.
    */
   async start(options) {
-    return this.cx[startActiveSession](this.toRequest(), options);
+    return this.cx[startActiveSession2](this.toRequest(), options);
   }
   /**
    * Starts the session, runs `op`, and disposes the active-session update
@@ -12200,7 +13883,7 @@ var SessionBuilder = class _SessionBuilder {
     }
   }
 };
-var ActiveSession = class _ActiveSession {
+var ActiveSession2 = class _ActiveSession {
   cx;
   sessionResponse;
   updates;
@@ -12249,7 +13932,7 @@ var ActiveSession = class _ActiveSession {
    */
   prompt(prompt2, options) {
     this.updates.clearErrors();
-    const response = this.cx.request(AGENT_METHODS.session_prompt, {
+    const response = this.cx.request(AGENT_METHODS2.session_prompt, {
       sessionId: this.sessionId,
       prompt: this.promptBlocks(prompt2)
     }, options);
@@ -12319,7 +14002,7 @@ var ActiveSession = class _ActiveSession {
     return [prompt2];
   }
 };
-function requestSpec(method, params, mapResponse) {
+function requestSpec2(method, params, mapResponse) {
   return {
     method,
     // Match Rust's empty-payload handling without bypassing required fields.
@@ -12327,83 +14010,83 @@ function requestSpec(method, params, mapResponse) {
     mapResponse
   };
 }
-function notificationSpec(method, params) {
+function notificationSpec2(method, params) {
   return { method, params };
 }
-function specsByMethod(specs) {
+function specsByMethod2(specs) {
   const byMethod = {};
   for (const spec of Object.values(specs)) {
     byMethod[spec.method] = spec;
   }
   return byMethod;
 }
-var agentRequestSpecs = {
-  initialize: requestSpec(AGENT_METHODS.initialize, zInitializeRequest2),
-  newSession: requestSpec(AGENT_METHODS.session_new, zNewSessionRequest2),
-  loadSession: requestSpec(AGENT_METHODS.session_load, zLoadSessionRequest, emptyObjectResponse),
-  unstable_forkSession: requestSpec(AGENT_METHODS.session_fork, zForkSessionRequest2),
-  listSessions: requestSpec(AGENT_METHODS.session_list, zListSessionsRequest2),
-  deleteSession: requestSpec(AGENT_METHODS.session_delete, zDeleteSessionRequest2, emptyObjectResponse),
-  unstable_archiveSession: requestSpec(AGENT_METHODS.session_archive, zArchiveSessionRequest2, emptyObjectResponse),
-  unstable_unarchiveSession: requestSpec(AGENT_METHODS.session_unarchive, zUnarchiveSessionRequest2, emptyObjectResponse),
-  unstable_sessionStatus: requestSpec(AGENT_METHODS.session_status, zSessionStatusRequest2),
-  unstable_sessionOptions: requestSpec(AGENT_METHODS.session_options, zSessionOptionsRequest2),
-  unstable_setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest2),
-  resumeSession: requestSpec(AGENT_METHODS.session_resume, zResumeSessionRequest2),
-  closeSession: requestSpec(AGENT_METHODS.session_close, zCloseSessionRequest2, emptyObjectResponse),
-  setSessionMode: requestSpec(AGENT_METHODS.session_set_mode, zSetSessionModeRequest, emptyObjectResponse),
-  setSessionConfigOption: requestSpec(AGENT_METHODS.session_set_config_option, zSetSessionConfigOptionRequest2),
-  authenticate: requestSpec(AGENT_METHODS.authenticate, zAuthenticateRequest, emptyObjectResponse),
-  unstable_listProviders: requestSpec(AGENT_METHODS.providers_list, zListProvidersRequest2),
-  unstable_setProvider: requestSpec(AGENT_METHODS.providers_set, zSetProviderRequest2, emptyObjectResponse),
-  unstable_disableProvider: requestSpec(AGENT_METHODS.providers_disable, zDisableProviderRequest2, emptyObjectResponse),
-  logout: requestSpec(AGENT_METHODS.logout, zLogoutRequest, emptyObjectResponse),
-  unstable_authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest2, (response) => zAuthStatusResponse2.parse(response)),
-  prompt: requestSpec(AGENT_METHODS.session_prompt, zPromptRequest2)
+var agentRequestSpecs2 = {
+  initialize: requestSpec2(AGENT_METHODS2.initialize, zInitializeRequest2),
+  newSession: requestSpec2(AGENT_METHODS2.session_new, zNewSessionRequest2),
+  loadSession: requestSpec2(AGENT_METHODS2.session_load, zLoadSessionRequest, emptyObjectResponse2),
+  unstable_forkSession: requestSpec2(AGENT_METHODS2.session_fork, zForkSessionRequest2),
+  listSessions: requestSpec2(AGENT_METHODS2.session_list, zListSessionsRequest2),
+  deleteSession: requestSpec2(AGENT_METHODS2.session_delete, zDeleteSessionRequest2, emptyObjectResponse2),
+  unstable_archiveSession: requestSpec2(AGENT_METHODS2.session_archive, zArchiveSessionRequest2, emptyObjectResponse2),
+  unstable_unarchiveSession: requestSpec2(AGENT_METHODS2.session_unarchive, zUnarchiveSessionRequest2, emptyObjectResponse2),
+  unstable_sessionStatus: requestSpec2(AGENT_METHODS2.session_status, zSessionStatusRequest2),
+  unstable_sessionOptions: requestSpec2(AGENT_METHODS2.session_options, zSessionOptionsRequest2),
+  unstable_setSessionTitle: requestSpec2(AGENT_METHODS2.session_set_title, zSetSessionTitleRequest2),
+  resumeSession: requestSpec2(AGENT_METHODS2.session_resume, zResumeSessionRequest2),
+  closeSession: requestSpec2(AGENT_METHODS2.session_close, zCloseSessionRequest2, emptyObjectResponse2),
+  setSessionMode: requestSpec2(AGENT_METHODS2.session_set_mode, zSetSessionModeRequest, emptyObjectResponse2),
+  setSessionConfigOption: requestSpec2(AGENT_METHODS2.session_set_config_option, zSetSessionConfigOptionRequest2),
+  authenticate: requestSpec2(AGENT_METHODS2.authenticate, zAuthenticateRequest, emptyObjectResponse2),
+  unstable_listProviders: requestSpec2(AGENT_METHODS2.providers_list, zListProvidersRequest2),
+  unstable_setProvider: requestSpec2(AGENT_METHODS2.providers_set, zSetProviderRequest2, emptyObjectResponse2),
+  unstable_disableProvider: requestSpec2(AGENT_METHODS2.providers_disable, zDisableProviderRequest2, emptyObjectResponse2),
+  logout: requestSpec2(AGENT_METHODS2.logout, zLogoutRequest, emptyObjectResponse2),
+  unstable_authStatus: requestSpec2(AGENT_METHODS2.auth_status, zAuthStatusRequest2, (response) => zAuthStatusResponse2.parse(response)),
+  prompt: requestSpec2(AGENT_METHODS2.session_prompt, zPromptRequest2)
 };
-var agentNotificationSpecs = {
-  cancel: notificationSpec(AGENT_METHODS.session_cancel, zCancelNotification),
-  unstable_messageMcp: notificationSpec(AGENT_METHODS.mcp_message, zMessageMcpNotification2)
+var agentNotificationSpecs2 = {
+  cancel: notificationSpec2(AGENT_METHODS2.session_cancel, zCancelNotification),
+  unstable_messageMcp: notificationSpec2(AGENT_METHODS2.mcp_message, zMessageMcpNotification2)
 };
-var clientRequestSpecs = {
-  requestPermission: requestSpec(CLIENT_METHODS.session_request_permission, zRequestPermissionRequest2),
-  writeTextFile: requestSpec(CLIENT_METHODS.fs_write_text_file, zWriteTextFileRequest, emptyObjectResponse),
-  readTextFile: requestSpec(CLIENT_METHODS.fs_read_text_file, zReadTextFileRequest),
-  createTerminal: requestSpec(CLIENT_METHODS.terminal_create, zCreateTerminalRequest),
-  terminalOutput: requestSpec(CLIENT_METHODS.terminal_output, zTerminalOutputRequest),
-  releaseTerminal: requestSpec(CLIENT_METHODS.terminal_release, zReleaseTerminalRequest, emptyObjectResponse),
-  waitForTerminalExit: requestSpec(CLIENT_METHODS.terminal_wait_for_exit, zWaitForTerminalExitRequest),
-  killTerminal: requestSpec(CLIENT_METHODS.terminal_kill, zKillTerminalRequest, emptyObjectResponse),
-  createElicitation: requestSpec(CLIENT_METHODS.elicitation_create, zCreateElicitationRequest2),
-  unstable_messageMcp: requestSpec(CLIENT_METHODS.mcp_message, zMessageMcpRequest2)
+var clientRequestSpecs2 = {
+  requestPermission: requestSpec2(CLIENT_METHODS2.session_request_permission, zRequestPermissionRequest2),
+  writeTextFile: requestSpec2(CLIENT_METHODS2.fs_write_text_file, zWriteTextFileRequest, emptyObjectResponse2),
+  readTextFile: requestSpec2(CLIENT_METHODS2.fs_read_text_file, zReadTextFileRequest),
+  createTerminal: requestSpec2(CLIENT_METHODS2.terminal_create, zCreateTerminalRequest),
+  terminalOutput: requestSpec2(CLIENT_METHODS2.terminal_output, zTerminalOutputRequest),
+  releaseTerminal: requestSpec2(CLIENT_METHODS2.terminal_release, zReleaseTerminalRequest, emptyObjectResponse2),
+  waitForTerminalExit: requestSpec2(CLIENT_METHODS2.terminal_wait_for_exit, zWaitForTerminalExitRequest),
+  killTerminal: requestSpec2(CLIENT_METHODS2.terminal_kill, zKillTerminalRequest, emptyObjectResponse2),
+  createElicitation: requestSpec2(CLIENT_METHODS2.elicitation_create, zCreateElicitationRequest2),
+  unstable_messageMcp: requestSpec2(CLIENT_METHODS2.mcp_message, zMessageMcpRequest2)
 };
-var clientNotificationSpecs = {
-  sessionUpdate: notificationSpec(CLIENT_METHODS.session_update, zSessionNotification),
-  completeElicitation: notificationSpec(CLIENT_METHODS.elicitation_complete, zCompleteElicitationNotification2),
-  unstable_authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification2)
+var clientNotificationSpecs2 = {
+  sessionUpdate: notificationSpec2(CLIENT_METHODS2.session_update, zSessionNotification),
+  completeElicitation: notificationSpec2(CLIENT_METHODS2.elicitation_complete, zCompleteElicitationNotification2),
+  unstable_authStatusUpdate: notificationSpec2(CLIENT_METHODS2.auth_status_update, zAuthStatusUpdateNotification2)
 };
-var agentRequestSpecsByMethod = specsByMethod(agentRequestSpecs);
-var agentNotificationSpecsByMethod = specsByMethod(agentNotificationSpecs);
-var clientRequestSpecsByMethod = specsByMethod(clientRequestSpecs);
-var clientNotificationSpecsByMethod = specsByMethod(clientNotificationSpecs);
-function agentRequestContext(params, client2, signal, requestId, method) {
+var agentRequestSpecsByMethod2 = specsByMethod2(agentRequestSpecs2);
+var agentNotificationSpecsByMethod2 = specsByMethod2(agentNotificationSpecs2);
+var clientRequestSpecsByMethod2 = specsByMethod2(clientRequestSpecs2);
+var clientNotificationSpecsByMethod2 = specsByMethod2(clientNotificationSpecs2);
+function agentRequestContext2(params, client3, signal, requestId, method) {
   return {
     method,
     params,
     requestId,
     signal,
-    client: client2
+    client: client3
   };
 }
-function agentNotificationContext(params, client2, signal, method) {
+function agentNotificationContext2(params, client3, signal, method) {
   return {
     method,
     params,
     signal,
-    client: client2
+    client: client3
   };
 }
-function clientRequestContext(params, agent2, signal, requestId, method) {
+function clientRequestContext2(params, agent2, signal, requestId, method) {
   return {
     method,
     params,
@@ -12412,7 +14095,7 @@ function clientRequestContext(params, agent2, signal, requestId, method) {
     agent: agent2
   };
 }
-function clientNotificationContext(params, agent2, signal, method) {
+function clientNotificationContext2(params, agent2, signal, method) {
   return {
     method,
     params,
@@ -12420,10 +14103,10 @@ function clientNotificationContext(params, agent2, signal, method) {
     agent: agent2
   };
 }
-var SessionUpdateRouter = class {
+var SessionUpdateRouter2 = class {
   activeSessions = /* @__PURE__ */ new Map();
   handleMessage(message) {
-    if (message.kind !== "notification" || message.method !== CLIENT_METHODS.session_update) {
+    if (message.kind !== "notification" || message.method !== CLIENT_METHODS2.session_update) {
       return Handled.no(message);
     }
     const notification = zSessionNotification.parse(message.params);
@@ -12452,16 +14135,16 @@ var SessionUpdateRouter = class {
     });
   }
 };
-var sessionUpdateRouters = /* @__PURE__ */ new WeakMap();
-function sessionUpdateRouter(cx) {
-  let router = sessionUpdateRouters.get(cx);
+var sessionUpdateRouters2 = /* @__PURE__ */ new WeakMap();
+function sessionUpdateRouter2(cx) {
+  let router = sessionUpdateRouters2.get(cx);
   if (!router) {
-    router = new SessionUpdateRouter();
-    sessionUpdateRouters.set(cx, router);
+    router = new SessionUpdateRouter2();
+    sessionUpdateRouters2.set(cx, router);
   }
   return router;
 }
-function runConnectHandlers(connection, handlers) {
+function runConnectHandlers2(connection, handlers) {
   for (const handler of handlers) {
     let result2;
     try {
@@ -12475,10 +14158,10 @@ function runConnectHandlers(connection, handlers) {
     });
   }
 }
-var appBuilder = /* @__PURE__ */ Symbol("appBuilder");
-var runAgentConnectHandlers = /* @__PURE__ */ Symbol("runAgentConnectHandlers");
-var runClientConnectHandlers = /* @__PURE__ */ Symbol("runClientConnectHandlers");
-var AgentApp = class {
+var appBuilder2 = /* @__PURE__ */ Symbol("appBuilder");
+var runAgentConnectHandlers2 = /* @__PURE__ */ Symbol("runAgentConnectHandlers");
+var runClientConnectHandlers2 = /* @__PURE__ */ Symbol("runClientConnectHandlers");
+var AgentApp2 = class {
   builder = Connection.builder();
   connectHandlers = [];
   fallbackKinds = /* @__PURE__ */ new Set();
@@ -12490,12 +14173,12 @@ var AgentApp = class {
     }
   }
   /** @internal */
-  [appBuilder]() {
+  [appBuilder2]() {
     return this.builder;
   }
   /** @internal */
-  [runAgentConnectHandlers](connection) {
-    runConnectHandlers(connection, this.connectHandlers);
+  [runAgentConnectHandlers2](connection) {
+    runConnectHandlers2(connection, this.connectHandlers);
   }
   connect(target, options = {}) {
     return this.connectConnection(target, options).connection;
@@ -12546,11 +14229,11 @@ var AgentApp = class {
     if (handler) {
       return this.request({ method, params: handlerOrParams }, handler);
     }
-    const spec = agentRequestSpecsByMethod[method];
+    const spec = agentRequestSpecsByMethod2[method];
     if (!spec) {
       throw new Error(`Unknown ACP request method '${method}'. Pass a params parser for custom methods.`);
     }
-    if (method === AGENT_METHODS.initialize) {
+    if (method === AGENT_METHODS2.initialize) {
       this.hasInitializeHandler = true;
     }
     return this.request(spec, handlerOrParams);
@@ -12567,37 +14250,37 @@ var AgentApp = class {
     if (handler) {
       return this.notification({ method, params: handlerOrParams }, handler);
     }
-    const spec = agentNotificationSpecsByMethod[method];
+    const spec = agentNotificationSpecsByMethod2[method];
     if (!spec) {
       throw new Error(`Unknown ACP notification method '${method}'. Pass a params parser for custom methods.`);
     }
     return this.notification(spec, handlerOrParams);
   }
   request(spec, handler) {
-    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => agentRequestContext(params, AgentContext.create(cx, requestId), signal, requestId, method), handler, spec.mapResponse);
+    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => agentRequestContext2(params, AgentContext2.create(cx, requestId), signal, requestId, method), handler, spec.mapResponse);
     return this;
   }
   notification(spec, handler) {
-    registerAppNotification(this.builder, spec, (params, cx, signal, method) => agentNotificationContext(params, AgentContext.create(cx), signal, method), handler);
+    registerAppNotification(this.builder, spec, (params, cx, signal, method) => agentNotificationContext2(params, AgentContext2.create(cx), signal, method), handler);
     return this;
   }
   connectConnection(target, options = {}) {
-    if (isStream(target)) {
+    if (isStream2(target)) {
       const state2 = this.openStreamConnection(target);
       if (!options.deferConnectHandlers) {
-        this[runAgentConnectHandlers](state2.connection);
+        this[runAgentConnectHandlers2](state2.connection);
       }
       return state2;
     }
-    const [thisStream, peerStream] = memoryStreamPair();
-    const peerRawConnection = target[appBuilder]().connect(peerStream);
-    const peerConnection = clientConnection(peerRawConnection);
+    const [thisStream, peerStream] = memoryStreamPair2();
+    const peerRawConnection = target[appBuilder2]().connect(peerStream);
+    const peerConnection = clientConnection2(peerRawConnection);
     const state = this.openStreamConnection(thisStream);
     void state.rawConnection.closed.then(() => peerRawConnection.closeFromPeer());
     void peerRawConnection.closed.then(() => state.rawConnection.closeFromPeer());
     try {
-      target[runClientConnectHandlers](peerConnection);
-      this[runAgentConnectHandlers](state.connection);
+      target[runClientConnectHandlers2](peerConnection);
+      this[runAgentConnectHandlers2](state.connection);
     } catch (error2) {
       peerConnection.close(error2);
       state.connection.close(error2);
@@ -12609,14 +14292,14 @@ var AgentApp = class {
     const rawConnection = this.builder.connect(stream);
     return {
       rawConnection,
-      connection: agentConnection(rawConnection, this.connectHandlers)
+      connection: agentConnection2(rawConnection, this.connectHandlers)
     };
   }
 };
-function client(options) {
-  return new ClientApp(options);
+function client2(options) {
+  return new ClientApp2(options);
 }
-var ClientApp = class {
+var ClientApp2 = class {
   builder = Connection.builder();
   connectHandlers = [];
   fallbackKinds = /* @__PURE__ */ new Set();
@@ -12625,17 +14308,17 @@ var ClientApp = class {
       this.builder.name(options.name);
     }
     this.builder.withHandler({
-      handleMessage: (message, cx) => sessionUpdateRouter(cx).handleMessage(message),
+      handleMessage: (message, cx) => sessionUpdateRouter2(cx).handleMessage(message),
       describe: () => "client-session-update-router"
     });
   }
   /** @internal */
-  [appBuilder]() {
+  [appBuilder2]() {
     return this.builder;
   }
   /** @internal */
-  [runClientConnectHandlers](connection) {
-    runConnectHandlers(connection, this.connectHandlers);
+  [runClientConnectHandlers2](connection) {
+    runConnectHandlers2(connection, this.connectHandlers);
   }
   connect(target) {
     return this.connectConnection(target).connection;
@@ -12672,7 +14355,7 @@ var ClientApp = class {
     if (handler) {
       return this.request({ method, params: handlerOrParams }, handler);
     }
-    const spec = clientRequestSpecsByMethod[method];
+    const spec = clientRequestSpecsByMethod2[method];
     if (!spec) {
       throw new Error(`Unknown ACP request method '${method}'. Pass a params parser for custom methods.`);
     }
@@ -12690,35 +14373,35 @@ var ClientApp = class {
     if (handler) {
       return this.notification({ method, params: handlerOrParams }, handler);
     }
-    const spec = clientNotificationSpecsByMethod[method];
+    const spec = clientNotificationSpecsByMethod2[method];
     if (!spec) {
       throw new Error(`Unknown ACP notification method '${method}'. Pass a params parser for custom methods.`);
     }
     return this.notification(spec, handlerOrParams);
   }
   request(spec, handler) {
-    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => clientRequestContext(params, ClientContext.create(cx, requestId), signal, requestId, method), handler, spec.mapResponse);
+    registerAppRequest(this.builder, spec, (params, cx, signal, requestId, method) => clientRequestContext2(params, ClientContext2.create(cx, requestId), signal, requestId, method), handler, spec.mapResponse);
     return this;
   }
   notification(spec, handler) {
-    registerAppNotification(this.builder, spec, (params, cx, signal, method) => clientNotificationContext(params, ClientContext.create(cx), signal, method), handler);
+    registerAppNotification(this.builder, spec, (params, cx, signal, method) => clientNotificationContext2(params, ClientContext2.create(cx), signal, method), handler);
     return this;
   }
   connectConnection(target) {
-    if (isStream(target)) {
+    if (isStream2(target)) {
       const state2 = this.openStreamConnection(target);
-      this[runClientConnectHandlers](state2.connection);
+      this[runClientConnectHandlers2](state2.connection);
       return state2;
     }
-    const [thisStream, peerStream] = memoryStreamPair();
-    const peerRawConnection = target[appBuilder]().connect(peerStream);
-    const peerConnection = agentConnection(peerRawConnection);
+    const [thisStream, peerStream] = memoryStreamPair2();
+    const peerRawConnection = target[appBuilder2]().connect(peerStream);
+    const peerConnection = agentConnection2(peerRawConnection);
     const state = this.openStreamConnection(thisStream);
     void state.rawConnection.closed.then(() => peerRawConnection.closeFromPeer());
     void peerRawConnection.closed.then(() => state.rawConnection.closeFromPeer());
     try {
-      target[runAgentConnectHandlers](peerConnection);
-      this[runClientConnectHandlers](state.connection);
+      target[runAgentConnectHandlers2](peerConnection);
+      this[runClientConnectHandlers2](state.connection);
     } catch (error2) {
       peerConnection.close(error2);
       state.connection.close(error2);
@@ -12730,7 +14413,7 @@ var ClientApp = class {
     const rawConnection = this.builder.connect(stream);
     return {
       rawConnection,
-      connection: clientConnection(rawConnection, this.connectHandlers)
+      connection: clientConnection2(rawConnection, this.connectHandlers)
     };
   }
 };
@@ -12754,7 +14437,7 @@ var TerminalHandle = class _TerminalHandle {
    * Gets the current terminal output without waiting for the command to exit.
    */
   currentOutput() {
-    return this.connection.sendRequest(CLIENT_METHODS.terminal_output, {
+    return this.connection.sendRequest(CLIENT_METHODS2.terminal_output, {
       sessionId: this.sessionId,
       terminalId: this.id
     });
@@ -12763,7 +14446,7 @@ var TerminalHandle = class _TerminalHandle {
    * Waits for the terminal command to complete and returns its exit status.
    */
   waitForExit() {
-    return this.connection.sendRequest(CLIENT_METHODS.terminal_wait_for_exit, {
+    return this.connection.sendRequest(CLIENT_METHODS2.terminal_wait_for_exit, {
       sessionId: this.sessionId,
       terminalId: this.id
     });
@@ -12779,10 +14462,10 @@ var TerminalHandle = class _TerminalHandle {
    * Useful for implementing timeouts or cancellation.
    */
   kill() {
-    return this.connection.sendRequest(CLIENT_METHODS.terminal_kill, {
+    return this.connection.sendRequest(CLIENT_METHODS2.terminal_kill, {
       sessionId: this.sessionId,
       terminalId: this.id
-    }, emptyObjectResponse);
+    }, emptyObjectResponse2);
   }
   /**
    * Releases the terminal and frees all associated resources.
@@ -12797,10 +14480,10 @@ var TerminalHandle = class _TerminalHandle {
    * **Important:** Always call this method when done with the terminal.
    */
   release() {
-    return this.connection.sendRequest(CLIENT_METHODS.terminal_release, {
+    return this.connection.sendRequest(CLIENT_METHODS2.terminal_release, {
       sessionId: this.sessionId,
       terminalId: this.id
-    }, emptyObjectResponse);
+    }, emptyObjectResponse2);
   }
   /**
    * Releases the terminal when used with `await using`.
@@ -12811,75 +14494,75 @@ var TerminalHandle = class _TerminalHandle {
 };
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
-var methods = {
+var methods2 = {
   agent: {
-    initialize: AGENT_METHODS.initialize,
-    authenticate: AGENT_METHODS.authenticate,
-    logout: AGENT_METHODS.logout,
+    initialize: AGENT_METHODS2.initialize,
+    authenticate: AGENT_METHODS2.authenticate,
+    logout: AGENT_METHODS2.logout,
     auth: {
-      status: AGENT_METHODS.auth_status
+      status: AGENT_METHODS2.auth_status
     },
     providers: {
-      list: AGENT_METHODS.providers_list,
-      set: AGENT_METHODS.providers_set,
-      disable: AGENT_METHODS.providers_disable
+      list: AGENT_METHODS2.providers_list,
+      set: AGENT_METHODS2.providers_set,
+      disable: AGENT_METHODS2.providers_disable
     },
     session: {
-      new: AGENT_METHODS.session_new,
-      load: AGENT_METHODS.session_load,
-      list: AGENT_METHODS.session_list,
-      delete: AGENT_METHODS.session_delete,
-      fork: AGENT_METHODS.session_fork,
-      archive: AGENT_METHODS.session_archive,
-      unarchive: AGENT_METHODS.session_unarchive,
-      status: AGENT_METHODS.session_status,
-      options: AGENT_METHODS.session_options,
-      setTitle: AGENT_METHODS.session_set_title,
-      resume: AGENT_METHODS.session_resume,
-      close: AGENT_METHODS.session_close,
-      setMode: AGENT_METHODS.session_set_mode,
-      setConfigOption: AGENT_METHODS.session_set_config_option,
-      prompt: AGENT_METHODS.session_prompt,
-      cancel: AGENT_METHODS.session_cancel
+      new: AGENT_METHODS2.session_new,
+      load: AGENT_METHODS2.session_load,
+      list: AGENT_METHODS2.session_list,
+      delete: AGENT_METHODS2.session_delete,
+      fork: AGENT_METHODS2.session_fork,
+      archive: AGENT_METHODS2.session_archive,
+      unarchive: AGENT_METHODS2.session_unarchive,
+      status: AGENT_METHODS2.session_status,
+      options: AGENT_METHODS2.session_options,
+      setTitle: AGENT_METHODS2.session_set_title,
+      resume: AGENT_METHODS2.session_resume,
+      close: AGENT_METHODS2.session_close,
+      setMode: AGENT_METHODS2.session_set_mode,
+      setConfigOption: AGENT_METHODS2.session_set_config_option,
+      prompt: AGENT_METHODS2.session_prompt,
+      cancel: AGENT_METHODS2.session_cancel
     },
     mcp: {
-      message: AGENT_METHODS.mcp_message
+      message: AGENT_METHODS2.mcp_message
     }
   },
   client: {
     session: {
-      requestPermission: CLIENT_METHODS.session_request_permission,
-      update: CLIENT_METHODS.session_update
+      requestPermission: CLIENT_METHODS2.session_request_permission,
+      update: CLIENT_METHODS2.session_update
     },
     fs: {
-      writeTextFile: CLIENT_METHODS.fs_write_text_file,
-      readTextFile: CLIENT_METHODS.fs_read_text_file
+      writeTextFile: CLIENT_METHODS2.fs_write_text_file,
+      readTextFile: CLIENT_METHODS2.fs_read_text_file
     },
     terminal: {
-      create: CLIENT_METHODS.terminal_create,
-      output: CLIENT_METHODS.terminal_output,
-      release: CLIENT_METHODS.terminal_release,
-      waitForExit: CLIENT_METHODS.terminal_wait_for_exit,
-      kill: CLIENT_METHODS.terminal_kill
+      create: CLIENT_METHODS2.terminal_create,
+      output: CLIENT_METHODS2.terminal_output,
+      release: CLIENT_METHODS2.terminal_release,
+      waitForExit: CLIENT_METHODS2.terminal_wait_for_exit,
+      kill: CLIENT_METHODS2.terminal_kill
     },
     mcp: {
-      message: CLIENT_METHODS.mcp_message
+      message: CLIENT_METHODS2.mcp_message
     },
     elicitation: {
-      create: CLIENT_METHODS.elicitation_create,
-      complete: CLIENT_METHODS.elicitation_complete
+      create: CLIENT_METHODS2.elicitation_create,
+      complete: CLIENT_METHODS2.elicitation_complete
     },
     auth: {
-      statusUpdate: CLIENT_METHODS.auth_status_update
+      statusUpdate: CLIENT_METHODS2.auth_status_update
     }
   },
   protocol: {
-    cancelRequest: PROTOCOL_METHODS.cancel_request
+    cancelRequest: PROTOCOL_METHODS2.cancel_request
   }
 };
 
 // node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
-function ndJsonStream2(output, input, options) {
+function ndJsonStream3(output, input, options) {
   return ndJsonStream(output, input, options);
 }
 
@@ -12938,7 +14621,7 @@ var toolCallContent = (content) => {
       return content;
   }
 };
-var received = (value) => value;
+var received2 = (value) => value;
 var idleState = (stopReason, usage) => {
   const extra = usage != null ? { usage } : {};
   switch (stopReason) {
@@ -12953,7 +14636,7 @@ var idleState = (stopReason, usage) => {
     case "cancelled":
       return { state: "idle", stopReason, ...extra };
     default:
-      return received({ state: "idle", stopReason, ...extra });
+      return received2({ state: "idle", stopReason, ...extra });
   }
 };
 var ENDS = {
@@ -13047,14 +14730,14 @@ function translator() {
       }
       case "subagent_update": {
         const { state, ...rest } = u;
-        const child = state != null ? received(state) : null;
+        const child = state != null ? received2(state) : null;
         return [
           ...say({ ...rest, ...child && { state: child } }),
           ...child ? [{ sessionId: u.sessionId, update: { sessionUpdate: "state_update", ...child } }] : []
         ];
       }
       case "cursor_update":
-        return say(received(u));
+        return say(received2(u));
       case "plan_update":
       case "plan_removed":
       case "session_info_update":
@@ -13121,23 +14804,23 @@ var connectV1 = async (shell) => {
   const printEnded = (sessionId, response) => {
     for (const notification of toV2.promptEnded(sessionId, response.stopReason, response.usage)) out2(notification);
   };
-  const last = await client({ name: "via" }).onRequest(methods.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options)).onRequest(
-    methods.client.elicitation.create,
+  const last = await client2({ name: "via" }).onRequest(methods2.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options)).onRequest(
+    methods2.client.elicitation.create,
     (ctx) => shell.elicit(ctx.params, ctx.signal)
-  ).onNotification(methods.client.session.update, (ctx) => {
+  ).onNotification(methods2.client.session.update, (ctx) => {
     if (!busy && ctx.params.update.sessionUpdate === "agent_message_chunk") spokeIdle = true;
     for (const notification of toV2.update(ctx.params))
       out2(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
-  }).connectWith(ndJsonStream2(shell.output, shell.input), async (ctx) => {
-    const init = await ctx.request(methods.agent.initialize, {
-      protocolVersion: PROTOCOL_VERSION,
+  }).connectWith(ndJsonStream3(shell.output, shell.input), async (ctx) => {
+    const init = await ctx.request(methods2.agent.initialize, {
+      protocolVersion: PROTOCOL_VERSION2,
       clientCapabilities: CAPABILITIES
     });
     if (forget2) {
       const offered = init.agentCapabilities?.sessionCapabilities;
       const how = offered?.archive ? "archived" : offered?.delete ? "deleted" : void 0;
       if (how === void 0) return fail2("the agent offers no way to delete or archive a session");
-      const gone = await ctx.request(how === "archived" ? methods.agent.session.archive : methods.agent.session.delete, { sessionId: forget2 }).then(
+      const gone = await ctx.request(how === "archived" ? methods2.agent.session.archive : methods2.agent.session.delete, { sessionId: forget2 }).then(
         () => false,
         (error2) => {
           if (error2?.code === -32002) return true;
@@ -13148,18 +14831,18 @@ var connectV1 = async (shell) => {
       return shell.stop(0);
     }
     const resume = process.env.RELAY_SESSION;
-    const opened = resume ? await ctx.request(methods.agent.session.load, { sessionId: resume, cwd: cwd2, mcpServers: [] }).catch((error2) => {
+    const opened = resume ? await ctx.request(methods2.agent.session.load, { sessionId: resume, cwd: cwd2, mcpServers: [] }).catch((error2) => {
       const message = reason2(error2);
       const data = JSON.stringify(error2?.data ?? "");
       const lost = error2?.code === -32002 || /not found/i.test(`${message} ${data}`);
       if (!lost) return fail2(`could not resume the session: ${message}`);
       out2({ relay: "session_lost", message });
       return process.exit(1);
-    }) : await ctx.request(methods.agent.session.new, { cwd: cwd2, mcpServers: [] });
+    }) : await ctx.request(methods2.agent.session.new, { cwd: cwd2, mcpServers: [] });
     const sessionId = resume ?? opened.sessionId;
     toV2.sessionOpened(sessionId, opened);
     shell.onCancel(async () => {
-      await ctx.notify(methods.agent.session.cancel, { sessionId });
+      await ctx.notify(methods2.agent.session.cancel, { sessionId });
       await new Promise((resolve) => setTimeout(resolve, 500));
     });
     const reopens = init.agentCapabilities?.sessionCapabilities?.close != null && init.agentCapabilities?.sessionCapabilities?.resume != null;
@@ -13167,7 +14850,7 @@ var connectV1 = async (shell) => {
     };
     if (init.agentCapabilities?.sessionCapabilities?.close)
       close2 = async () => {
-        await ctx.request(methods.agent.session.close, { sessionId }).catch(() => {
+        await ctx.request(methods2.agent.session.close, { sessionId }).catch(() => {
         });
       };
     shell.onClose(() => close2());
@@ -13188,11 +14871,11 @@ var connectV1 = async (shell) => {
     }
     const configure = async (session, first) => {
       if (modeId)
-        await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
+        await ctx.request(methods2.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
       let configOptions2 = session.configOptions ?? [];
       const model = process.env.RELAY_MODEL;
       if (model) {
-        const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId: "model", value: model }).catch((error2) => fail2(`the agent refused model ${model}: ${reason2(error2)}`));
+        const set = await ctx.request(methods2.agent.session.setConfigOption, { sessionId, configId: "model", value: model }).catch((error2) => fail2(`the agent refused model ${model}: ${reason2(error2)}`));
         configOptions2 = set.configOptions ?? configOptions2;
       }
       const running = configOptions2.find((o) => o.id === "model");
@@ -13206,7 +14889,7 @@ var connectV1 = async (shell) => {
           if (!values.includes(value))
             fail2(`the agent offers ${configId} ${values.join(", ")}${forModel}, not ${String(value)}`);
         }
-        const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId, configId, value }).catch((error2) => fail2(`the agent refused ${configId} ${String(value)}: ${reason2(error2)}`));
+        const set = await ctx.request(methods2.agent.session.setConfigOption, { sessionId, configId, value }).catch((error2) => fail2(`the agent refused ${configId} ${String(value)}: ${reason2(error2)}`));
         configOptions2 = set.configOptions ?? configOptions2;
       };
       const settable = () => configOptions2.filter((o) => !reserved(o)).map((o) => o.id);
@@ -13225,14 +14908,14 @@ var connectV1 = async (shell) => {
       }
       for (const [configId, value] of Object.entries(extra)) await setOption(configId, value);
       if (modeId && Object.keys(options).length > 0)
-        await ctx.request(methods.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
+        await ctx.request(methods2.agent.session.setMode, { sessionId, modeId }).catch((error2) => fail2(`the agent refused mode ${modeId}: ${reason2(error2)}`));
       return configOptions2;
     };
     const configOptions = await configure(opened, true);
     out2({ relay: "session", sessionId, cwd: cwd2 });
     const title = process.env.RELAY_TITLE?.trim();
     if (!resume && title && init.agentCapabilities?.sessionCapabilities?.title)
-      await ctx.request(methods.agent.session.setTitle, { sessionId, title }).catch(() => {
+      await ctx.request(methods2.agent.session.setTitle, { sessionId, title }).catch(() => {
       });
     const current = configOptions.find((o) => o.id === "model");
     if (current && "currentValue" in current && typeof current.currentValue === "string")
@@ -13257,12 +14940,12 @@ var connectV1 = async (shell) => {
       const r = await ctx.request("_session/steering", prompted(text)).catch((error2) => refused(text, error2));
       if (r === void 0) return;
       if (r.outcome === "injected") return void out2({ relay: "steered" });
-      if (r.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId }).catch(() => {
+      if (r.outcome === "startedNewTurn") await ctx.notify(methods2.agent.session.cancel, { sessionId }).catch(() => {
       });
       queue.push(text);
     });
     const steerByPrompt = async (text) => {
-      const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => refused(text, error2));
+      const r = await ctx.request(methods2.agent.session.prompt, prompted(text)).catch((error2) => refused(text, error2));
       if (r === void 0 || r.stopReason === "cancelled") return;
       out2({ relay: "steered" });
       if (spokeIdle) {
@@ -13285,7 +14968,7 @@ var connectV1 = async (shell) => {
         interrupt = interrupt === void 0 ? text : `${interrupt}
 
 ${text}`;
-        void ctx.notify(methods.agent.session.cancel, { sessionId });
+        void ctx.notify(methods2.agent.session.cancel, { sessionId });
       }
     });
     while (queue.length > 0 || steering.size > 0) {
@@ -13299,15 +14982,15 @@ ${text}`;
       busy = true;
       sentPrompt = true;
       spokeIdle = false;
-      const r = await ctx.request(methods.agent.session.prompt, prompted(text)).catch((error2) => failedPrompt(sessionId, error2));
+      const r = await ctx.request(methods2.agent.session.prompt, prompted(text)).catch((error2) => failedPrompt(sessionId, error2));
       busy = false;
       last2 = r;
       printEnded(sessionId, r);
       if (interrupt !== void 0) {
         out2({ relay: "interrupted" });
         if (reopens) {
-          await ctx.request(methods.agent.session.close, { sessionId }).catch((error2) => fail2(`could not stop the interrupted step: ${reason2(error2)}`));
-          const reopened = await ctx.request(methods.agent.session.resume, { sessionId, cwd: cwd2, mcpServers: [] }).catch((error2) => fail2(`could not reopen the session after an interrupt: ${reason2(error2)}`));
+          await ctx.request(methods2.agent.session.close, { sessionId }).catch((error2) => fail2(`could not stop the interrupted step: ${reason2(error2)}`));
+          const reopened = await ctx.request(methods2.agent.session.resume, { sessionId, cwd: cwd2, mcpServers: [] }).catch((error2) => fail2(`could not reopen the session after an interrupt: ${reason2(error2)}`));
           toV2.sessionOpened(sessionId, reopened);
           await configure(reopened, false);
         }
@@ -13321,6 +15004,287 @@ ${text}`;
     return last2;
   });
   return { stopReason: last?.stopReason ?? null };
+};
+
+// relay/src/client-v2.mts
+import { readFileSync } from "node:fs";
+var JSON_RPC_INTERNAL_ERROR2 = -32603;
+var REQUEST_CANCELLED = -32800;
+var V1_MISMATCH = "this harness answered ACP v1, but via expected v2";
+var pluginVersion = () => {
+  try {
+    const { version: version2 } = JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8"));
+    return typeof version2 === "string" ? version2 : "unknown";
+  } catch {
+    return "unknown";
+  }
+};
+var codeOf = (error2) => error2?.code;
+var asked = (request) => {
+  const subject = request.subject;
+  if (subject && RequestPermissionSubject.isToolCall(subject))
+    return { ...subject.toolCall, title: subject.toolCall.title ?? request.title };
+  if (subject && RequestPermissionSubject.isCommand(subject))
+    return { title: request.title, kind: "execute", rawInput: { command: subject.command } };
+  return { title: request.title };
+};
+var connectV2 = async (shell) => {
+  const { out: out2, fail: fail2, end: end2, reason: reason2, cwd: cwd2, prompt: prompt2, forget: forget2 } = shell;
+  let sessionId;
+  let sentPrompt = false;
+  let working = false;
+  let latest;
+  const inserted = /* @__PURE__ */ new Set();
+  let insertedBeforeLatest = /* @__PURE__ */ new Set();
+  let check = () => {
+  };
+  const inFlight = /* @__PURE__ */ new Set();
+  const cancelling = () => {
+    for (const sent of inFlight) sent.cancelled = true;
+  };
+  const raw = ndJsonStream2(shell.output, shell.input);
+  let spokeV1;
+  const stream = {
+    writable: raw.writable,
+    readable: raw.readable.pipeThrough(
+      new TransformStream({
+        transform(message, controller) {
+          if (spokeV1 === void 0 && "result" in message) {
+            const { result: result2 } = message;
+            const version2 = result2?.protocolVersion;
+            spokeV1 = typeof version2 === "number" && version2 < PROTOCOL_VERSION || result2?.info === void 0;
+          }
+          controller.enqueue(message);
+        }
+      })
+    )
+  };
+  const ended = await client({ name: "via" }).onRequest(methods.client.session.requestPermission, (ctx) => shell.ask(asked(ctx.params), ctx.params.options)).onRequest(
+    methods.client.elicitation.create,
+    (ctx) => shell.elicit(ctx.params, ctx.signal)
+  ).onNotification(methods.client.session.update, (ctx) => {
+    const notification = ctx.params;
+    out2(sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
+    const update = notification.update;
+    if (notification.sessionId !== sessionId) return;
+    if ((SessionUpdate.isUserMessage(update) || SessionUpdate.isUserMessageChunk(update)) && !inserted.has(update.messageId)) {
+      inserted.add(update.messageId);
+      latest = void 0;
+    }
+    if (!SessionUpdate.isStateUpdate(update)) return;
+    if (StateUpdate.isRunning(update) || StateUpdate.isRequiresAction(update)) {
+      working = true;
+      latest = void 0;
+    } else if (StateUpdate.isIdle(update) && working) {
+      working = false;
+      latest = update;
+      insertedBeforeLatest = new Set(inserted);
+      check();
+    }
+  }).connectWith(stream, async (ctx) => {
+    const init = await ctx.request(methods.agent.initialize, {
+      protocolVersion: PROTOCOL_VERSION,
+      info: { name: "via", version: pluginVersion() },
+      capabilities: { elicitation: { form: {}, url: {} } }
+    }).catch((error2) => {
+      if (spokeV1) return fail2(V1_MISMATCH);
+      throw error2;
+    });
+    const offered = init.capabilities?.session;
+    if (forget2) {
+      const how = offered?.archive ? "archived" : offered?.delete ? "deleted" : void 0;
+      if (how === void 0) return fail2("the agent offers no way to delete or archive a session");
+      const gone = await ctx.request(how === "archived" ? methods.agent.session.archive : methods.agent.session.delete, { sessionId: forget2 }).then(
+        () => false,
+        (error2) => {
+          if (codeOf(error2) === -32002) return true;
+          return fail2(`could not ${how === "archived" ? "archive" : "delete"} the session: ${reason2(error2)}`);
+        }
+      );
+      out2({ relay: "forgotten", sessionId: forget2, how: gone ? "gone" : how });
+      return shell.stop(0);
+    }
+    const resume = process.env.RELAY_SESSION;
+    sessionId = resume;
+    const opened = resume ? await ctx.request(methods.agent.session.resume, { sessionId: resume, cwd: cwd2, mcpServers: [] }).catch((error2) => {
+      const message = reason2(error2);
+      const data = JSON.stringify(error2?.data ?? "");
+      const lost = codeOf(error2) === -32002 || /not found/i.test(`${message} ${data}`);
+      if (!lost) return fail2(`could not resume the session: ${message}`);
+      out2({ relay: "session_lost", message });
+      return process.exit(1);
+    }) : await ctx.request(methods.agent.session.new, { cwd: cwd2, mcpServers: [] });
+    const id = resume ?? opened.sessionId;
+    sessionId = id;
+    shell.onCancel(async () => {
+      cancelling();
+      await ctx.notify(methods.agent.session.cancel, { sessionId: id });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    let close2 = async () => {
+    };
+    if (offered)
+      close2 = async () => {
+        await ctx.request(methods.agent.session.close, { sessionId: id }).catch(() => {
+        });
+      };
+    shell.onClose(() => close2());
+    const modeId = process.env.RELAY_AGENT_MODE;
+    let extra = {};
+    try {
+      extra = JSON.parse(process.env.RELAY_CONFIG || "{}");
+    } catch {
+      fail2("RELAY_CONFIG is not a JSON object");
+    }
+    const TUNING = ["model_config", "speed"];
+    const reserved = (o) => !TUNING.includes(String(o.category)) || o.configId === "mode" || o.configId === "model";
+    let options = {};
+    try {
+      options = JSON.parse(process.env.RELAY_OPTIONS || "{}");
+    } catch {
+      fail2("RELAY_OPTIONS is not a JSON object");
+    }
+    let configOptions = opened.configOptions ?? [];
+    const setMode = async (mode) => {
+      const option = configOptions.find((o) => o.category === "mode");
+      if (option === void 0) return fail2(`the agent refused mode ${mode}: it offers no mode option`);
+      const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId: id, configId: option.configId, type: "id", value: mode }).catch((error2) => fail2(`the agent refused mode ${mode}: ${reason2(error2)}`));
+      configOptions = set.configOptions ?? configOptions;
+    };
+    if (modeId) await setMode(modeId);
+    const model = process.env.RELAY_MODEL;
+    if (model) {
+      const set = await ctx.request(methods.agent.session.setConfigOption, { sessionId: id, configId: "model", type: "id", value: model }).catch((error2) => fail2(`the agent refused model ${model}: ${reason2(error2)}`));
+      configOptions = set.configOptions ?? configOptions;
+    }
+    const running = configOptions.find((o) => o.configId === "model");
+    const forModel = running && "currentValue" in running && typeof running.currentValue === "string" ? ` for ${running.currentValue}` : "";
+    const setOption = async (configId, value) => {
+      if (typeof value !== "string") fail2(`${configId} must be a string`);
+      const option = configOptions.find((o) => o.configId === configId);
+      if (option === void 0) return fail2(`the agent offers no ${configId} option${forModel}`);
+      if (SessionConfigOption.isSelect(option)) {
+        const values = option.options.flatMap((o) => "options" in o ? o.options : [o]).map((o) => o.value);
+        if (!values.includes(value)) fail2(`the agent offers ${configId} ${values.join(", ")}${forModel}, not ${String(value)}`);
+      }
+      const boolean3 = SessionConfigOption.isBoolean(option);
+      if (boolean3 && value !== "true" && value !== "false")
+        fail2(`the agent offers ${configId} true, false${forModel}, not ${String(value)}`);
+      const set = await ctx.request(
+        methods.agent.session.setConfigOption,
+        boolean3 ? { sessionId: id, configId, type: "boolean", value: value === "true" } : { sessionId: id, configId, type: "id", value }
+      ).catch((error2) => fail2(`the agent refused ${configId} ${String(value)}: ${reason2(error2)}`));
+      configOptions = set.configOptions ?? configOptions;
+    };
+    const settable = () => configOptions.filter((o) => !reserved(o)).map((o) => o.configId);
+    for (const [configId, value] of Object.entries(options)) {
+      const option = configOptions.find((o) => o.configId === configId);
+      if (option && reserved(option))
+        fail2(
+          `${configId} is not an option a config line sets: only ones that tune the model, ${settable().length > 0 ? `such as ${settable().join(", ")}` : "and the agent offers none"}. config: ${configId}= drops it.`
+        );
+      if (option === void 0) {
+        const title2 = `the agent offers no ${configId} option${forModel}, so this run goes without it; it offers ${settable().join(", ") || "none"}. config: ${configId}= drops it.`;
+        out2({ sessionId: id, update: { sessionUpdate: "notice", severity: "warning", title: title2 } });
+        continue;
+      }
+      await setOption(configId, value);
+    }
+    for (const [configId, value] of Object.entries(extra)) await setOption(configId, value);
+    if (modeId && Object.keys(options).length > 0) await setMode(modeId);
+    out2({ relay: "session", sessionId: id, cwd: cwd2 });
+    const title = process.env.RELAY_TITLE?.trim();
+    if (!resume && title && offered?.title)
+      await ctx.request(methods.agent.session.setTitle, { sessionId: id, title }).catch(() => {
+      });
+    const current = configOptions.find((o) => o.configId === "model");
+    if (current && "currentValue" in current && typeof current.currentValue === "string")
+      out2({ relay: "model", name: current.currentValue });
+    const images = offered?.prompt?.image != null;
+    const queue = [];
+    let interrupt;
+    let finishing = false;
+    let finish = () => {
+    };
+    const finished = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const failedPrompt = (error2) => {
+      const message = reason2(error2);
+      const code = codeOf(error2);
+      out2({
+        sessionId: id,
+        update: {
+          sessionUpdate: "state_update",
+          state: "idle",
+          stopReason: "error",
+          error: { code: typeof code === "number" ? code : JSON_RPC_INTERNAL_ERROR2, message }
+        }
+      });
+      return end2(message);
+    };
+    const send = (text) => {
+      out2({ relay: "steered" });
+      sentPrompt = true;
+      latest = void 0;
+      const sent = { cancelled: false };
+      inFlight.add(sent);
+      ctx.request(methods.agent.session.prompt, {
+        sessionId: id,
+        prompt: [{ type: "text", text }, ...images ? shell.attached(text) : []]
+      }).then(
+        ({ messageId }) => {
+          inFlight.delete(sent);
+          if (!insertedBeforeLatest.has(messageId)) latest = void 0;
+          check();
+        },
+        (error2) => {
+          inFlight.delete(sent);
+          if (!sent.cancelled || codeOf(error2) !== REQUEST_CANCELLED) return failedPrompt(error2);
+          check();
+        }
+      );
+    };
+    check = () => {
+      if (latest === void 0 || inFlight.size > 0) return;
+      if (interrupt !== void 0) {
+        const text = interrupt;
+        interrupt = void 0;
+        out2({ relay: "interrupted" });
+        return send(text);
+      }
+      const next = queue.shift();
+      if (next !== void 0) return send(next);
+      const last2 = latest;
+      check = () => {
+      };
+      finishing = true;
+      finish(last2);
+    };
+    send(prompt2);
+    shell.listen({
+      steer: (text) => {
+        if (finishing) return;
+        if (interrupt === void 0) send(text);
+        else queue.push(text);
+      },
+      interrupt: (text) => {
+        if (finishing) return;
+        interrupt = interrupt === void 0 ? text : `${interrupt}
+
+${text}`;
+        cancelling();
+        void ctx.notify(methods.agent.session.cancel, { sessionId: id });
+      }
+    });
+    const last = await finished;
+    await Promise.race([close2(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+    close2 = async () => {
+    };
+    return last;
+  });
+  const stopReason = ended?.stopReason ?? null;
+  return { stopReason: typeof stopReason === "string" ? stopReason : null, failed: stopReason === "error" };
 };
 
 // relay/src/relay.mts
@@ -13406,7 +15370,7 @@ function readThroughOneOpenNoLinkNoPipe(path, maxBytes) {
   try {
     fd = openSync(path, OPEN_NO_LINK_NO_PIPE);
     const stat = fstatSync(fd);
-    return stat.isFile() && stat.size <= maxBytes ? readFileSync(fd) : void 0;
+    return stat.isFile() && stat.size <= maxBytes ? readFileSync2(fd) : void 0;
   } catch {
     return void 0;
   } finally {
@@ -13454,7 +15418,7 @@ agent.on("exit", (code) => {
   process.exit(code ?? 1);
 });
 var RUN = `${process.pid}-${Date.now().toString(36)}`;
-var asked = /* @__PURE__ */ new Map();
+var asked2 = /* @__PURE__ */ new Map();
 var asks = 0;
 var questions = /* @__PURE__ */ new Map();
 var CANCEL = { action: "cancel" };
@@ -13494,7 +15458,10 @@ function savedUpdate(update) {
     return { ...update, content: saved(update.content) };
   if (SessionUpdate.isToolCallUpdate(update))
     return update.content ? { ...update, content: update.content.map((c) => ToolCallContent.isContent(c) ? { ...c, content: saved(c.content) } : c) } : update;
-  if (SessionUpdate.isSessionMessage(update)) return update.content ? { ...update, content: update.content.map(saved) } : update;
+  if (SessionUpdate.isToolCallContentChunk(update))
+    return ToolCallContent.isContent(update.content) ? { ...update, content: { ...update.content, content: saved(update.content.content) } } : update;
+  if (SessionUpdate.isSessionMessage(update) || SessionUpdate.isUserMessage(update) || SessionUpdate.isAgentMessage(update) || SessionUpdate.isAgentThought(update))
+    return update.content ? { ...update, content: update.content.map(saved) } : update;
   return update;
 }
 var closeQuestion = (id) => {
@@ -13550,7 +15517,7 @@ var listen = (handlers) => {
   if (inbox)
     setInterval(() => {
       if (!existsSync(inbox)) return;
-      const text = readFileSync(inbox, "utf8");
+      const text = readFileSync2(inbox, "utf8");
       const end2 = text.lastIndexOf("\n");
       if (end2 < offset) return;
       for (const raw of text.slice(offset, end2).split("\n")) {
@@ -13570,12 +15537,12 @@ var listen = (handlers) => {
           questions.get(value.question)?.(value.answer);
           questions.delete(value.question);
         } else if ("answer" in value) {
-          asked.get(value.answer)?.(value.optionId);
-          asked.delete(value.answer);
+          asked2.get(value.answer)?.(value.optionId);
+          asked2.delete(value.answer);
         } else {
-          for (const [id, answerIt] of asked) {
+          for (const [id, answerIt] of asked2) {
             answerIt(null);
-            asked.delete(id);
+            asked2.delete(id);
           }
           for (const id of [...questions.keys()]) closeQuestion(id);
           handlers.interrupt(value.interrupt);
@@ -13598,7 +15565,7 @@ var ask = (call, options) => {
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
   return new Promise(
-    (resolve) => asked.set(id, (optionId) => resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } }))
+    (resolve) => asked2.set(id, (optionId) => resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } }))
   );
 };
 var elicit = (request, signal) => {
@@ -13612,7 +15579,7 @@ var elicit = (request, signal) => {
     else signal.addEventListener("abort", () => closeQuestion(id), { once: true });
   });
 };
-var result = await connectV1({
+var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   input: Readable.toWeb(agent.stdout),
   output: Writable.toWeb(agent.stdin),
   prompt,
@@ -13638,4 +15605,4 @@ var result = await connectV1({
 out({ relay: "done", stopReason: result.stopReason });
 cancel = async () => {
 };
-await stop(0);
+await stop(result.failed ? 1 : 0);

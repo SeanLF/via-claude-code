@@ -13,6 +13,7 @@ import {
   startFakeModel,
   textResponse,
 } from './support/fake-model.mts'
+import { readByClaude } from './support/read-events.mts'
 import {
   alive,
   answer,
@@ -30,7 +31,6 @@ import {
   spoken,
   startRelay,
   stopReasons,
-  toolCallNotifications,
   toolCalls,
   updates,
 } from './support/relay-run.mts'
@@ -78,7 +78,7 @@ const box = (features: string[] = []) => {
       '',
     ].join('\n'),
   )
-  return { ...b, env: { HOME: b.home, CODEX_HOME: codexHome, CODEX_PATH: 'codex', RELAY_TITLE: 'Relay test' } }
+  return { ...b, env: { HOME: b.home, CODEX_HOME: codexHome, CODEX_PATH: 'codex', RELAY_TITLE: 'Relay test', RELAY_ACP: '2' } }
 }
 type Box = ReturnType<typeof box>
 
@@ -108,9 +108,10 @@ test('a scripted shell command arrives as a tool call with its output, and Codex
   assert.equal(call?.toolCallId, 'call_shell')
   assert.equal(call?.kind, 'execute')
   assert.equal(get(call, 'rawInput', 'command'), 'echo shell-ok')
-  const done = toolCallNotifications(run.events).find((n) => n.update.status === 'completed')
-  assert.equal(get(done, '_meta', 'terminal_output_delta', 'data'), 'shell-ok\n')
-  assert.equal(get(done, '_meta', 'terminal_exit', 'exit_code'), 0)
+  assert.deepEqual(
+    readByClaude(run.events).filter((norm) => norm.k === 'called'),
+    [{ k: 'called', id: 'call_shell', output: 'shell-ok', failed: false }],
+  )
   assert.equal(answer(run.events), 'ran it')
   const output = fake.requests[1]?.input?.find((i) => i.type === 'function_call_output' && i.call_id === 'call_shell')
   assert.match(JSON.stringify(output), /shell-ok/)
@@ -127,7 +128,7 @@ test('a follow-up resumes the session, and Codex sends the model the earlier tur
   const second = await codex(b, 'What did you reply?', { RELAY_SESSION: sessionId })
   assert.equal(second.status, 0, second.stderr)
   assert.equal(sessionOf(second.events), sessionId)
-  assert.deepEqual(spoken(second.events), { replayed: 'PONG', answered: 'You said PONG.' })
+  assert.deepEqual(spoken(second.events), { replayed: '', answered: 'You said PONG.' })
   assert.match(said(1, 'user').join(), /Reply with only the word PONG\./)
   assert.match(said(1, 'assistant').join(), /PONG/)
   assert.match(said(1, 'user').join(), /What did you reply\?/)
@@ -269,12 +270,16 @@ test('a shell command an interrupt leaves running ends with the run, leaving no 
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
   assert.equal(await run.exited, 0, run.stderr)
   assert.equal(alive(pid), false)
-  assert.deepEqual(stopReasons(run.events), ['cancelled', 'end_turn'])
+  assert.deepEqual(
+    stopReasons(run.events).filter((stop) => stop !== undefined),
+    ['cancelled', 'end_turn'],
+  )
+  assert.equal(relayEvent(run.events, 'done')?.stopReason, 'end_turn')
   assert.match(JSON.stringify(fake.requests.at(-1)?.input), /Stop\. Reply with only the word REDIRECTED\./)
   assert.equal(answer(run.events), 'REDIRECTED')
 })
 
-test('RELAY_DELETE has Codex archive the session, so resuming it afterwards is refused until it is unarchived', { skip }, async () => {
+test('RELAY_DELETE has Codex delete the session, so resuming it afterwards finds it lost', { skip }, async () => {
   const b = box()
   fake.enqueue(textResponse('PONG'))
   const first = await codex(b, 'Reply with only the word PONG.')
@@ -284,5 +289,6 @@ test('RELAY_DELETE has Codex archive the session, so resuming it afterwards is r
   assert.equal(deleted.status, 0, deleted.stderr)
   assert.deepEqual(relayEvent(deleted.events, 'forgotten'), { relay: 'forgotten', sessionId, how: 'deleted' })
   const again = await codex(b, 'What did you reply?', { RELAY_SESSION: sessionId })
-  assert.ok(relayEvent(again.events, 'error')?.message.includes(`is archived. Run \`codex unarchive ${sessionId}\``), again.stderr)
+  assert.equal(again.status, 1)
+  assert.deepEqual(relayEvent(again.events, 'session_lost'), { relay: 'session_lost', message: `Session not found: ${sessionId}` })
 })

@@ -228,6 +228,7 @@ test('a codex agent runs codex-acp behind the relay, with its prompt on stdin', 
     RELAY_INBOX: `${DATA}/inbox/codex-a1.jsonl`,
     RELAY_FILES: `${DATA}/files/codex-a1`,
     RELAY_STEER: 'steering',
+    RELAY_ACP: '2',
   })
 })
 
