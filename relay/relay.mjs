@@ -10682,6 +10682,32 @@ var tune = async (surface, options, extra) => {
 };
 
 // relay/src/session.mts
+var startupInfoOf = (opened) => {
+  if (typeof opened !== "object" || opened === null) return void 0;
+  const meta2 = opened._meta;
+  if (typeof meta2 !== "object" || meta2 === null) return void 0;
+  const piAcp = meta2.piAcp;
+  if (typeof piAcp !== "object" || piAcp === null) return void 0;
+  const startupInfo = piAcp.startupInfo;
+  return typeof startupInfo === "string" && startupInfo ? startupInfo : void 0;
+};
+var noteBanner = (banners, sessionId, opened) => {
+  const startupInfo = startupInfoOf(opened);
+  if (startupInfo) banners.set(sessionId, { text: startupInfo, seen: "" });
+};
+var dropBanner = (banners, notification) => {
+  const banner = banners.get(notification.sessionId);
+  const update = notification.update;
+  if (!banner || update.sessionUpdate !== "agent_message_chunk" || update.content.type !== "text") return false;
+  const seen = banner.seen + update.content.text;
+  if (!banner.text.startsWith(seen)) {
+    banners.delete(notification.sessionId);
+    return false;
+  }
+  if (seen === banner.text) banners.delete(notification.sessionId);
+  else banner.seen = seen;
+  return true;
+};
 var JSON_RPC_INTERNAL_ERROR = -32603;
 var SESSION_NOT_FOUND = -32002;
 var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -10961,6 +10987,7 @@ var printEnded = (run, sessionId, response) => {
 var onUpdate = (run, params) => {
   const { shell, turn } = run;
   const heard = params.update;
+  if (dropBanner(run.banners, params)) return;
   if (heard.sessionUpdate === "tool_call" || heard.sessionUpdate === "tool_call_update") shell.rememberToolCall(params.sessionId, heard);
   if (!turn.busy && heard.sessionUpdate === "agent_message_chunk") turn.spokeIdle = true;
   for (const notification of run.toV2.update(params))
@@ -11143,6 +11170,7 @@ var drive = async (run) => {
     () => ctx.request(methods.agent.session.new, { cwd: cwd2, mcpServers: [] })
   );
   const sessionId = resume ?? opened.sessionId;
+  noteBanner(run.banners, sessionId, opened);
   run.toV2.sessionOpened(sessionId, opened);
   shell.onCancel(async () => {
     await ctx.notify(methods.agent.session.cancel, { sessionId });
@@ -11179,7 +11207,7 @@ var drive = async (run) => {
   return settle2(chat);
 };
 var connectV1 = async (shell) => {
-  const base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false } };
+  const base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false }, banners: /* @__PURE__ */ new Map() };
   const last = await client({ name: "via" }).onRequest(
     methods.client.session.requestPermission,
     (ctx) => shell.ask({ ...ctx.params.toolCall, sessionId: ctx.params.sessionId }, ctx.params.options)

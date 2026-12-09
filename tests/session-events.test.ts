@@ -144,3 +144,27 @@ test("the relay reads each session's updates as that session alone would, the ro
     })
   }
 })
+
+test("pi-acp's whole-window terminal output replaces a command's earlier output and keeps the exit code the text itself reports", () => {
+  const parse = relayEvents('pi')
+  parse(JSON.stringify({ relay: 'session', sessionId: 'pi-a1', cwd: '/w' }))
+  parse(JSON.stringify({ relay: 'steered' }))
+  const update = (extra: Record<string, unknown>, _meta?: Record<string, unknown>) =>
+    parse(
+      JSON.stringify({
+        sessionId: 'pi-a1',
+        update: { sessionUpdate: 'tool_call_update', toolCallId: 'b', ...extra },
+        ...(_meta ? { _meta } : {}),
+      }),
+    )
+  update({ status: 'in_progress', kind: 'execute', title: 'seq 1 3000' })
+  update({ status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: 'early-window\n' } })
+  const shifted = `${Array.from({ length: 2000 }, (_, i) => `line${1002 + i}`).join('\n')}\n\n[Showing lines 1002-3001 of 3001…]\n\nCommand exited with code 3`
+  update({ status: 'in_progress' }, { terminal_output: { terminal_id: 'b', data: shifted } })
+  const done = update({ status: 'failed' }, { terminal_exit: { terminal_id: 'b', exit_code: 1, signal: null } })
+  const called = done.at(-1) as { output: string; failed: boolean }
+  expect(called.failed).toBe(true)
+  expect(called.output.endsWith('Command exited with code 3')).toBe(true)
+  expect(called.output.includes('early-window')).toBe(false)
+  expect(called.output.length).toBeLessThanOrEqual(2001)
+})

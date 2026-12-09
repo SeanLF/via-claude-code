@@ -277,6 +277,14 @@ test('the updates the relay prints are ACP v2: one upsert per tool call, plans a
   assert.notEqual(chunks[1]?.messageId, chunks[2]?.messageId)
 })
 
+test('a startup banner named in the session/new response does not reach the printed answer, though it arrives after steered', async () => {
+  const banner = 'pi v1.8.0\n---\n\n## Skills\n- write tests'
+  const run = await fake({ FAKE_BANNER: banner })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(outline(run.events), ['session', 'steered', 'running', 'idle', 'done'])
+  assert.equal(answer(run.events), 'PONG')
+})
+
 test('an interrupt leaves the session open for an agent that cannot resume one', async () => {
   const b = sandbox()
   const log = logFile()

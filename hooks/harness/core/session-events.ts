@@ -82,12 +82,9 @@ const chunkText = (state: SessionState, content: unknown) => {
 
 const speak = (state: SessionState, id: string, text: string): Norm[] => {
   if (!text) return []
-  const out: Norm[] = []
-  if (id !== state.speaking) {
-    state.speaking = id
-    out.push({ k: 'message' })
-  }
-  out.push({ k: 'text', t: text })
+  const fresh = id !== state.speaking
+  state.speaking = id
+  const out: Norm[] = [...(fresh ? [{ k: 'message' as const }] : []), { k: 'text', t: text }]
   return out
 }
 
@@ -171,10 +168,12 @@ const noteCall = (state: SessionState, id: string, update: Update<'tool_call_upd
 
 const noteOutput = (state: SessionState, id: string, update: Update<'tool_call_update'>, report: Record<string, unknown>) => {
   const delta = isRecord(report.terminal_output_delta) ? report.terminal_output_delta.data : undefined
-  if (typeof delta === 'string') state.printed.set(id, tail((state.printed.get(id) ?? '') + delta, 2000))
+  const whole = isRecord(report.terminal_output) ? report.terminal_output.data : undefined
+  if (typeof whole === 'string') state.printed.set(id, tail(whole, 2000))
+  else if (typeof delta === 'string') state.printed.set(id, tail((state.printed.get(id) ?? '') + delta, 2000))
   const raw = isRecord(update.rawOutput) ? (update.rawOutput as Record<string, unknown>).exit_code : undefined
   const exit = isRecord(report.terminal_exit) ? report.terminal_exit.exit_code : raw
-  if (typeof exit === 'number') state.exits.set(id, exit)
+  if (typeof exit === 'number' && !/exited with code -?\d+\.?$/.test((state.printed.get(id) ?? '').trim())) state.exits.set(id, exit)
 }
 
 const noteContent = (state: SessionState, id: string, call: Update<'tool_call_update'>, cwd: string) => {

@@ -83,10 +83,11 @@ export function expectPiSpawn(spawn: Spawn | undefined, root: string, choice: Pi
   const readOnly = choice.tools ? choice.tools.split(',').every((tool) => PI_READ_TOOLS.has(tool.trim())) : false
   expect(spawn?.argv).toEqual(['node', `${root}/relay/relay.mjs`, '--', 'node', PI_ENTRY])
   expect(spawn?.env).toEqual({
-    RELAY_POLICY: readOnly ? 'deny' : 'allow',
+    RELAY_POLICY: readOnly ? 'deny' : 'ask',
     RELAY_INBOX: `${DATA}/inbox/pi-a1.jsonl`,
     RELAY_STEER: 'steering',
     RELAY_FILES: `${DATA}/files/pi-a1`,
+    PI_SKIP_VERSION_CHECK: '1',
     ...(choice.session ? { RELAY_SESSION: choice.session } : {}),
     ...(choice.model ? { RELAY_MODEL: choice.model } : {}),
     ...(choice.thinking ? { RELAY_CONFIG: JSON.stringify({ thought_level: choice.thinking }) } : {}),

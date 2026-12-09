@@ -103,17 +103,18 @@ test('no tools line sets no wrapper env', async ($, on) => {
   expect(spawns[0]?.env?.PI_ACP_PI_COMMAND).toBeUndefined()
   expect(spawns[0]?.env?.VIA_PI_TOOLS).toBeUndefined()
   expect(spawns[0]?.env?.VIA_PI_NA).toBeUndefined()
+  expect(spawns[0]?.env?.PI_SKIP_VERSION_CHECK).toBe('1')
 })
 
-test('pi has no agent modes: read-only and plan deny, every other mode allows', () => {
+test('pi has no agent modes: read-only, plan and dontAsk deny, bypassPermissions allows, every other mode asks', () => {
   expect(PI.command).toEqual(['pi-acp'])
   expect(PI.steer).toBe('steering')
   expect(PI.thinking).toBe('thought_level')
-  expect(acpMode(PI, false, 'default')).toEqual({ policy: 'allow' })
-  expect(acpMode(PI, false, 'acceptEdits')).toEqual({ policy: 'allow' })
-  expect(acpMode(PI, false, 'auto')).toEqual({ policy: 'allow' })
+  expect(acpMode(PI, false, 'default')).toEqual({ policy: 'ask' })
+  expect(acpMode(PI, false, 'acceptEdits')).toEqual({ policy: 'ask' })
+  expect(acpMode(PI, false, 'auto')).toEqual({ policy: 'ask' })
   expect(acpMode(PI, false, 'bypassPermissions')).toEqual({ policy: 'allow' })
-  expect(acpMode(PI, false, 'dontAsk')).toEqual({ policy: 'allow' })
+  expect(acpMode(PI, false, 'dontAsk')).toEqual({ policy: 'deny' })
   expect(acpMode(PI, false, 'plan')).toEqual({ policy: 'deny' })
   expect(acpMode(PI, true, 'bypassPermissions')).toEqual({ policy: 'deny' })
 })
@@ -167,6 +168,24 @@ test('the session the relay reports is saved and resumed, without replaying its 
   expect(result.answer).toBe('again done\n\n— answered by pi, openrouter/kimi')
   expect(result.answer).not.toContain('OLD ANSWER')
   expect(chunks.some((c) => c.kind === 'text' && c.text.includes('Skills'))).toBe(false)
+})
+
+test('a pi record with a report but no session, as records from before sessions were stored are, resumes pi-a1', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = arrange(on, spawns)
+  store.seed('a1', { report: 'an old answer' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  expectPiSpawn(spawns[0], ROOT, { session: 'pi-a1' })
+})
+
+test('a new pi agent passes no session on its first turn', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  expectPiSpawn(spawns[0], ROOT)
+  expect(spawns[0]?.env?.RELAY_SESSION).toBeUndefined()
 })
 
 test("pi's command ends the step with a call to via's tool, and the turn ends with its answer", async ($, on) => {

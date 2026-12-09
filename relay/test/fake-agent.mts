@@ -55,7 +55,11 @@ await acp
   })
   .onRequest(acp.methods.agent.session.new, () => {
     if (process.env.FAKE_DELETE) log('new')
-    return process.env.FAKE_OPTIONS ? { sessionId: 's1', configOptions: OPTIONS } : { sessionId: 's1' }
+    return {
+      sessionId: 's1',
+      ...(process.env.FAKE_OPTIONS ? { configOptions: OPTIONS } : {}),
+      ...(process.env.FAKE_BANNER ? { _meta: { piAcp: { startupInfo: process.env.FAKE_BANNER } } } : {}),
+    }
   })
   .onRequest(acp.methods.agent.session.delete, (ctx) => {
     log(`delete ${ctx.params.sessionId}`)
@@ -105,6 +109,16 @@ await acp
         release = resolve
       })
       return { stopReason: 'cancelled', usage: CANCELLED_USAGE }
+    }
+    if (process.env.FAKE_BANNER) {
+      const say = (text: string) =>
+        ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's1',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+        })
+      await say(process.env.FAKE_BANNER)
+      await say('PONG')
+      return { stopReason: 'end_turn' }
     }
     if (process.env.FAKE_SUBAGENT === '1') {
       const say = (update: acp.SessionUpdate) => ctx.client.notify(acp.methods.client.session.update, { sessionId: 's1', update })

@@ -12,7 +12,7 @@ import {
   type Wanted,
 } from './options.mts'
 import type { Driver, Shell } from './relay.mts'
-import { forgetSession, openSession, pause, rpcCode } from './session.mts'
+import { type Banners, dropBanner, forgetSession, noteBanner, openSession, pause, rpcCode } from './session.mts'
 import { type Translator, translator } from './v1.mts'
 
 const CAPABILITIES: acp.ClientCapabilities = {
@@ -25,7 +25,7 @@ const CAPABILITIES: acp.ClientCapabilities = {
 }
 
 type Turn = { busy: boolean; sentPrompt: boolean; spokeIdle: boolean }
-type Base = { readonly shell: Shell; readonly toV2: Translator; readonly turn: Turn }
+type Base = { readonly shell: Shell; readonly toV2: Translator; readonly turn: Turn; readonly banners: Banners }
 type Run = Base & { readonly ctx: acp.ClientContext }
 type Link = { readonly ctx: acp.ClientContext; readonly shell: Shell; readonly sessionId: string }
 type Opened = { configOptions?: acp.SessionConfigOption[] | null }
@@ -58,6 +58,7 @@ const printEnded = (run: Base, sessionId: string, response: acp.PromptResponse):
 const onUpdate = (run: Base, params: acp.SessionNotification): void => {
   const { shell, turn } = run
   const heard = params.update
+  if (dropBanner(run.banners, params)) return
   if (heard.sessionUpdate === 'tool_call' || heard.sessionUpdate === 'tool_call_update') shell.rememberToolCall(params.sessionId, heard)
   if (!turn.busy && heard.sessionUpdate === 'agent_message_chunk') turn.spokeIdle = true
   for (const notification of run.toV2.update(params))
@@ -272,6 +273,7 @@ const drive = async (run: Run): Promise<acp.PromptResponse | undefined> => {
     () => ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] }),
   )
   const sessionId = resume ?? (opened as acp.NewSessionResponse).sessionId
+  noteBanner(run.banners, sessionId, opened)
   run.toV2.sessionOpened(sessionId, opened)
   shell.onCancel(async () => {
     await ctx.notify(acp.methods.agent.session.cancel, { sessionId })
@@ -310,7 +312,7 @@ const drive = async (run: Run): Promise<acp.PromptResponse | undefined> => {
 }
 
 export const connectV1: Driver = async (shell) => {
-  const base: Base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false } }
+  const base: Base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false }, banners: new Map() }
   const last = await acp
     .client({ name: 'via' })
     .onRequest(acp.methods.client.session.requestPermission, (ctx) =>

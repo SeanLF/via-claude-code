@@ -1,4 +1,37 @@
+import type * as acp from '@agentclientprotocol/sdk/unstable'
 import type { Shell } from './relay.mts'
+
+export type Banner = { readonly text: string; seen: string }
+export type Banners = Map<string, Banner>
+
+const startupInfoOf = (opened: unknown): string | undefined => {
+  if (typeof opened !== 'object' || opened === null) return undefined
+  const meta = (opened as { _meta?: unknown })._meta
+  if (typeof meta !== 'object' || meta === null) return undefined
+  const piAcp = (meta as { piAcp?: unknown }).piAcp
+  if (typeof piAcp !== 'object' || piAcp === null) return undefined
+  const startupInfo = (piAcp as { startupInfo?: unknown }).startupInfo
+  return typeof startupInfo === 'string' && startupInfo ? startupInfo : undefined
+}
+
+export const noteBanner = (banners: Banners, sessionId: string, opened: unknown): void => {
+  const startupInfo = startupInfoOf(opened)
+  if (startupInfo) banners.set(sessionId, { text: startupInfo, seen: '' })
+}
+
+export const dropBanner = (banners: Banners, notification: acp.SessionNotification): boolean => {
+  const banner = banners.get(notification.sessionId)
+  const update = notification.update
+  if (!banner || update.sessionUpdate !== 'agent_message_chunk' || update.content.type !== 'text') return false
+  const seen = banner.seen + update.content.text
+  if (!banner.text.startsWith(seen)) {
+    banners.delete(notification.sessionId)
+    return false
+  }
+  if (seen === banner.text) banners.delete(notification.sessionId)
+  else banner.seen = seen
+  return true
+}
 
 const JSON_RPC_INTERNAL_ERROR = -32603
 const SESSION_NOT_FOUND = -32002

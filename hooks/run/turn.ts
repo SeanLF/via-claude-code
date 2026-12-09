@@ -226,6 +226,9 @@ async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise
     : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${anywayOf(record)}`
 }
 
+const resumedSession = (record: AgentRecord, adapter: Adapter, agentId: string) =>
+  record.session ?? (record.report !== undefined ? adapter.sessionOf?.(agentId) : undefined)
+
 async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<TurnStepChunk, TurnStepResult | Job> {
   const { w, e, agentId, adapter, record } = turned
   const forgottenText = `This agent was forgotten in another Claude Code session, so its ${adapter.name} session is gone. Start a new agent.`
@@ -246,7 +249,8 @@ async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<Tur
   }
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
   if (typeof ready === 'string') return yield* finish(turned, $, turn, ready)
-  await updateRecord(w, $, agentId, { report: '', handedBack: false })
+  const resumed = resumedSession(record, adapter, agentId)
+  await updateRecord(w, $, agentId, { session: resumed, report: '', handedBack: false })
   if (record.forgotten) return yield* finish(turned, $, turn, forgottenText)
   const mode = record.mode as Mode
   return startJob(e.turnId, (signal) =>

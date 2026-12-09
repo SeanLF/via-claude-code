@@ -15,10 +15,10 @@ export const PI: AcpSpec = {
   modes: {
     readOnly: { policy: 'deny' },
     bypassPermissions: { policy: 'allow' },
-    dontAsk: { policy: 'allow' },
-    default: { policy: 'allow' },
-    acceptEdits: { policy: 'allow' },
-    auto: { policy: 'allow' },
+    dontAsk: { policy: 'deny' },
+    default: { policy: 'ask' },
+    acceptEdits: { policy: 'ask' },
+    auto: { policy: 'ask' },
   },
 }
 
@@ -74,15 +74,16 @@ export const pi = {
       model: choice.model,
       thinking: choice.thinking,
       command: ['node', installed],
-      ...(choice.tools
-        ? {
-            env: {
+      env: {
+        PI_SKIP_VERSION_CHECK: '1',
+        ...(choice.tools
+          ? {
               PI_ACP_PI_COMMAND: `${root}/relay/pi-tools.sh`,
               VIA_PI_TOOLS: choice.tools,
               ...(readsOnly(choice.tools) ? { VIA_PI_NA: '1' } : {}),
-            },
-          }
-        : {}),
+            }
+          : {}),
+      },
     })
   },
   sessionOf: (agentId) => `pi-${agentId}`,

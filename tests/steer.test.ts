@@ -219,7 +219,7 @@ test('an inbox that cannot be written means no steering, not a failed run', asyn
   arrange(on, spawns, split(lines), 0, [], 'reject')
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await run($)
-  expect(spawns[0]?.env).toEqual({ RELAY_POLICY: 'allow' })
+  expect(spawns[0]?.env).toEqual({ RELAY_POLICY: 'ask', PI_SKIP_VERSION_CHECK: '1' })
   expect(result.answer.endsWith('all done\n\n— answered by pi, openrouter/kimi')).toBe(true)
 })
 
