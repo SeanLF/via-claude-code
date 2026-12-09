@@ -15038,6 +15038,7 @@ var connectV2 = async (shell) => {
   let insertedBeforeLatest = /* @__PURE__ */ new Set();
   let check = () => {
   };
+  const cancellable = { terminal: /* @__PURE__ */ new Set(), toolCall: /* @__PURE__ */ new Set() };
   const inFlight = /* @__PURE__ */ new Set();
   const cancelling = () => {
     for (const sent of inFlight) sent.cancelled = true;
@@ -15070,6 +15071,14 @@ var connectV2 = async (shell) => {
     if ((SessionUpdate.isUserMessage(update) || SessionUpdate.isUserMessageChunk(update)) && !inserted.has(update.messageId)) {
       inserted.add(update.messageId);
       latest = void 0;
+    }
+    if (SessionUpdate.isTerminalUpdate(update) && update.capabilities !== void 0) {
+      if (update.capabilities?.cancel) cancellable.terminal.add(update.terminalId);
+      else cancellable.terminal.delete(update.terminalId);
+    }
+    if (SessionUpdate.isToolCallUpdate(update) && update.capabilities !== void 0) {
+      if (update.capabilities?.cancel) cancellable.toolCall.add(update.toolCallId);
+      else cancellable.toolCall.delete(update.toolCallId);
     }
     if (!SessionUpdate.isStateUpdate(update)) return;
     if (StateUpdate.isRunning(update) || StateUpdate.isRequiresAction(update)) {
@@ -15204,6 +15213,7 @@ var connectV2 = async (shell) => {
     const queue = [];
     let interrupt;
     let finishing = false;
+    let settling = false;
     let finish = () => {
     };
     const finished = new Promise((resolve) => {
@@ -15248,10 +15258,24 @@ var connectV2 = async (shell) => {
     check = () => {
       if (latest === void 0 || inFlight.size > 0) return;
       if (interrupt !== void 0) {
-        const text = interrupt;
-        interrupt = void 0;
-        out2({ relay: "interrupted" });
-        return send(text);
+        if (settling) return;
+        settling = true;
+        const cancels = (latest.background ?? []).flatMap((work) => {
+          if (BackgroundWork.isTerminal(work) && cancellable.terminal.has(work.terminalId))
+            return [ctx.request(methods.agent.terminal.cancel, { sessionId: id, terminalId: work.terminalId })];
+          if (BackgroundWork.isToolCall(work) && cancellable.toolCall.has(work.toolCallId))
+            return [ctx.request(methods.agent.toolCall.cancel, { sessionId: id, toolCallId: work.toolCallId })];
+          return [];
+        });
+        void Promise.race([Promise.allSettled(cancels), new Promise((resolve) => setTimeout(resolve, 2e3))]).then(() => {
+          settling = false;
+          const text = interrupt;
+          interrupt = void 0;
+          if (text === void 0) return;
+          out2({ relay: "interrupted" });
+          send(text);
+        });
+        return;
       }
       const next = queue.shift();
       if (next !== void 0) return send(next);

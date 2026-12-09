@@ -35,6 +35,7 @@ export const connectV2: Driver = async (shell) => {
   const inserted = new Set<string>()
   let insertedBeforeLatest = new Set<string>()
   let check = () => {}
+  const cancellable = { terminal: new Set<string>(), toolCall: new Set<string>() }
   const inFlight = new Set<{ cancelled: boolean }>()
   const cancelling = () => {
     for (const sent of inFlight) sent.cancelled = true
@@ -73,6 +74,14 @@ export const connectV2: Driver = async (shell) => {
       if ((acp.SessionUpdate.isUserMessage(update) || acp.SessionUpdate.isUserMessageChunk(update)) && !inserted.has(update.messageId)) {
         inserted.add(update.messageId)
         latest = undefined
+      }
+      if (acp.SessionUpdate.isTerminalUpdate(update) && update.capabilities !== undefined) {
+        if (update.capabilities?.cancel) cancellable.terminal.add(update.terminalId)
+        else cancellable.terminal.delete(update.terminalId)
+      }
+      if (acp.SessionUpdate.isToolCallUpdate(update) && update.capabilities !== undefined) {
+        if (update.capabilities?.cancel) cancellable.toolCall.add(update.toolCallId)
+        else cancellable.toolCall.delete(update.toolCallId)
       }
       if (!acp.SessionUpdate.isStateUpdate(update)) return
       if (acp.StateUpdate.isRunning(update) || acp.StateUpdate.isRequiresAction(update)) {
@@ -224,6 +233,7 @@ export const connectV2: Driver = async (shell) => {
       const queue: string[] = []
       let interrupt: string | undefined
       let finishing = false
+      let settling = false
       let finish: (idle: acp.IdleStateUpdate) => void = () => {}
       const finished = new Promise<acp.IdleStateUpdate>((resolve) => {
         finish = resolve
@@ -269,10 +279,24 @@ export const connectV2: Driver = async (shell) => {
       check = () => {
         if (latest === undefined || inFlight.size > 0) return
         if (interrupt !== undefined) {
-          const text = interrupt
-          interrupt = undefined
-          out({ relay: 'interrupted' })
-          return send(text)
+          if (settling) return
+          settling = true
+          const cancels = (latest.background ?? []).flatMap((work) => {
+            if (acp.BackgroundWork.isTerminal(work) && cancellable.terminal.has(work.terminalId))
+              return [ctx.request(acp.methods.agent.terminal.cancel, { sessionId: id, terminalId: work.terminalId })]
+            if (acp.BackgroundWork.isToolCall(work) && cancellable.toolCall.has(work.toolCallId))
+              return [ctx.request(acp.methods.agent.toolCall.cancel, { sessionId: id, toolCallId: work.toolCallId })]
+            return []
+          })
+          void Promise.race([Promise.allSettled(cancels), new Promise((resolve) => setTimeout(resolve, 2000))]).then(() => {
+            settling = false
+            const text = interrupt
+            interrupt = undefined
+            if (text === undefined) return
+            out({ relay: 'interrupted' })
+            send(text)
+          })
+          return
         }
         const next = queue.shift()
         if (next !== undefined) return send(next)

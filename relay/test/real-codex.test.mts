@@ -268,8 +268,9 @@ test('a shell command an interrupt leaves running ends with the run, leaving no 
   const b = box()
   const { run, pid } = await sleepingRun(b, 41.7, { RELAY_INBOX: b.inbox })
   send(b.inbox, { interrupt: 'Stop. Reply with only the word REDIRECTED.' })
-  assert.equal(await run.exited, 0, run.stderr)
+  await run.until((line) => get(line, 'relay') === 'interrupted')
   assert.equal(alive(pid), false)
+  assert.equal(await run.exited, 0, run.stderr)
   assert.deepEqual(
     stopReasons(run.events).filter((stop) => stop !== undefined),
     ['cancelled', 'end_turn'],

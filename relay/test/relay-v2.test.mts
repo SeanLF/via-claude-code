@@ -174,6 +174,52 @@ test("an interrupt cancels the turn; after its idle, with its usage, the relay s
   )
 })
 
+test('an interrupt cancels the terminals and tool calls the cancelled idle lists as cancellable, before it says interrupted', async () => {
+  const b = sandbox()
+  const log = join(b.root, 'log')
+  const run = startRelay({
+    agent: v2Agent,
+    prompt: 'hi',
+    cwd: b.work,
+    env: { RELAY_ACP: '2', FAKE_TURN: 'background', FAKE_LOG: log, RELAY_INBOX: b.inbox },
+  })
+  await run.until((line) => answer([line]) === 'holding')
+  send(b.inbox, { interrupt: 'stop' })
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.deepEqual(logged(log).slice(1), [
+    'new',
+    'prompt hi',
+    'cancel',
+    'terminal/cancel t-cancel',
+    'tool_call/cancel c-cancel',
+    'prompt stop',
+    'close',
+  ])
+  const lines = run.events.map((event) => String(get(event, 'update', 'title') ?? get(event, 'relay')))
+  assert.deepEqual(
+    lines.slice(lines.indexOf('stopping t-cancel')).filter((line) => /^(stopping |interrupted|steered|done)/.test(line)),
+    ['stopping t-cancel', 'stopping c-cancel', 'interrupted', 'steered', 'done'],
+  )
+})
+
+test('an interrupt whose cancels the agent never answers still says interrupted and sends its text', async () => {
+  const b = sandbox()
+  const log = join(b.root, 'log')
+  const run = startRelay({
+    agent: v2Agent,
+    prompt: 'hi',
+    cwd: b.work,
+    env: { RELAY_ACP: '2', FAKE_TURN: 'background', FAKE_CANCEL: 'hang', FAKE_LOG: log, RELAY_INBOX: b.inbox },
+  })
+  await run.until((line) => answer([line]) === 'holding')
+  send(b.inbox, { interrupt: 'stop' })
+  await run.until((line) => get(line, 'relay') === 'interrupted')
+  await run.until((line) => get(line, 'relay') === 'done')
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.ok(logged(log).includes('terminal/cancel t-cancel'))
+  assert.ok(logged(log).includes('prompt stop'))
+})
+
 test('an idle repeated with nothing new since the last one ends nothing: the run waits for the turn it sent', async () => {
   const events = await interrupted({ FAKE_REPEAT: '1' })
   assert.deepEqual(outline(events), ['session', 'steered', 'running', 'idle', 'interrupted', 'steered', 'idle', 'running', 'idle', 'done'])

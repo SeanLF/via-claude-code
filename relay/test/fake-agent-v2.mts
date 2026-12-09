@@ -134,6 +134,24 @@ await acp
     log('cancel')
     cancels.emit('cancel')
   })
+  .onRequest(acp.methods.agent.terminal.cancel, async (ctx) => {
+    log(`terminal/cancel ${ctx.params.terminalId}`)
+    if (process.env.FAKE_CANCEL === 'hang') await new Promise<never>(() => {})
+    await ctx.client.notify(acp.methods.client.session.update, {
+      sessionId: SESSION,
+      update: { sessionUpdate: 'notice', severity: 'info', title: `stopping ${ctx.params.terminalId}` },
+    })
+    return {}
+  })
+  .onRequest(acp.methods.agent.toolCall.cancel, async (ctx) => {
+    log(`tool_call/cancel ${ctx.params.toolCallId}`)
+    if (process.env.FAKE_CANCEL === 'hang') await new Promise<never>(() => {})
+    await ctx.client.notify(acp.methods.client.session.update, {
+      sessionId: SESSION,
+      update: { sessionUpdate: 'notice', severity: 'info', title: `stopping ${ctx.params.toolCallId}` },
+    })
+    return {}
+  })
   .onRequest(acp.methods.agent.session.prompt, async (ctx) => {
     const text = textOf(ctx.params.prompt)
     const messageId = `m${++messages}`
@@ -179,6 +197,26 @@ await acp
         await once(cancels, 'cancel')
         hanging = false
         await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+        return
+      }
+      if (turn === 'background' && messages === 1) {
+        await say({ sessionUpdate: 'terminal_update', terminalId: 't-cancel', capabilities: { cancel: {} } })
+        await say({ sessionUpdate: 'terminal_update', terminalId: 't-fixed', capabilities: { cancel: {} } })
+        await say({ sessionUpdate: 'terminal_update', terminalId: 't-fixed', capabilities: {} })
+        await say({ sessionUpdate: 'tool_call_update', toolCallId: 'c-cancel', capabilities: { cancel: {} } })
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'holding' } })
+        await once(cancels, 'cancel')
+        await say({
+          sessionUpdate: 'state_update',
+          state: 'idle',
+          stopReason: 'cancelled',
+          usage: USAGE,
+          background: [
+            { type: 'terminal', terminalId: 't-cancel' },
+            { type: 'terminal', terminalId: 't-fixed' },
+            { type: 'tool_call', toolCallId: 'c-cancel' },
+          ],
+        })
         return
       }
       if (turn === 'defer' && messages === 1) {
