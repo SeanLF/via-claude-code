@@ -38,6 +38,7 @@ Inside out. Each imports only the layers above it: `pnpm lint` (`noRestrictedImp
 - TypeScript, type-checked with the code (CI too); fixtures typed against the ACP SDK.
 - A test waits on the event it needs: a model request, a line the relay prints, a notification, a file the command under test writes in one step. Never on time. Each wait fails when the process it waits on ends. The only timers are backstops that end a hung run: `relay/test/support/backstop.mts`, a spawned process's `timeout`, a test's `timeout`.
 - A test checks behaviour where it crosses a boundary: what the relay prints, what a harness or model receives, what Claude reads. Not internal shapes.
+- A pure function of the core is a boundary too: its tests state properties of what it returns over seeded random inputs, never its fields (`tests/reading.test.ts`), and each property fails on a mutation of the function.
 - A new test fails without the change it covers. Show it before committing.
 - No tokens and nothing of yours: the fake agent, the fake model and an empty HOME, no network beyond localhost. What only a real model can show goes in an eval (`evals/`, `pnpm eval`), with a cost cap.
 - A version a test depends on lives where Dependabot bumps it.
