@@ -1,4 +1,5 @@
 import type { EngineInterface, TurnStepChunk, TurnStepResult, TurnUsage } from 'claude-code'
+import { each } from './core/writer'
 
 export const HANDBACK_TOOL = 'SubagentHandback'
 
@@ -15,7 +16,7 @@ export async function* respond(
   answer: string,
   toolUses: TurnStepResult['toolUses'] = [],
 ): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-  yield* chunks
+  yield* each(chunks)
   const stop = chunks.at(-1)
   return {
     turnId: e.turnId,

@@ -69,4 +69,8 @@ export class StepWriter {
 
 const PLAN_MARKS: Record<string, string> = { pending: '☐', in_progress: '◐', completed: '☑' }
 
+export function* each<T>(items: readonly T[]): Generator<T> {
+  for (const item of items) yield item
+}
+
 export const answeredBy = (who: string, by?: string) => `— answered by ${who}${by ? `, ${by}` : ''}`

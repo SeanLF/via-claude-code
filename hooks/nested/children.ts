@@ -1,6 +1,6 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
 import type { Mark } from '../run/core/steps'
-import { answeredBy, StepWriter } from '../run/core/writer'
+import { answeredBy, each, StepWriter } from '../run/core/writer'
 import { deliver, respond } from '../run/handback'
 import { type Channel, type Children, spawnMark } from './core/children'
 
@@ -37,11 +37,11 @@ function* relay(w: Children, writer: StepWriter, item: Exclude<Item, Ended>, not
     const grand = w.channels.get(item.child)
     writer.boundary()
     if (grand) yield spawnMark(grand)
-  } else if (item.k === 'told') yield* writer.told(item.t)
+  } else if (item.k === 'told') yield* each(writer.told(item.t))
   else if (item.k === 'message') writer.message()
   else if (item.k === 'text') yield writer.text(item.t)
   else if (item.k === 'thinking') yield writer.thinking(item.t)
-  else if (item.k === 'plan') yield* writer.plan(item.entries, null)
+  else if (item.k === 'plan') yield* each(writer.plan(item.entries, null))
   else if (item.k === 'call')
     yield writer.call(item.id, { kind: item.kind, title: item.title, ...(item.path ? { path: item.path } : {}) }, null)
   else if (item.k === 'called') yield { kind: 'call-end', id: item.id, output: item.output, failed: item.failed }
