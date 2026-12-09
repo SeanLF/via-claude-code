@@ -5,7 +5,7 @@ export type Policy = 'allow' | 'deny' | 'ask'
 
 const relayArgv = (root: string, agent: readonly string[]) => ['node', `${root}/relay/relay.mjs`, '--', ...agent]
 
-function relayEnv(c: {
+function relayEnv(config: {
   acp?: 2
   inbox?: string
   files?: string
@@ -18,15 +18,15 @@ function relayEnv(c: {
   options?: Readonly<Record<string, string>>
 }) {
   return {
-    RELAY_POLICY: c.policy,
-    ...(c.acp === 2 ? { RELAY_ACP: '2' } : {}),
-    ...(c.inbox ? { RELAY_INBOX: c.inbox, RELAY_STEER: c.steer } : {}),
-    ...(c.files ? { RELAY_FILES: c.files } : {}),
-    ...(c.session ? { RELAY_SESSION: c.session } : {}),
-    ...(c.model ? { RELAY_MODEL: c.model } : {}),
-    ...(c.agentMode ? { RELAY_AGENT_MODE: c.agentMode } : {}),
-    ...(c.config && Object.keys(c.config).length > 0 ? { RELAY_CONFIG: JSON.stringify(c.config) } : {}),
-    ...(c.options && Object.keys(c.options).length > 0 ? { RELAY_OPTIONS: JSON.stringify(c.options) } : {}),
+    RELAY_POLICY: config.policy,
+    ...(config.acp === 2 ? { RELAY_ACP: '2' } : {}),
+    ...(config.inbox ? { RELAY_INBOX: config.inbox, RELAY_STEER: config.steer } : {}),
+    ...(config.files ? { RELAY_FILES: config.files } : {}),
+    ...(config.session ? { RELAY_SESSION: config.session } : {}),
+    ...(config.model ? { RELAY_MODEL: config.model } : {}),
+    ...(config.agentMode ? { RELAY_AGENT_MODE: config.agentMode } : {}),
+    ...(config.config && Object.keys(config.config).length > 0 ? { RELAY_CONFIG: JSON.stringify(config.config) } : {}),
+    ...(config.options && Object.keys(config.options).length > 0 ? { RELAY_OPTIONS: JSON.stringify(config.options) } : {}),
   }
 }
 

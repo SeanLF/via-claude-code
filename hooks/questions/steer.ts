@@ -65,22 +65,23 @@ export function undeliveredNotice(inbox: Inbox | undefined, steered: number, nam
 
 type SendHook = MatchedHook<'tool.call', { tool: 'SendMessage' }>
 
-async function recipient(w: World, $: Pick<EngineInterface, 'agent'>, to: string | undefined, message: string | undefined) {
+async function recipient(world: World, $: Pick<EngineInterface, 'agent'>, to: string | undefined, message: string | undefined) {
   if (to === undefined || message === undefined) return undefined
-  if (w.inboxes.has(to)) return to
+  if (world.inboxes.has(to)) return to
   const named = (await $.agent.list()).find((a) => a.name === to)
-  return named !== undefined && w.inboxes.has(named.id) ? named.id : undefined
+  return named !== undefined && world.inboxes.has(named.id) ? named.id : undefined
 }
 
-export async function sendMessage(w: World, $: Parameters<SendHook>[0], e: Parameters<SendHook>[1], next: Parameters<SendHook>[2]) {
-  const to = typeof e.to === 'string' ? e.to : undefined
-  const message = typeof e.message === 'string' ? e.message : undefined
-  const agentId = await recipient(w, $, to, message)
-  const inbox = agentId === undefined ? undefined : w.inboxes.get(agentId)
-  if (agentId === undefined || inbox === undefined || message === undefined || e.notify_when_idle) return next(e)
-  const handed = w.handed.get(agentId)?.[0]
-  if (handed !== undefined && handed.inbox !== inbox) w.handed.delete(agentId)
-  else if (handed?.sent && e.agentId === undefined && !INTERRUPT.test(message)) return answerHanded($, { w, agentId, h: handed, message })
+export async function sendMessage(world: World, $: Parameters<SendHook>[0], event: Parameters<SendHook>[1], next: Parameters<SendHook>[2]) {
+  const to = typeof event.to === 'string' ? event.to : undefined
+  const message = typeof event.message === 'string' ? event.message : undefined
+  const agentId = await recipient(world, $, to, message)
+  const inbox = agentId === undefined ? undefined : world.inboxes.get(agentId)
+  if (agentId === undefined || inbox === undefined || message === undefined || event.notify_when_idle) return next(event)
+  const handed = world.handed.get(agentId)?.[0]
+  if (handed !== undefined && handed.inbox !== inbox) world.handed.delete(agentId)
+  else if (handed?.sent && event.agentId === undefined && !INTERRUPT.test(message))
+    return answerHanded($, { w: world, agentId, h: handed, message })
   const interrupted = await steer($, inbox, message)
   return { result: { success: true, message: interrupted ? interruptDelivered(inbox.name) : steerDelivered(inbox.name) } }
 }
@@ -147,8 +148,8 @@ export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, o: Asker)
 
 type Answered = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox; line: InboxLine }
 
-async function answered($: Pick<EngineInterface, 'fs'>, o: Answered) {
-  const { inboxes, agentId, inbox, line } = o
+async function answered($: Pick<EngineInterface, 'fs'>, answer: Answered) {
+  const { inboxes, agentId, inbox, line } = answer
   if (inboxes.get(agentId) !== inbox) return
   inbox.lines = [...inbox.lines, JSON.stringify(line)]
   await $.fs.write(inbox.path, inbox.lines.map((l) => `${l}\n`).join('')).catch(() => {})
@@ -183,17 +184,17 @@ async function awayAfter($: Pick<EngineInterface, 'settings'>): Promise<number |
 
 type AskHook = MatchedHook<'tool.call', { tool: 'AskUserQuestion' }>
 export async function showQuestions(
-  w: Asking,
+  world: Asking,
   $: Pick<EngineInterface, 'settings' | 'viaQuestions'>,
-  e: Parameters<AskHook>[1],
+  event: Parameters<AskHook>[1],
   next: Parameters<AskHook>[2],
 ) {
-  const first = (e.questions as readonly { question?: unknown }[] | undefined)?.[0]?.question
-  const pending = [...w.asking.values()].find((p) => !p.taken && p.questions[0]?.question === first)
-  if (pending === undefined) return next(e)
+  const first = (event.questions as readonly { question?: unknown }[] | undefined)?.[0]?.question
+  const pending = [...world.asking.values()].find((p) => !p.taken && p.questions[0]?.question === first)
+  if (pending === undefined) return next(event)
   pending.taken = true
   const ms = await awayAfter($)
-  const asked = next({ ...e, questions: pending.questions })
+  const asked = next({ ...event, questions: pending.questions })
   asked.catch(() => {})
   const stopped = new Promise<'stopped'>((resolve) => {
     if (pending.stop.aborted) resolve('stopped')
@@ -235,12 +236,12 @@ type Ref = NonNullable<ReturnType<World['calls']['get']>>
 type Answering = Pick<World, 'calls' | 'inboxes' | 'jobs' | 'handed' | 'records'> & Asking
 type Form = (question: Question) => Promise<{ result?: unknown } | { deny: string }>
 
-function callOf(w: Answering, toolUseId: string) {
-  const ref = w.calls.get(toolUseId)
-  w.calls.delete(toolUseId)
-  const inbox = ref === undefined ? undefined : w.inboxes.get(ref.agentId)
-  const harness = (ref && w.records.get(ref.agentId)?.harness) || inbox?.name || 'harness'
-  const offer = ref !== undefined && inbox !== undefined && w.background.has(ref.agentId) && w.jobs.has(ref.agentId)
+function callOf(world: Answering, toolUseId: string) {
+  const ref = world.calls.get(toolUseId)
+  world.calls.delete(toolUseId)
+  const inbox = ref === undefined ? undefined : world.inboxes.get(ref.agentId)
+  const harness = (ref && world.records.get(ref.agentId)?.harness) || inbox?.name || 'harness'
+  const offer = ref !== undefined && inbox !== undefined && world.background.has(ref.agentId) && world.jobs.has(ref.agentId)
   return { ref, inbox, harness, offer }
 }
 
@@ -306,8 +307,8 @@ export async function answerQuestion($: Pick<EngineInterface, 'fs' | 'ui' | 'age
 
 type Handback = { w: Pick<World, 'inboxes' | 'handed' | 'jobs'>; agentId: string; h: Handed; message: string }
 
-async function answerHanded($: Pick<EngineInterface, 'fs'>, o: Handback) {
-  const { w, agentId, h, message } = o
+async function answerHanded($: Pick<EngineInterface, 'fs'>, handback: Handback) {
+  const { w, agentId, h, message } = handback
   const read = readReply(h.handed, message)
   if (read.errors.length > 0)
     return {

@@ -71,13 +71,15 @@ function editRows(patch: string, path: string): string | undefined {
 
 function outputOf(done: Finished): string {
   const { tool, args, result, failed, cwd } = done
-  const r = isRecord(result) ? result : {}
+  const resultRecord = isRecord(result) ? result : {}
   const path = relative(text(args.path), cwd)
-  const patch = isRecord(r.details) ? text(r.details.patch) : ''
+  const patch = isRecord(resultRecord.details) ? text(resultRecord.details.patch) : ''
   const edited = tool === 'edit' ? editRows(patch, path) : undefined
   if (edited !== undefined) return edited
   if (tool === 'write' && !failed && typeof args.content === 'string') return diffOf(path, '', args.content)
-  const said = (Array.isArray(r.content) ? r.content : []).flatMap((c) => (isRecord(c) && c.type === 'text' ? [text(c.text)] : []))
+  const said = (Array.isArray(resultRecord.content) ? resultRecord.content : []).flatMap((c) =>
+    isRecord(c) && c.type === 'text' ? [text(c.text)] : [],
+  )
   const output = said.join('\n').trim()
   return tool === 'bash' ? tail(output, 2000) : cap(output, 2000)
 }
@@ -90,8 +92,13 @@ const messageStart = (e: Extract<PiEvent, { type: 'message_start' }>): Norm[] =>
 function messageEnd(e: Extract<PiEvent, { type: 'message_end' }>): Norm[] {
   if (e.message?.role === 'user') return [{ k: 'steered' }]
   if (e.message?.role !== 'assistant') return []
-  const u = e.message.usage
-  const usage = { input: u?.input ?? 0, cacheRead: u?.cacheRead ?? 0, cacheWrite: u?.cacheWrite ?? 0, output: u?.output ?? 0 }
+  const messageUsage = e.message.usage
+  const usage = {
+    input: messageUsage?.input ?? 0,
+    cacheRead: messageUsage?.cacheRead ?? 0,
+    cacheWrite: messageUsage?.cacheWrite ?? 0,
+    output: messageUsage?.output ?? 0,
+  }
   return e.message.stopReason === 'error'
     ? [
         { k: 'usage', usage },
@@ -101,19 +108,20 @@ function messageEnd(e: Extract<PiEvent, { type: 'message_end' }>): Norm[] {
 }
 
 function messageUpdate(e: Extract<PiEvent, { type: 'message_update' }>): Norm[] {
-  const d = e.assistantMessageEvent
-  if (d?.type === 'text_delta' && typeof d.delta === 'string') return [{ k: 'text', t: d.delta }]
-  if (d?.type === 'thinking_delta' && typeof d.delta === 'string') return [{ k: 'thinking', t: d.delta }]
+  const assistantEvent = e.assistantMessageEvent
+  if (assistantEvent?.type === 'text_delta' && typeof assistantEvent.delta === 'string') return [{ k: 'text', t: assistantEvent.delta }]
+  if (assistantEvent?.type === 'thinking_delta' && typeof assistantEvent.delta === 'string')
+    return [{ k: 'thinking', t: assistantEvent.delta }]
   return []
 }
 
 function compactionEnd(e: Extract<PiEvent, { type: 'compaction_end' }>, id: string): Norm[] {
-  const r = e.result
+  const result = e.result
   const why = e.reason === 'threshold' ? undefined : e.reason
-  const output = r
-    ? compactionOutput({ before: r.tokensBefore, after: r.estimatedTokensAfter, why, summary: r.summary })
+  const output = result
+    ? compactionOutput({ before: result.tokensBefore, after: result.estimatedTokensAfter, why, summary: result.summary })
     : e.errorMessage || (e.aborted ? 'Stopped.' : 'pi could not compact.')
-  return [{ k: 'called', id, output, failed: r === undefined }]
+  return [{ k: 'called', id, output, failed: result === undefined }]
 }
 
 function toolCall(id: string, tool: string, given: Record<string, unknown>, cwd: string): Norm {
@@ -179,9 +187,9 @@ export const pi = {
       file: '.pi/agent/settings.json',
       pick: (text: string) => {
         try {
-          const s = JSON.parse(text) as { defaultProvider?: unknown; defaultModel?: unknown }
-          return typeof s.defaultProvider === 'string' && typeof s.defaultModel === 'string'
-            ? `${s.defaultProvider}/${s.defaultModel}`
+          const settings = JSON.parse(text) as { defaultProvider?: unknown; defaultModel?: unknown }
+          return typeof settings.defaultProvider === 'string' && typeof settings.defaultModel === 'string'
+            ? `${settings.defaultProvider}/${settings.defaultModel}`
             : undefined
         } catch {
           return undefined

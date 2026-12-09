@@ -98,26 +98,26 @@ const stringOf = (value: unknown) => (typeof value === 'string' ? value : '')
 const ranged = (f: Pick<Asked, 'kind' | 'integer' | 'min' | 'max'>, text: string) =>
   f.kind === 'number' && (f.min !== undefined || f.max !== undefined) ? `${text} (${rangeOf(f)})` : text
 
-function textOf(f: Pick<Asked, 'name' | 'kind' | 'integer' | 'min' | 'max'>, field: Record<string, unknown>, i: number, message: string) {
+function textOf(it: Pick<Asked, 'name' | 'kind' | 'integer' | 'min' | 'max'>, field: Record<string, unknown>, at: number, message: string) {
   const title = stringOf(field.title)
   const description = stringOf(field.description)
-  const named = title || description || (i === 0 && message ? message : f.name)
-  const text = ranged(f, [named, title && description && description !== title ? description : ''].filter(Boolean).join('\n'))
-  return i === 0 && message && message !== named ? `${message}\n\n${text}` : text
+  const named = title || description || (at === 0 && message ? message : it.name)
+  const text = ranged(it, [named, title && description && description !== title ? description : ''].filter(Boolean).join('\n'))
+  return at === 0 && message && message !== named ? `${message}\n\n${text}` : text
 }
 
-const headerOf = (harness: string, i: number, count: number) => {
-  const header = count === 1 ? harness : `${harness} ${i + 1}/${count}`
+const headerOf = (harness: string, index: number, count: number) => {
+  const header = count === 1 ? harness : `${harness} ${index + 1}/${count}`
   return header.length > HEADER ? header.slice(0, HEADER) : header
 }
 
 function titled(asked: Field[], harness: string, message: string): Asked[] {
   const titles = new Set<string>()
-  return asked.map(({ field, ...f }, i) => {
-    let text = textOf(f, field, i, message)
-    while (titles.has(text)) text = `${text} (${i + 1})`
+  return asked.map(({ field, ...rest }, index) => {
+    let text = textOf(rest, field, index, message)
+    while (titles.has(text)) text = `${text} (${index + 1})`
     titles.add(text)
-    return { ...f, title: text, header: headerOf(harness, i, asked.length) }
+    return { ...rest, title: text, header: headerOf(harness, index, asked.length) }
   })
 }
 
@@ -160,16 +160,16 @@ const namedOf = (a: Asked) => `one of ${a.choices.map((c) => `"${c.label}"`).joi
 const sinkOr = (a: Asked, rest: string, error: string): Value => (rest === '' ? {} : a.sink !== undefined ? { text: rest } : { error })
 
 function numberValue(a: Asked, text: string): Value {
-  const n = Number(text)
+  const number = Number(text)
   if (
     text === '' ||
-    !Number.isFinite(n) ||
-    (a.integer && !Number.isInteger(n)) ||
-    (a.min !== undefined && n < a.min) ||
-    (a.max !== undefined && n > a.max)
+    !Number.isFinite(number) ||
+    (a.integer && !Number.isInteger(number)) ||
+    (a.min !== undefined && number < a.min) ||
+    (a.max !== undefined && number > a.max)
   )
     return { error: `"${a.title}" needs ${rangeOf(a)}, not "${text}".` }
-  return { value: n }
+  return { value: number }
 }
 
 function multiValue(a: Asked, text: string): Value {
@@ -206,23 +206,23 @@ function fieldValue(a: Asked, said: string): Value {
 
 export type Read = { content: Record<string, unknown>; handed: Asked[]; declined?: true; errors: string[] }
 
-function put(content: Record<string, unknown>, a: Asked, v: { value?: unknown; text?: string }) {
-  if (v.value !== undefined) content[a.name] = v.value
-  if (v.text !== undefined && a.sink !== undefined) content[a.sink] = v.text
+function put(content: Record<string, unknown>, asked: Asked, value: { value?: unknown; text?: string }) {
+  if (value.value !== undefined) content[asked.name] = value.value
+  if (value.text !== undefined && asked.sink !== undefined) content[asked.sink] = value.text
 }
 
-function take(read: Read, a: Asked, text: string) {
-  const v = fieldValue(a, text)
-  if ('error' in v) read.errors.push(v.error)
-  else put(read.content, a, v)
+function take(read: Read, asked: Asked, text: string) {
+  const value = fieldValue(asked, text)
+  if ('error' in value) read.errors.push(value.error)
+  else put(read.content, asked, value)
 }
 
-function readOne(read: Read, a: Asked, text: string) {
-  if (text === LET_CLAUDE || (a.kind === 'multi' && text.split(',').some((p) => p.trim() === LET_CLAUDE))) read.handed.push(a)
+function readOne(read: Read, asked: Asked, text: string) {
+  if (text === LET_CLAUDE || (asked.kind === 'multi' && text.split(',').some((p) => p.trim() === LET_CLAUDE))) read.handed.push(asked)
   else if (text === DECLINE) read.declined = true
   else if (text.trim() === '') {
-    if (a.required) read.errors.push(`"${a.title}" needs an answer.`)
-  } else take(read, a, text)
+    if (asked.required) read.errors.push(`"${asked.title}" needs an answer.`)
+  } else take(read, asked, text)
 }
 
 const saidText = (said: unknown) => (typeof said === 'string' ? said : Array.isArray(said) ? said.join(', ') : '')
@@ -248,13 +248,13 @@ export function readReply(handed: Asked[], message: string): Read {
       } else if (at !== undefined && line.trim()) said.set(at, `${said.get(at)}\n${line}`)
     }
   }
-  handed.forEach((a, i) => {
-    const text = said.get(i)?.trim() ?? ''
+  handed.forEach((asked, index) => {
+    const text = said.get(index)?.trim() ?? ''
     if (text === '') {
-      if (a.required || handed.length > 1) read.errors.push(`No answer to question ${i + 1}, "${a.title}".`)
+      if (asked.required || handed.length > 1) read.errors.push(`No answer to question ${index + 1}, "${asked.title}".`)
       return
     }
-    take(read, a, text)
+    take(read, asked, text)
   })
   return read
 }

@@ -38,11 +38,11 @@ export const agy = {
     const read = relayEvents('agy')
     const commands = new Set<string>()
     return (line): Norm[] =>
-      read(line).map((n) => {
-        if (n.k === 'call' && n.kind === 'execute') commands.add(n.id)
-        if (n.k !== 'called' || !commands.delete(n.id)) return n
-        const code = EXIT.exec(n.output)?.[1]
-        return { ...n, output: n.output.replace(HEADER, ''), failed: n.failed || (code !== undefined && code !== '0') }
+      read(line).map((norm) => {
+        if (norm.k === 'call' && norm.kind === 'execute') commands.add(norm.id)
+        if (norm.k !== 'called' || !commands.delete(norm.id)) return norm
+        const code = EXIT.exec(norm.output)?.[1]
+        return { ...norm, output: norm.output.replace(HEADER, ''), failed: norm.failed || (code !== undefined && code !== '0') }
       })
   },
   model: () => undefined,

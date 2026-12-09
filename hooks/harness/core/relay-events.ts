@@ -68,8 +68,10 @@ const parseLine = (line: string): Record<string, unknown> | undefined => {
 const movingOf = (u: SessionUpdate, session: string | undefined): ReadonlySet<string> =>
   new Set([session, u.sessionUpdate === 'subagent_update' ? u.sessionId : undefined].filter((s) => typeof s === 'string'))
 
-const modelOf = (u: Update<'config_option_update'>) => {
-  const option = (Array.isArray(u.configOptions) ? u.configOptions : []).find((o) => isRecord(o) && o.category === 'model')
+const modelOf = (configUpdate: Update<'config_option_update'>) => {
+  const option = (Array.isArray(configUpdate.configOptions) ? configUpdate.configOptions : []).find(
+    (o) => isRecord(o) && o.category === 'model',
+  )
   return isRecord(option) && typeof option.currentValue === 'string' ? option.currentValue : undefined
 }
 
@@ -93,17 +95,17 @@ const childUpdate = (_: RelayState, u: Update<'subagent_update'>, seen: Seen): N
   ]
 }
 
-const entry = (s: RelayState, key: string) => {
-  const found = s.messages.get(key)
+const entry = (state: RelayState, key: string) => {
+  const found = state.messages.get(key)
   if (found) return found
   const made: Message = { blocks: [], said: false }
-  s.messages.set(key, made)
+  state.messages.set(key, made)
   return made
 }
 
-const link = (s: RelayState, a: string, b: string) => {
-  entry(s, a).other = b
-  entry(s, b).other = a
+const link = (state: RelayState, first: string, second: string) => {
+  entry(state, first).other = second
+  entry(state, second).other = first
 }
 
 const said = (s: RelayState, blocks: readonly unknown[]) =>
@@ -112,14 +114,16 @@ const said = (s: RelayState, blocks: readonly unknown[]) =>
     .filter(Boolean)
     .join('')
 
-const keepWhole = (s: RelayState, u: Update<'session_message'>, key: string, session: string) => {
-  const m = entry(s, key)
-  if (u.recipientSessionId !== undefined) m.to = idOf(u.recipientSessionId)
-  if (u.senderSessionId !== undefined) m.from = idOf(u.senderSessionId)
-  if (u.content !== undefined) m.blocks = Array.isArray(u.content) ? [...u.content] : []
-  const sent = outgoing(m, session)
-  if (sent && m.to !== undefined && typeof u.recipientMessageId === 'string') link(s, key, `${m.to}\n${u.recipientMessageId}`)
-  if (!sent && m.from !== undefined && typeof u.senderMessageId === 'string') link(s, key, `${m.from}\n${u.senderMessageId}`)
+const keepWhole = (state: RelayState, messageUpdate: Update<'session_message'>, key: string, session: string) => {
+  const message = entry(state, key)
+  if (messageUpdate.recipientSessionId !== undefined) message.to = idOf(messageUpdate.recipientSessionId)
+  if (messageUpdate.senderSessionId !== undefined) message.from = idOf(messageUpdate.senderSessionId)
+  if (messageUpdate.content !== undefined) message.blocks = Array.isArray(messageUpdate.content) ? [...messageUpdate.content] : []
+  const sent = outgoing(message, session)
+  if (sent && message.to !== undefined && typeof messageUpdate.recipientMessageId === 'string')
+    link(state, key, `${message.to}\n${messageUpdate.recipientMessageId}`)
+  if (!sent && message.from !== undefined && typeof messageUpdate.senderMessageId === 'string')
+    link(state, key, `${message.from}\n${messageUpdate.senderMessageId}`)
 }
 
 const keep = (s: RelayState, u: Update<'session_message' | 'session_message_chunk'>, seen: Seen): Norm[] => {
@@ -128,10 +132,10 @@ const keep = (s: RelayState, u: Update<'session_message' | 'session_message_chun
   s.kept = true
   if (typeof u.messageId !== 'string') return []
   const key = `${session}\n${u.messageId}`
-  const m = entry(s, key)
+  const message = entry(s, key)
   if (u.sessionUpdate === 'session_message') keepWhole(s, u, key, session)
-  else if (isRecord(u.content)) m.blocks.push(u.content)
-  if (!m.said) s.waiting.add(key)
+  else if (isRecord(u.content)) message.blocks.push(u.content)
+  if (!message.said) s.waiting.add(key)
   return []
 }
 
@@ -145,22 +149,22 @@ const tell = (s: RelayState, m: Message, sent: boolean, session: string): Norm |
     m.said = true
     return undefined
   }
-  const t = said(s, m.blocks)
-  if (!t || (sent && other !== undefined && said(s, other.blocks))) return undefined
+  const text = said(s, m.blocks)
+  if (!text || (sent && other !== undefined && said(s, other.blocks))) return undefined
   m.said = true
   if (other) other.said = true
-  return toldTo(s, sent ? (m.to as string) : session, t)
+  return toldTo(s, sent ? (m.to as string) : session, text)
 }
 
 const flush = (s: RelayState): Norm[] => {
   const out: Norm[] = []
   for (const key of s.waiting) {
     const session = key.slice(0, key.indexOf('\n'))
-    const m = s.messages.get(key)
-    const sent = m !== undefined && outgoing(m, session)
-    if (held(s.moving, session, m, sent)) continue
+    const message = s.messages.get(key)
+    const sent = message !== undefined && outgoing(message, session)
+    if (held(s.moving, session, message, sent)) continue
     s.waiting.delete(key)
-    const told = m === undefined ? undefined : tell(s, m, sent, session)
+    const told = message === undefined ? undefined : tell(s, message, sent, session)
     if (told) out.push(told)
   }
   return out
@@ -177,29 +181,29 @@ const finished = (s: RelayState, stopReason: unknown, raw: unknown): Norm[] => {
 }
 
 const relayKinds: RelayHandlers = {
-  session: (s, e) => {
-    if (typeof e.cwd === 'string' && e.cwd) s.cwd = e.cwd.replace(/\/+$/, '')
-    if (typeof e.sessionId === 'string') s.root = e.sessionId
-    return typeof e.sessionId === 'string' ? [{ k: 'session', id: e.sessionId }] : []
+  session: (state, event) => {
+    if (typeof event.cwd === 'string' && event.cwd) state.cwd = event.cwd.replace(/\/+$/, '')
+    if (typeof event.sessionId === 'string') state.root = event.sessionId
+    return typeof event.sessionId === 'string' ? [{ k: 'session', id: event.sessionId }] : []
   },
   model: (_, e) => (typeof e.name === 'string' ? [{ k: 'model', name: e.name }] : []),
-  steered: (s) => {
-    s.live = true
-    s.working = true
-    s.own.speaking = undefined
+  steered: (state) => {
+    state.live = true
+    state.working = true
+    state.own.speaking = undefined
     return [{ k: 'steered' }]
   },
-  interrupted: (s) => {
-    s.live = false
+  interrupted: (state) => {
+    state.live = false
     return [{ k: 'interrupted' }, { k: 'tool', t: '\n▸ interrupted\n' }]
   },
   question_closed: (_, e) => (typeof e.id === 'string' ? [{ k: 'question-closed', id: e.id }] : []),
-  question: (_, e) => {
-    const asked = question(e)
+  question: (_, event) => {
+    const asked = question(event)
     return asked ? [{ k: 'question', question: asked }] : []
   },
-  ask: (_, e) => {
-    const asked = ask(e)
+  ask: (_, event) => {
+    const asked = ask(event)
     return asked ? [{ k: 'ask', ask: asked }] : []
   },
   error: (_, e) => [{ k: 'error', message: typeof e.message === 'string' ? e.message : 'the relay failed' }],
@@ -228,11 +232,11 @@ const lineKinds: LineHandlers = {
   subagent_update: childUpdate,
 }
 
-const childOf = (s: RelayState, session: string) => {
-  const known = s.children.get(session)
+const childOf = (state: RelayState, session: string) => {
+  const known = state.children.get(session)
   if (known) return known
-  const made = sessionState(s.from)
-  s.children.set(session, made)
+  const made = sessionState(state.from)
+  state.children.set(session, made)
   return made
 }
 
@@ -246,10 +250,15 @@ const nested = (s: RelayState, u: SessionUpdate, report: Record<string, unknown>
   )
 }
 
-const track = (s: RelayState, u: SessionUpdate, ofRoot: boolean) => {
-  if (u.sessionUpdate === 'state_update' && ofRoot && (u.state === 'running' || u.state === 'requires_action')) s.working = true
-  const ending = u.sessionUpdate === 'state_update' && u.state === 'idle' && ofRoot && s.working
-  if (ending) s.working = false
+const track = (state: RelayState, sessionUpdate: SessionUpdate, ofRoot: boolean) => {
+  if (
+    sessionUpdate.sessionUpdate === 'state_update' &&
+    ofRoot &&
+    (sessionUpdate.state === 'running' || sessionUpdate.state === 'requires_action')
+  )
+    state.working = true
+  const ending = sessionUpdate.sessionUpdate === 'state_update' && sessionUpdate.state === 'idle' && ofRoot && state.working
+  if (ending) state.working = false
   return ending
 }
 
@@ -267,11 +276,11 @@ const update = (s: RelayState, e: Record<string, unknown>, u: SessionUpdate): No
 }
 
 const read = (s: RelayState, line: string): Norm[] => {
-  const e = parseLine(line)
-  if (e === undefined) return []
-  if (e.relay !== undefined) return typeof e.relay === 'string' ? relayLine(s, e as Heard) : []
-  if (!s.live || !isRecord(e.update) || typeof e.update.sessionUpdate !== 'string') return []
-  return update(s, e, e.update as SessionUpdate)
+  const event = parseLine(line)
+  if (event === undefined) return []
+  if (event.relay !== undefined) return typeof event.relay === 'string' ? relayLine(s, event as Heard) : []
+  if (!s.live || !isRecord(event.update) || typeof event.update.sessionUpdate !== 'string') return []
+  return update(s, event, event.update as SessionUpdate)
 }
 
 export function relayStep(s: RelayState, line: string): Norm[] {
@@ -282,6 +291,6 @@ export function relayStep(s: RelayState, line: string): Norm[] {
 }
 
 export function relayEvents(from = 'the agent'): (line: string) => Norm[] {
-  const s = relayState(from)
-  return (line) => relayStep(s, line)
+  const state = relayState(from)
+  return (line) => relayStep(state, line)
 }
