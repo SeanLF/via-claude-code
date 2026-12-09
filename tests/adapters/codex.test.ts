@@ -2,6 +2,7 @@ import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
 import { codexMode } from '../../hooks/harness/adapters/codex'
+import type { Shown } from '../../hooks/questions/core/questions'
 import { agentInfo, agentStore, DATA, idle, pluginData, ROOT, run, runTurn, STEP } from '../helpers'
 
 type TestOn = Parameters<TestBody>[1]
@@ -195,8 +196,9 @@ function arrange(
       return { result: { questions: e.questions, ...(await dialog.answer(questions)) } as never }
     }
     if (o.answer === 'reject') throw new Error('dismissed')
-    const question = e.questions[0]?.question ?? ''
-    o.asked?.push(question, ...(e.questions[0]?.options ?? []).map((x: { label: string }) => x.label))
+    const [first] = e.questions as unknown as Shown[]
+    const question = first?.question ?? ''
+    o.asked?.push(question, ...(first?.options ?? []).map((option) => option.label))
     return { result: { questions: e.questions, answers: { [question]: o.answer ?? 'Allow once' } } }
   })
   const step = o.step
