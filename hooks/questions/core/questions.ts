@@ -229,7 +229,7 @@ const saidText = (said: unknown) => (typeof said === 'string' ? said : Array.isA
 
 export function readAnswers(plan: Plan, answers: Readonly<Record<string, unknown>>, shown: Shown[]): Read {
   const read: Read = { content: {}, handed: [], errors: [] }
-  for (const [i, a] of plan.asked.entries()) readOne(read, a, saidText(answers[shown[i]?.question ?? a.title]))
+  for (const [index, asked] of plan.asked.entries()) readOne(read, asked, saidText(answers[shown[index]?.question ?? asked.title]))
   return read
 }
 

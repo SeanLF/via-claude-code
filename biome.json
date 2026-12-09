@@ -190,7 +190,7 @@
                     "message": "A contract or shared helper imports nothing."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -235,7 +235,7 @@
                     "message": "hooks/harness/core is pure: Claude Code's types stay in a context's client files, outside core/."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -276,7 +276,7 @@
                     "message": "hooks/run/core is pure: Claude Code's types stay in a context's client files, outside core/."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -317,7 +317,7 @@
                     "message": "hooks/questions/core is pure: Claude Code's types stay in a context's client files, outside core/."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -358,7 +358,7 @@
                     "message": "hooks/agents/core is pure: Claude Code's types stay in a context's client files, outside core/."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -400,7 +400,7 @@
                     "message": "hooks/nested/core is pure: Claude Code's types stay in a context's client files, outside core/."
                   },
                   {
-                    "group": ["*", "@*/**", "node:*"],
+                    "group": ["*", "*/**", "!./**", "!../**", "@*/**", "node:*"],
                     "message": "A core or contract does no I/O and has no dependencies: it imports no node module or package."
                   }
                 ]
@@ -434,6 +434,10 @@
                       "./**/../**"
                     ],
                     "message": "The harness contract (adapter.ts, spec.ts) imports the harness core, shared helpers, types/ and Claude Code's types only."
+                  },
+                  {
+                    "group": ["*", "*/**", "!./**", "!../**", "!claude-code", "@*/**", "node:*"],
+                    "message": "The harness contract and spec.ts do no I/O and have no dependencies: they import no node module or package."
                   }
                 ]
               }

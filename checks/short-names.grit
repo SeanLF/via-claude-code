@@ -5,6 +5,16 @@ language js
 // and `$` is the host's name for its API.
 or {
   JsVariableDeclarator(id=$name) where { $name <: r"^[a-zA-Z]$" },
+  JsCatchDeclaration(binding=$name) where { $name <: r"^[a-zA-Z]$" },
+  JsRestParameter(binding=$name) as $rest where {
+    $name <: r"^[a-zA-Z]$",
+    $rest <: not within JsArrowFunctionExpression(body=not JsFunctionBody())
+  },
+  JsIdentifierBinding() as $name where {
+    $name <: r"^[a-zA-Z]$",
+    $name <: within JsArrayBindingPattern(),
+    $name <: not within JsArrowFunctionExpression(body=not JsFunctionBody())
+  },
   JsFormalParameter(binding=$name) as $param where {
     $name <: r"^[a-zA-Z]$",
     $param <: not within JsArrowFunctionExpression(body=not JsFunctionBody())

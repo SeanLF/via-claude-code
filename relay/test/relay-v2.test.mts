@@ -347,7 +347,7 @@ for (const [subject, title, command] of [
     assert.equal(answer(run.events), 'chose allow_once')
   })
 
-test('a v2 permission request by id alone is not filled from a tool call of another session', async () => {
+test('a v2 permission request by id alone is not filled from another session: v2 remembers only its own session’s tool calls', async () => {
   const box = sandbox()
   const run = startRelay({
     agent: v2Agent,
