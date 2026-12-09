@@ -177,18 +177,18 @@ export function onRender(on: On, world: World): void {
 }
 
 export function onTurnStep(on: On, world: World): void {
-  on('turn.step', async function* ($, e, next) {
-    return yield* turnStep(world, $, e, next)
-  }).catch(async function* ($, e, next) {
-    const agentId = e.agentId
+  on('turn.step', async function* ($, event, next) {
+    return yield* turnStep(world, $, event, next)
+  }).catch(async function* ($, event, next) {
+    const agentId = event.agentId
     const record = agentId === undefined ? undefined : world.records.get(agentId)
     const adapter = record === undefined ? undefined : world.adapters.get(record.harness)
-    if (agentId === undefined || !record || !adapter) return yield* next(e)
+    if (agentId === undefined || !record || !adapter) return yield* next(event)
     const why = next.error.message ? `${next.error.kind}: ${next.error.message}` : next.error.kind
     $.ui.log(`via's step for ${adapter.name} failed (${why})`)
     endJob(world, agentId)
     const report = `The ${adapter.name}${record.nested ? ' subagent' : ''} failed: via could not render its next step.`
     if (record.nested && !record.report) await updateRecord(world, $, agentId, { report })
-    return yield* respond(e, textChunks(report), report)
+    return yield* respond(event, textChunks(report), report)
   })
 }

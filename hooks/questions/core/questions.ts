@@ -54,8 +54,8 @@ const kindOf = (field: Record<string, unknown>): Pick<Asked, 'kind' | 'choices'>
 const rangeOf = (a: Pick<Asked, 'integer' | 'min' | 'max'>) =>
   `${a.integer ? 'a whole number' : 'a number'}${a.min !== undefined ? ` from ${a.min}` : ''}${a.max !== undefined ? ` to ${a.max}` : ''}`
 
-export function optionsOf(a: Asked, offer: boolean): string[] {
-  const labels = [...a.choices.map((c) => c.label), ...(offer ? [LET_CLAUDE] : [])]
+export function optionsOf(asked: Asked, offer: boolean): string[] {
+  const labels = [...asked.choices.map((c) => c.label), ...(offer ? [LET_CLAUDE] : [])]
   return labels.length < 2 ? [...labels, DECLINE] : labels
 }
 
@@ -83,12 +83,12 @@ function fieldsOf(schema: Record<string, unknown>): Field[] | undefined {
 function linkSinks(fields: Field[]): Set<string> {
   const choices = fields.filter((f) => f.kind === 'choice' || f.kind === 'multi')
   const sinks = new Set<string>()
-  for (const f of fields) {
-    if (f.kind !== 'text') continue
-    const owner = choices.find((c) => f.name.startsWith(`${c.name}_`) && c.sink === undefined)
+  for (const field of fields) {
+    if (field.kind !== 'text') continue
+    const owner = choices.find((c) => field.name.startsWith(`${c.name}_`) && c.sink === undefined)
     if (owner === undefined) continue
-    owner.sink = f.name
-    sinks.add(f.name)
+    owner.sink = field.name
+    sinks.add(field.name)
   }
   return sinks
 }
@@ -121,21 +121,21 @@ function titled(asked: Field[], harness: string, message: string): Asked[] {
   })
 }
 
-function shownFits(a: Asked, offer: boolean): boolean {
-  const labels = optionsOf(a, offer)
+function shownFits(asked: Asked, offer: boolean): boolean {
+  const labels = optionsOf(asked, offer)
   if (labels.length < 2 || labels.length > MAX_OPTIONS || new Set(labels).size !== labels.length || labels.some((l) => !l.trim()))
     return false
-  return !a.choices.some((c) => c.label === LET_CLAUDE || c.label === DECLINE)
+  return !asked.choices.some((c) => c.label === LET_CLAUDE || c.label === DECLINE)
 }
 
-export function planOf(q: Question, harness: string, offer: boolean): Plan | undefined {
-  if (q.mode !== 'form') return undefined
-  const fields = fieldsOf(q.requestedSchema)
+export function planOf(question: Question, harness: string, offer: boolean): Plan | undefined {
+  if (question.mode !== 'form') return undefined
+  const fields = fieldsOf(question.requestedSchema)
   if (fields === undefined) return undefined
   const sinks = linkSinks(fields)
   const asked = fields.filter((f) => !sinks.has(f.name))
   if (asked.length === 0 || asked.length > MAX_QUESTIONS) return undefined
-  const plan = titled(asked, harness, q.message)
+  const plan = titled(asked, harness, question.message)
   return plan.every((a) => shownFits(a, offer)) ? { asked: plan, offer } : undefined
 }
 
@@ -159,49 +159,49 @@ const lower = (l: string) => l.toLowerCase()
 const namedOf = (a: Asked) => `one of ${a.choices.map((c) => `"${c.label}"`).join(', ')}`
 const sinkOr = (a: Asked, rest: string, error: string): Value => (rest === '' ? {} : a.sink !== undefined ? { text: rest } : { error })
 
-function numberValue(a: Asked, text: string): Value {
+function numberValue(asked: Asked, text: string): Value {
   const number = Number(text)
   if (
     text === '' ||
     !Number.isFinite(number) ||
-    (a.integer && !Number.isInteger(number)) ||
-    (a.min !== undefined && number < a.min) ||
-    (a.max !== undefined && number > a.max)
+    (asked.integer && !Number.isInteger(number)) ||
+    (asked.min !== undefined && number < asked.min) ||
+    (asked.max !== undefined && number > asked.max)
   )
-    return { error: `"${a.title}" needs ${rangeOf(a)}, not "${text}".` }
+    return { error: `"${asked.title}" needs ${rangeOf(asked)}, not "${text}".` }
   return { value: number }
 }
 
-function multiValue(a: Asked, text: string): Value {
+function multiValue(asked: Asked, text: string): Value {
   const parts = text
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean)
-  const picked = a.choices.filter((c) => parts.some((p) => lower(p) === lower(c.label)))
-  const rest = parts.filter((p) => !a.choices.some((c) => lower(p) === lower(c.label))).join(', ')
-  const left = sinkOr(a, rest, `"${a.title}" takes ${namedOf(a)}, comma-separated.`)
+  const picked = asked.choices.filter((c) => parts.some((p) => lower(p) === lower(c.label)))
+  const rest = parts.filter((p) => !asked.choices.some((c) => lower(p) === lower(c.label))).join(', ')
+  const left = sinkOr(asked, rest, `"${asked.title}" takes ${namedOf(asked)}, comma-separated.`)
   if ('error' in left) return left
   return { ...(picked.length > 0 ? { value: picked.map((c) => c.value) } : {}), ...left }
 }
 
-function choiceValue(a: Asked, text: string): Value {
-  const exact = a.choices.find((c) => lower(c.label) === lower(text))
+function choiceValue(asked: Asked, text: string): Value {
+  const exact = asked.choices.find((c) => lower(c.label) === lower(text))
   if (exact) return { value: exact.value }
-  const leading = [...a.choices]
+  const leading = [...asked.choices]
     .sort((x, y) => y.label.length - x.label.length)
     .find((c) => lower(text).startsWith(lower(c.label)) && !/\w/.test(text[c.label.length] ?? ''))
   if (leading) {
     const rest = text.slice(leading.label.length).replace(/^[\s,.:;—-]+/, '')
-    return { value: leading.value, ...(a.sink !== undefined && rest ? { text: rest } : {}) }
+    return { value: leading.value, ...(asked.sink !== undefined && rest ? { text: rest } : {}) }
   }
-  return sinkOr(a, text, `"${a.title}" takes ${namedOf(a)}.`)
+  return sinkOr(asked, text, `"${asked.title}" takes ${namedOf(asked)}.`)
 }
 
-function fieldValue(a: Asked, said: string): Value {
+function fieldValue(asked: Asked, said: string): Value {
   const text = said.trim()
-  if (a.kind === 'text') return { value: text }
-  if (a.kind === 'number') return numberValue(a, text)
-  return a.kind === 'multi' ? multiValue(a, text) : choiceValue(a, text)
+  if (asked.kind === 'text') return { value: text }
+  if (asked.kind === 'number') return numberValue(asked, text)
+  return asked.kind === 'multi' ? multiValue(asked, text) : choiceValue(asked, text)
 }
 
 export type Read = { content: Record<string, unknown>; handed: Asked[]; declined?: true; errors: string[] }
@@ -259,26 +259,26 @@ export function readReply(handed: Asked[], message: string): Read {
   return read
 }
 
-function howOf(a: Asked): string {
-  if (a.kind === 'text') return 'Your own text.'
-  if (a.kind === 'number') return `${rangeOf(a).replace(/^a/, 'A')}.`
-  return `${a.kind === 'multi' ? 'One or more of, comma-separated' : 'One of'}: ${a.choices.map((c) => `"${c.label}"`).join(', ')}${a.sink !== undefined ? ', or your own text' : ''}.`
+function howOf(asked: Asked): string {
+  if (asked.kind === 'text') return 'Your own text.'
+  if (asked.kind === 'number') return `${rangeOf(asked).replace(/^a/, 'A')}.`
+  return `${asked.kind === 'multi' ? 'One or more of, comma-separated' : 'One of'}: ${asked.choices.map((c) => `"${c.label}"`).join(', ')}${asked.sink !== undefined ? ', or your own text' : ''}.`
 }
 
-function handedLines(a: Asked, i: number, one: boolean): string[] {
-  const how = howOf(a)
-  return [one ? a.title : `${i + 1}. ${a.title.replace(/\n/g, '\n   ')}`, one ? how : `   ${how}`, '']
+function handedLines(asked: Asked, index: number, one: boolean): string[] {
+  const how = howOf(asked)
+  return [one ? asked.title : `${index + 1}. ${asked.title.replace(/\n/g, '\n   ')}`, one ? how : `   ${how}`, '']
 }
 
-export function handoffText(o: { harness: string; to: string; why: string; handed: Asked[] }): string {
-  const one = o.handed.length === 1
+export function handoffText(handoff: { harness: string; to: string; why: string; handed: Asked[] }): string {
+  const one = handoff.handed.length === 1
   const lines = [
-    `The ${o.harness} agent "${o.to}" needs an answer to its harness's question${one ? '' : 's'}: ${o.why}.`,
+    `The ${handoff.harness} agent "${handoff.to}" needs an answer to its harness's question${one ? '' : 's'}: ${handoff.why}.`,
     '',
-    ...o.handed.flatMap((a, i) => handedLines(a, i, one)),
+    ...handoff.handed.flatMap((a, i) => handedLines(a, i, one)),
     one
-      ? `Answer with SendMessage to "${o.to}", the message being your answer alone.`
-      : `Answer with SendMessage to "${o.to}", one line per question: "1. <answer>".`,
+      ? `Answer with SendMessage to "${handoff.to}", the message being your answer alone.`
+      : `Answer with SendMessage to "${handoff.to}", one line per question: "1. <answer>".`,
     `"${DECLINE}" declines. The harness waits for your answer.`,
   ]
   return lines.join('\n')
@@ -301,14 +301,14 @@ function wrapped(text: string, indent: string): string[] {
   return lines
 }
 
-export function wholeQuestions(q: Question): Question {
-  if (q.mode !== 'form') return q
-  const { message, requestedSchema: schema } = q
+export function wholeQuestions(originalQuestion: Question): Question {
+  if (originalQuestion.mode !== 'form') return originalQuestion
+  const { message, requestedSchema: schema } = originalQuestion
   const properties = isRecord(schema.properties) ? schema.properties : {}
   const long = Object.entries(properties).flatMap(([name, field]) =>
     isRecord(field) && typeof field.title === 'string' && field.title.length > LONG_TITLE ? [[name, field.title] as const] : [],
   )
-  if (long.length === 0) return q
+  if (long.length === 0) return originalQuestion
   const moved: (typeof long)[number][] = []
   let lines = 0
   for (const question of long) {
@@ -321,7 +321,7 @@ export function wholeQuestions(q: Question): Question {
   const label = new Map(moved.map(([name], i) => [name, one ? 'Answer' : `Answer ${i + 1}`]))
   const asked = moved.map(([, title], i) => (one ? wrapped(title, '').join('\n') : `${i + 1}. ${wrapped(title, '   ').join('\n   ')}`))
   return {
-    ...q,
+    ...originalQuestion,
     message: `${asked.join('\n')}\n\n${message}`,
     requestedSchema: {
       ...schema,

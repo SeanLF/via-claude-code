@@ -34,11 +34,11 @@ const ASKS = 3
 const duration = (ms: number) =>
   ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? '' : 's'}` : `${Math.round(ms / 1000)} seconds`
 
-async function dialog($: Pick<EngineInterface, 'ui'>, w: Asking, questions: Shown[], stop: AbortSignal): Promise<Pending['result']> {
+async function dialog($: Pick<EngineInterface, 'ui'>, world: Asking, questions: Shown[], stop: AbortSignal): Promise<Pending['result']> {
   let settle!: () => void
-  w.asked += 1
-  const pending: Pending = { id: w.asked, questions, stop, done: new Promise((resolve) => (settle = resolve)) }
-  w.asking.set(pending.id, pending)
+  world.asked += 1
+  const pending: Pending = { id: world.asked, questions, stop, done: new Promise((resolve) => (settle = resolve)) }
+  world.asking.set(pending.id, pending)
   const [first] = questions
   try {
     if (first !== undefined)
@@ -50,7 +50,7 @@ async function dialog($: Pick<EngineInterface, 'ui'>, w: Asking, questions: Show
         })
         .catch(() => undefined)
   } finally {
-    w.asking.delete(pending.id)
+    world.asking.delete(pending.id)
     settle()
   }
   return pending.result
@@ -65,13 +65,13 @@ function outcomeOf(read: Read): Outcome | undefined {
   return { reply: { action: 'accept', content: read.content } }
 }
 
-export async function fromPerson($: Pick<EngineInterface, 'ui'>, w: Asking, plan: Plan, stop: AbortSignal): Promise<Outcome> {
-  if (!w.interactive) return handOr(plan, NO_ONE)
+export async function fromPerson($: Pick<EngineInterface, 'ui'>, world: Asking, plan: Plan, stop: AbortSignal): Promise<Outcome> {
+  if (!world.interactive) return handOr(plan, NO_ONE)
   let note = ''
   for (let tries = 0; ; tries += 1) {
     if (tries === ASKS || stop.aborted) return { reply: CANCEL }
     const questions = shownOf(plan, note)
-    const got = await dialog($, w, questions, stop)
+    const got = await dialog($, world, questions, stop)
     if (got === undefined) return { reply: CANCEL }
     if ('away' in got) return handOr(plan, `the person didn't answer within ${duration(got.away)}`)
     const read = readAnswers(plan, got.answers, questions)

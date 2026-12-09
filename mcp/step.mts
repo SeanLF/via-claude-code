@@ -29,14 +29,14 @@ let elicitation: { form: boolean; url: boolean } = { form: false, url: false }
 const waiting = new Map<string, (reply: Message) => void>()
 let asked = 0
 
-function request(q: Question): object | undefined {
-  if (typeof q.message !== 'string') return undefined
-  if (q.mode === 'url')
-    return elicitation.url && typeof q.url === 'string' && typeof q.elicitationId === 'string'
-      ? { mode: 'url', message: q.message, url: q.url, elicitationId: q.elicitationId }
+function request(question: Question): object | undefined {
+  if (typeof question.message !== 'string') return undefined
+  if (question.mode === 'url')
+    return elicitation.url && typeof question.url === 'string' && typeof question.elicitationId === 'string'
+      ? { mode: 'url', message: question.message, url: question.url, elicitationId: question.elicitationId }
       : undefined
-  return elicitation.form && typeof q.requestedSchema === 'object' && q.requestedSchema !== null
-    ? { message: q.message, requestedSchema: q.requestedSchema }
+  return elicitation.form && typeof question.requestedSchema === 'object' && question.requestedSchema !== null
+    ? { message: question.message, requestedSchema: question.requestedSchema }
     : undefined
 }
 

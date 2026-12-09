@@ -173,49 +173,53 @@ const commandsUpdate = (n: v1.SessionNotification, u: Of<'available_commands_upd
     })),
   })
 
-const configUpdate = (n: v1.SessionNotification, session: Session, u: Of<'config_option_update'>): Said => {
-  session.options = u.configOptions.map(configOption)
-  return say(n, { ...u, configOptions: session.options })
+const configUpdate = (notification: v1.SessionNotification, session: Session, update: Of<'config_option_update'>): Said => {
+  session.options = update.configOptions.map(configOption)
+  return say(notification, { ...update, configOptions: session.options })
 }
 
-const modeUpdate = (n: v1.SessionNotification, session: Session, u: Of<'current_mode_update'>): Said => {
+const modeUpdate = (notification: v1.SessionNotification, session: Session, update: Of<'current_mode_update'>): Said => {
   if (!session.options?.some(isModeOption)) return []
-  session.options = withMode(session.options, u.currentModeId)
-  return say(n, { sessionUpdate: 'config_option_update', configOptions: session.options, ...(u._meta != null && { _meta: u._meta }) })
+  session.options = withMode(session.options, update.currentModeId)
+  return say(notification, {
+    sessionUpdate: 'config_option_update',
+    configOptions: session.options,
+    ...(update._meta != null && { _meta: update._meta }),
+  })
 }
 
-const subagentUpdate = (n: v1.SessionNotification, u: Of<'subagent_update'>): Said => {
-  const { state, ...rest } = u
+const subagentUpdate = (notification: v1.SessionNotification, update: Of<'subagent_update'>): Said => {
+  const { state, ...rest } = update
   const child = state != null ? received<v2.StateUpdate>(state) : null
   return [
-    ...say(n, { ...rest, ...(child && { state: child }) }),
-    ...(child ? [{ sessionId: u.sessionId, update: { sessionUpdate: 'state_update' as const, ...child } }] : []),
+    ...say(notification, { ...rest, ...(child && { state: child }) }),
+    ...(child ? [{ sessionId: update.sessionId, update: { sessionUpdate: 'state_update' as const, ...child } }] : []),
   ]
 }
 
-const translate = (n: v1.SessionNotification, session: Session): Said => {
-  const update = n.update
+const translate = (notification: v1.SessionNotification, session: Session): Said => {
+  const update = notification.update
   switch (update.sessionUpdate) {
     case 'user_message_chunk':
     case 'agent_message_chunk':
     case 'agent_thought_chunk':
-      return say(n, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) })
+      return say(notification, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) })
     case 'tool_call':
     case 'tool_call_update':
       closeMessages(session)
-      return say(n, toolCallUpdate(update), update._meta)
+      return say(notification, toolCallUpdate(update), update._meta)
     case 'plan':
-      return planUpdate(n, update)
+      return planUpdate(notification, update)
     case 'available_commands_update':
-      return commandsUpdate(n, update)
+      return commandsUpdate(notification, update)
     case 'config_option_update':
-      return configUpdate(n, session, update)
+      return configUpdate(notification, session, update)
     case 'current_mode_update':
-      return modeUpdate(n, session, update)
+      return modeUpdate(notification, session, update)
     case 'subagent_update':
-      return subagentUpdate(n, update)
+      return subagentUpdate(notification, update)
     case 'cursor_update':
-      return say(n, received(update))
+      return say(notification, received(update))
     case 'plan_update':
     case 'plan_removed':
     case 'session_info_update':
@@ -226,7 +230,7 @@ const translate = (n: v1.SessionNotification, session: Session): Said => {
     case 'session_message':
     case 'session_message_chunk':
     case 'prompt_suggestions_update':
-      return say(n, update)
+      return say(notification, update)
     default:
       return update satisfies never
   }
@@ -254,8 +258,8 @@ export function translator(): Translator {
       const withModes = opened.modes && !listed.some(isModeOption) ? [...listed, modeOption(opened.modes)] : listed
       session.options = withModes.length > 0 ? withModes : null
     },
-    update(n) {
-      return translate(n, sessionOf(n.sessionId))
+    update(notification) {
+      return translate(notification, sessionOf(notification.sessionId))
     },
     promptStarted(sessionId) {
       closeMessages(sessionOf(sessionId))

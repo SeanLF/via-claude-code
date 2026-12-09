@@ -23,9 +23,9 @@ const skipSpace = (text: string, from: number): number => {
   return at
 }
 
-const quoteAfter = (quote: string, c: string): string => {
-  if (quote) return c === quote ? '' : quote
-  return c === '"' || c === "'" ? c : ''
+const quoteAfter = (quote: string, character: string): string => {
+  if (quote) return character === quote ? '' : quote
+  return character === '"' || character === "'" ? character : ''
 }
 
 function tagEnd(text: string, from: number): number {
@@ -76,14 +76,14 @@ function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: str
   return { model: asked.model ?? fallback, thinking: asked.thinking }
 }
 
-function handsBack(e: { permissionMode?: string; isTeammate?: boolean; workflow?: unknown; fork?: boolean }): boolean {
-  return e.permissionMode === 'auto' && !e.isTeammate && e.workflow === undefined && !e.fork
+function handsBack(event: { permissionMode?: string; isTeammate?: boolean; workflow?: unknown; fork?: boolean }): boolean {
+  return event.permissionMode === 'auto' && !event.isTeammate && event.workflow === undefined && !event.fork
 }
 
 type Spawn = {
   world: World
   e: AgentSpawnInput
-  next: (e: AgentSpawnInput) => Promise<AgentSpawnResult>
+  next: (event: AgentSpawnInput) => Promise<AgentSpawnResult>
 }
 
 type Host = Pick<EngineInterface, 'plugin' | 'session' | 'store' | 'ui'>

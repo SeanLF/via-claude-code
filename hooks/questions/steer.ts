@@ -135,8 +135,8 @@ function permissionText(ask: Ask, harness: string): string {
 
 type Asker = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox | undefined; ask: Ask; harness: string }
 
-export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, o: Asker): Promise<void> {
-  const { inboxes, agentId, inbox, ask, harness } = o
+export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, asker: Asker): Promise<void> {
+  const { inboxes, agentId, inbox, ask, harness } = asker
   if (inbox === undefined) return
   const { choices, denyId } = permissionOf(ask)
   const question = permissionText(ask, harness)
@@ -217,8 +217,8 @@ async function timeout($: Pick<EngineInterface, 'viaQuestions'>, id: number, ms:
   return 'away'
 }
 
-export function awayWait(w: Asking, id: number, ms: number, after: (ms: number, wake: () => void) => Timer): Promise<boolean> {
-  const pending = w.asking.get(id)
+export function awayWait(world: Asking, id: number, ms: number, after: (ms: number, wake: () => void) => Timer): Promise<boolean> {
+  const pending = world.asking.get(id)
   if (pending === undefined) return Promise.resolve(false)
   return new Promise((resolve) => {
     const timer = after(ms, () => resolve(true))
@@ -264,8 +264,8 @@ async function agentName($: Pick<EngineInterface, 'agent'>, agentId: string) {
 
 type Handing = { w: Answering; ref: Ref; inbox: Inbox; harness: string; hand: Hand }
 
-async function handToMain($: Pick<EngineInterface, 'fs' | 'agent'>, o: Handing): Promise<{ result: string }> {
-  const { w, ref, inbox, harness, hand } = o
+async function handToMain($: Pick<EngineInterface, 'fs' | 'agent'>, handing: Handing): Promise<{ result: string }> {
+  const { w, ref, inbox, harness, hand } = handing
   const job = w.jobs.get(ref.agentId)
   const to = await agentName($, ref.agentId)
   if (job === undefined || w.jobs.get(ref.agentId) !== job || !jobRunning(job)) {
@@ -288,8 +288,8 @@ async function handToMain($: Pick<EngineInterface, 'fs' | 'agent'>, o: Handing):
 
 type Questioned = { w: Answering; toolUseId: string; question: unknown; form: Form }
 
-export async function answerQuestion($: Pick<EngineInterface, 'fs' | 'ui' | 'agent'>, o: Questioned): Promise<{ result: string }> {
-  const { w, toolUseId, question, form } = o
+export async function answerQuestion($: Pick<EngineInterface, 'fs' | 'ui' | 'agent'>, questioned: Questioned): Promise<{ result: string }> {
+  const { w, toolUseId, question, form } = questioned
   const { ref, inbox, harness, offer } = callOf(w, toolUseId)
   const plan = isQuestion(question) ? planOf(question, harness, offer) : undefined
   const settled = new AbortController()

@@ -10844,46 +10844,50 @@ var commandsUpdate = (n, u) => say(n, {
     ...input != null && { input: { type: "text", ...input } }
   }))
 });
-var configUpdate = (n, session, u) => {
-  session.options = u.configOptions.map(configOption);
-  return say(n, { ...u, configOptions: session.options });
+var configUpdate = (notification, session, update) => {
+  session.options = update.configOptions.map(configOption);
+  return say(notification, { ...update, configOptions: session.options });
 };
-var modeUpdate = (n, session, u) => {
+var modeUpdate = (notification, session, update) => {
   if (!session.options?.some(isModeOption)) return [];
-  session.options = withMode(session.options, u.currentModeId);
-  return say(n, { sessionUpdate: "config_option_update", configOptions: session.options, ...u._meta != null && { _meta: u._meta } });
+  session.options = withMode(session.options, update.currentModeId);
+  return say(notification, {
+    sessionUpdate: "config_option_update",
+    configOptions: session.options,
+    ...update._meta != null && { _meta: update._meta }
+  });
 };
-var subagentUpdate = (n, u) => {
-  const { state, ...rest } = u;
+var subagentUpdate = (notification, update) => {
+  const { state, ...rest } = update;
   const child = state != null ? received(state) : null;
   return [
-    ...say(n, { ...rest, ...child && { state: child } }),
-    ...child ? [{ sessionId: u.sessionId, update: { sessionUpdate: "state_update", ...child } }] : []
+    ...say(notification, { ...rest, ...child && { state: child } }),
+    ...child ? [{ sessionId: update.sessionId, update: { sessionUpdate: "state_update", ...child } }] : []
   ];
 };
-var translate = (n, session) => {
-  const update = n.update;
+var translate = (notification, session) => {
+  const update = notification.update;
   switch (update.sessionUpdate) {
     case "user_message_chunk":
     case "agent_message_chunk":
     case "agent_thought_chunk":
-      return say(n, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) });
+      return say(notification, { ...update, messageId: messageId(session, update.sessionUpdate, update.messageId) });
     case "tool_call":
     case "tool_call_update":
       closeMessages(session);
-      return say(n, toolCallUpdate(update), update._meta);
+      return say(notification, toolCallUpdate(update), update._meta);
     case "plan":
-      return planUpdate(n, update);
+      return planUpdate(notification, update);
     case "available_commands_update":
-      return commandsUpdate(n, update);
+      return commandsUpdate(notification, update);
     case "config_option_update":
-      return configUpdate(n, session, update);
+      return configUpdate(notification, session, update);
     case "current_mode_update":
-      return modeUpdate(n, session, update);
+      return modeUpdate(notification, session, update);
     case "subagent_update":
-      return subagentUpdate(n, update);
+      return subagentUpdate(notification, update);
     case "cursor_update":
-      return say(n, received(update));
+      return say(notification, received(update));
     case "plan_update":
     case "plan_removed":
     case "session_info_update":
@@ -10894,7 +10898,7 @@ var translate = (n, session) => {
     case "session_message":
     case "session_message_chunk":
     case "prompt_suggestions_update":
-      return say(n, update);
+      return say(notification, update);
     default:
       return update;
   }
@@ -10919,8 +10923,8 @@ function translator() {
       const withModes = opened.modes && !listed.some(isModeOption) ? [...listed, modeOption(opened.modes)] : listed;
       session.options = withModes.length > 0 ? withModes : null;
     },
-    update(n) {
-      return translate(n, sessionOf(n.sessionId));
+    update(notification) {
+      return translate(notification, sessionOf(notification.sessionId));
     },
     promptStarted(sessionId) {
       closeMessages(sessionOf(sessionId));
@@ -11024,8 +11028,9 @@ var extensionSteer = async (chat, text) => {
   const reply = await ctx.request("_session/steering", prompted(chat, text)).catch((error2) => refused(chat, text, error2));
   if (reply === void 0) return;
   if (reply.outcome === "injected") return void shell.out({ relay: "steered" });
-  if (reply.outcome === "startedNewTurn") await ctx.notify(methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {
-  });
+  if (reply.outcome === "startedNewTurn")
+    await ctx.notify(methods.agent.session.cancel, { sessionId: chat.link.sessionId }).catch(() => {
+    });
   chat.queue.push(text);
 };
 var steerByExtension = (chat, text) => chat.extensionSteers = chat.extensionSteers.then(() => extensionSteer(chat, text));
