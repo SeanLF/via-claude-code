@@ -23,7 +23,7 @@
 | Context | `core/` (functional; no `$`, no I/O, no Claude Code types) | Client (imperative, over Claude Code's `$`) |
 |---|---|---|
 | `shared/` | `json.ts`, `text.ts` (helpers, import nothing) | `data.ts` (the plugin's data folder) |
-| `harness/`: what a harness says | `session-events.ts` and `relay-events.ts` (relay lines into events, each an explicit state and a step), `events.ts` (their stateless text helpers), `norm.ts` (the events), `lock.ts` (the version a lockfile pins), contracts `wire.ts` (ACP), `wire-relay.ts` (relay lines and inbox), `pi-wire.ts` (pi's events) | `adapter.ts` (the harness contract), `spec.ts` (how an ACP harness starts), `adapters/` (one declarative spec per harness), `harnesses.ts`, `install.ts`, `models.ts`, `prompt.ts` |
+| `harness/`: what a harness says | `session-events.ts` and `relay-events.ts` (relay lines into events, each an explicit state and a step), `events.ts` (their stateless text helpers), `norm.ts` (the events), `lock.ts` (the version a lockfile pins), contracts `wire.ts` (ACP), `wire-relay.ts` (relay lines and inbox) | `adapter.ts` (the harness contract), `spec.ts` (how an ACP harness starts), `adapters/` (one declarative spec per harness), `harnesses.ts`, `install.ts`, `models.ts`, `prompt.ts` |
 | `run/`: a harness's turn as steps | `engine.ts` (a feed in, steps out, the host as `EngineHost`), `run-state.ts` (events into a run, host effects as `RunPorts`), `steps.ts`, `pull.ts` and `reading.ts` (the run log, pulling from it, and where steps have read to), `writer.ts`, `report.ts`, contract `step.ts` | `run.ts` (spawns, hands the engine its host), `turn.ts` (routes Claude Code's `turn.step`), `handback.ts`, `render.ts` |
 | `questions/`: a harness asking the person | `questions.ts` (a form onto Claude Code's dialog and back) | `steer.ts` (the inbox, steering, the dialog) |
 | `nested/`: a harness's subagents | `children.ts` (the channel registry) | `children.ts` (a nested agent's steps) |
@@ -32,13 +32,13 @@
 - A core imports its own files, `shared/json` and `shared/text`, and the cores upstream of it: `run` and `questions` read `harness`; `nested` reads `harness` and `run`. A contract or shared helper imports nothing.
 - The harness contract and `spec.ts` import the harness core, shared helpers, `types/` and Claude Code's types. An adapter imports the harness core, the harness contract, shared helpers and `types/`, never another adapter or a client file.
 - `run/render.ts` draws steps: it imports the run core, shared helpers and Claude Code's types only.
-- Any other client imports any core or client, but not the relay, the step server or pi's extension, which run in their own processes. `relay/src` reads only `harness/core/wire-relay.ts`; `mcp/` and `pi-extension/` import none of via's code.
+- Any other client imports any core or client, but not the relay or the step server, which run in their own processes. `relay/src` reads only `harness/core/wire-relay.ts`; `mcp/` imports none of via's code.
 - The core speaks its own step and feed types (`run/core/step.ts`); `tests/host-types.test.ts` keeps them and Claude Code's assignable, checked by `pnpm validate`.
-- What crosses a process boundary is a contract: the relay's lines and the inbox (`wire-relay.ts`; the relay checks each inbox line with zod), ACP and pi's events (`checks/sdk.ts`, run by `pnpm check:types`, checks `harness/core/wire.ts` against the ACP SDK and `pi-wire.ts` against pi's; the SDK checks what an agent sends against its own schemas), and Claude Code's step types. The hooks read the relay's lines through `Unchecked<>`, each field `unknown` until read: the plugin has no runtime dependencies (`package.json` lists none), so no schema library.
+- What crosses a process boundary is a contract: the relay's lines and the inbox (`wire-relay.ts`; the relay checks each inbox line with zod), ACP (`checks/sdk.ts`, run by `pnpm check:types`, checks `harness/core/wire.ts` against the ACP SDK; the SDK checks what an agent sends against its own schemas), and Claude Code's step types. The hooks read the relay's lines through `Unchecked<>`, each field `unknown` until read: the plugin has no runtime dependencies (`package.json` lists none), so no schema library.
 
 ## Size and complexity
 
-Source (`hooks/`, `relay/src/`, `mcp/`, `pi-extension/`) meets Biome's limits at their documented defaults: cognitive complexity 15, 50 lines per function and 300 per file (blank lines not counted), 4 parameters. Tests don't: a test is one scenario read top to bottom. No source is over a limit; a `biome-ignore` for one needs a reason of its own.
+Source (`hooks/`, `relay/src/`, `mcp/`) meets Biome's limits at their documented defaults: cognitive complexity 15, 50 lines per function and 300 per file (blank lines not counted), 4 parameters. Tests don't: a test is one scenario read top to bottom. No source is over a limit; a `biome-ignore` for one needs a reason of its own.
 
 A name that lives past one expression is a word: `world`, `event`, `state`, not `w`, `e`, `s`. One-expression arrows (`(x) => x.id`) keep short names, and `$` stays. `checks/short-names.grit` enforces it in lint.
 

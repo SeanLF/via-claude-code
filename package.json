@@ -3,7 +3,7 @@
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
-    "typecheck": "tsc -b . pi-extension relay mcp checks",
+    "typecheck": "tsc -b . relay mcp checks",
     "check:types": "tsc -p checks",
     "test": "claude plugin test . < /dev/null",
     "validate": "claude plugin validate --strict . < /dev/null",
@@ -19,7 +19,6 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.1",
     "@biomejs/biome": "2.6.10",
-    "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "oxc-parser": "0.161.0",
