@@ -10961,7 +10961,7 @@ var printEnded = (run, sessionId, response) => {
 var onUpdate = (run, params) => {
   const { shell, turn } = run;
   const heard = params.update;
-  if (heard.sessionUpdate === "tool_call" || heard.sessionUpdate === "tool_call_update") shell.rememberToolCall(heard);
+  if (heard.sessionUpdate === "tool_call" || heard.sessionUpdate === "tool_call_update") shell.rememberToolCall(params.sessionId, heard);
   if (!turn.busy && heard.sessionUpdate === "agent_message_chunk") turn.spokeIdle = true;
   for (const notification of run.toV2.update(params))
     shell.out(turn.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
@@ -11180,7 +11180,10 @@ var drive = async (run) => {
 };
 var connectV1 = async (shell) => {
   const base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false } };
-  const last = await client({ name: "via" }).onRequest(methods.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options)).onRequest(
+  const last = await client({ name: "via" }).onRequest(
+    methods.client.session.requestPermission,
+    (ctx) => shell.ask({ ...ctx.params.toolCall, sessionId: ctx.params.sessionId }, ctx.params.options)
+  ).onRequest(
     methods.client.elicitation.create,
     (ctx) => shell.elicit(ctx.params, ctx.signal)
   ).onNotification(methods.client.session.update, (ctx) => onUpdate(base, ctx.params)).connectWith(ndJsonStream2(shell.output, shell.input), (ctx) => drive({ ...base, ctx }));
@@ -15205,8 +15208,8 @@ var trackUserMessage = (st, update) => {
   st.inserted.add(update.messageId);
   st.latest = void 0;
 };
-var trackToolCall = (shell, update) => {
-  if (SessionUpdate.isToolCallUpdate(update)) shell.rememberToolCall(update);
+var trackToolCall = (shell, sessionId, update) => {
+  if (SessionUpdate.isToolCallUpdate(update)) shell.rememberToolCall(sessionId, update);
 };
 var trackCancel = (ids, id, capabilities) => {
   if (capabilities?.cancel) ids.add(id);
@@ -15234,7 +15237,7 @@ var onUpdate2 = (shell, st, notification) => {
   shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
   if (notification.sessionId !== st.sessionId) return;
   trackUserMessage(st, notification.update);
-  trackToolCall(shell, notification.update);
+  trackToolCall(shell, notification.sessionId, notification.update);
   trackCancellable(st, notification.update);
   trackState(st, notification.update);
 };
@@ -15346,10 +15349,10 @@ var pluginVersion = () => {
 var asked = (request) => {
   const subject = request.subject;
   if (subject && RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title };
+    return { ...subject.toolCall, sessionId: request.sessionId, title: subject.toolCall.title ?? null, fallbackTitle: request.title };
   if (subject && RequestPermissionSubject.isCommand(subject))
-    return { title: request.title, kind: "execute", rawInput: { command: subject.command } };
-  return { title: request.title };
+    return { sessionId: request.sessionId, title: request.title, kind: "execute", rawInput: { command: subject.command } };
+  return { sessionId: request.sessionId, title: request.title };
 };
 var announce2 = async (link, resume, session) => {
   const { ctx, shell, id } = link;
@@ -15557,14 +15560,17 @@ var savedUpdate = (saver2, update) => {
 var FINISHED = /* @__PURE__ */ new Set(["completed", "failed", "cancelled"]);
 var toolCallMemory = () => {
   const calls = /* @__PURE__ */ new Map();
-  const known = (id) => id === void 0 ? void 0 : calls.get(id);
-  const remember = (call) => {
+  const keyOf = (sessionId, toolCallId) => `${sessionId}
+${toolCallId}`;
+  const known = (sessionId, toolCallId) => toolCallId === void 0 ? void 0 : calls.get(keyOf(sessionId, toolCallId));
+  const remember = (sessionId, call) => {
+    const key = keyOf(sessionId, call.toolCallId);
     if (call.status && FINISHED.has(call.status)) {
-      calls.delete(call.toolCallId);
+      calls.delete(key);
       return;
     }
-    const prior = calls.get(call.toolCallId);
-    calls.set(call.toolCallId, {
+    const prior = calls.get(key);
+    calls.set(key, {
       toolCallId: call.toolCallId,
       title: call.title || prior?.title,
       kind: call.kind || prior?.kind,
@@ -15739,7 +15745,7 @@ var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
   if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
   const id = `${RUN}-${++asks}`;
-  const known = toolCalls.known(call.toolCallId);
+  const known = call.sessionId === void 0 ? void 0 : toolCalls.known(call.sessionId, call.toolCallId);
   const raw = call.rawInput ?? known?.rawInput;
   out({
     relay: "ask",
@@ -15777,7 +15783,7 @@ var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   stop,
   attached,
   savedUpdate: (update) => savedUpdate(saver, update),
-  rememberToolCall: (call) => toolCalls.remember(call),
+  rememberToolCall: (sessionId, call) => toolCalls.remember(sessionId, call),
   ask,
   elicit,
   listen,

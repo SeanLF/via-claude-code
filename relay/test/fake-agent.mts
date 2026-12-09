@@ -189,6 +189,11 @@ await acp
           update: { sessionUpdate: 'tool_call_update', toolCallId: 'ask-1', status: 'completed' },
         })
       }
+      if (process.env.FAKE_ASK_OTHER_SESSION === '1')
+        await ctx.client.notify(acp.methods.client.session.update, {
+          sessionId: 's2',
+          update: { sessionUpdate: 'tool_call', toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+        })
       if (process.env.FAKE_ASK_ID_ONLY === '1') {
         await ctx.client.notify(acp.methods.client.session.update, {
           sessionId: 's1',
@@ -202,7 +207,7 @@ await acp
       const asked = await ctx.client.request(acp.methods.client.session.requestPermission, {
         sessionId: 's1',
         toolCall:
-          process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1'
+          process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1' || process.env.FAKE_ASK_OTHER_SESSION === '1'
             ? { toolCallId: 'ask-1', status: 'pending' }
             : { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
         options: [

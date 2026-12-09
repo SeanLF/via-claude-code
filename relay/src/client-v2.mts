@@ -21,10 +21,10 @@ const pluginVersion = () => {
 const asked = (request: acp.RequestPermissionRequest): AskedCall => {
   const subject = request.subject
   if (subject && acp.RequestPermissionSubject.isToolCall(subject))
-    return { ...subject.toolCall, title: subject.toolCall.title ?? null, fallbackTitle: request.title }
+    return { ...subject.toolCall, sessionId: request.sessionId, title: subject.toolCall.title ?? null, fallbackTitle: request.title }
   if (subject && acp.RequestPermissionSubject.isCommand(subject))
-    return { title: request.title, kind: 'execute', rawInput: { command: subject.command } }
-  return { title: request.title }
+    return { sessionId: request.sessionId, title: request.title, kind: 'execute', rawInput: { command: subject.command } }
+  return { sessionId: request.sessionId, title: request.title }
 }
 
 type Offered = acp.SessionCapabilities | null | undefined

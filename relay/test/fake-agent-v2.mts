@@ -245,6 +245,18 @@ await acp
       }
       if (turn === 'ask') {
         const subject = process.env.FAKE_SUBJECT
+        if (subject === 'tool_call_other_session')
+          await ctx.client.notify(acp.methods.client.session.update, {
+            sessionId: 's2',
+            update: {
+              sessionUpdate: 'tool_call_update',
+              toolCallId: 'ask-1',
+              title: 'rm -rf build',
+              kind: 'execute',
+              rawInput: { command: ['rm', '-rf', 'build'] },
+              status: 'pending',
+            },
+          })
         if (subject === 'tool_call_id' || subject === 'tool_call_done')
           await say({
             sessionUpdate: 'tool_call_update',
@@ -257,7 +269,7 @@ await acp
         const chose = await ctx.client.request(acp.methods.client.session.requestPermission, {
           sessionId: SESSION,
           title: 'Run a command',
-          ...(subject === 'tool_call_id' || subject === 'tool_call_done'
+          ...(subject === 'tool_call_id' || subject === 'tool_call_done' || subject === 'tool_call_other_session'
             ? { subject: { type: 'tool_call', toolCall: { toolCallId: 'ask-1' } } }
             : subject === 'tool_call'
               ? {

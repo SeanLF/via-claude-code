@@ -58,7 +58,7 @@ const printEnded = (run: Base, sessionId: string, response: acp.PromptResponse):
 const onUpdate = (run: Base, params: acp.SessionNotification): void => {
   const { shell, turn } = run
   const heard = params.update
-  if (heard.sessionUpdate === 'tool_call' || heard.sessionUpdate === 'tool_call_update') shell.rememberToolCall(heard)
+  if (heard.sessionUpdate === 'tool_call' || heard.sessionUpdate === 'tool_call_update') shell.rememberToolCall(params.sessionId, heard)
   if (!turn.busy && heard.sessionUpdate === 'agent_message_chunk') turn.spokeIdle = true
   for (const notification of run.toV2.update(params))
     shell.out(turn.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
@@ -313,7 +313,9 @@ export const connectV1: Driver = async (shell) => {
   const base: Base = { shell, toV2: translator(), turn: { busy: false, sentPrompt: false, spokeIdle: false } }
   const last = await acp
     .client({ name: 'via' })
-    .onRequest(acp.methods.client.session.requestPermission, (ctx) => shell.ask(ctx.params.toolCall, ctx.params.options))
+    .onRequest(acp.methods.client.session.requestPermission, (ctx) =>
+      shell.ask({ ...ctx.params.toolCall, sessionId: ctx.params.sessionId }, ctx.params.options),
+    )
     .onRequest(
       acp.methods.client.elicitation.create,
       (ctx) => shell.elicit(ctx.params, ctx.signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse,

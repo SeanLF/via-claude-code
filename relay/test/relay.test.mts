@@ -429,6 +429,23 @@ test('a permission request that names its tool call by id alone shows that call'
   assert.equal(answer(run.events), 'chose allow_once')
 })
 
+test('a permission request by id alone is not filled from a tool call of another session', async () => {
+  const box = sandbox()
+  const run = startRelay({
+    agent,
+    prompt: 'hi',
+    cwd: box.work,
+    env: { FAKE_ASK: '1', FAKE_ASK_OTHER_SESSION: '1', RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
+  })
+  await run.until((line) => relayEvent([line], 'ask') !== undefined)
+  const ask = relayEvent(run.events, 'ask')
+  assert.ok(ask)
+  assert.deepEqual({ title: ask.title, kind: ask.kind, command: ask.command }, { title: '', kind: 'other', command: undefined })
+  send(box.inbox, { answer: ask.id, optionId: 'allow_once' })
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.equal(answer(run.events), 'chose allow_once')
+})
+
 for (const [env, shown] of [
   [{ FAKE_ASK_STALE: '1' }, { title: 'rm -rf build', kind: 'execute', command: undefined }],
   [{ FAKE_ASK_DONE: '1' }, { title: '', kind: 'other', command: undefined }],

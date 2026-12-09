@@ -347,6 +347,26 @@ for (const [subject, title, command] of [
     assert.equal(answer(run.events), 'chose allow_once')
   })
 
+test('a v2 permission request by id alone is not filled from a tool call of another session', async () => {
+  const box = sandbox()
+  const run = startRelay({
+    agent: v2Agent,
+    prompt: 'hi',
+    cwd: box.work,
+    env: { RELAY_ACP: '2', FAKE_TURN: 'ask', FAKE_SUBJECT: 'tool_call_other_session', RELAY_POLICY: 'ask', RELAY_INBOX: box.inbox },
+  })
+  await run.until((line) => relayEvent([line], 'ask') !== undefined)
+  const ask = relayEvent(run.events, 'ask')
+  assert.ok(ask)
+  assert.deepEqual(
+    { title: ask.title, kind: ask.kind, command: ask.command },
+    { title: 'Run a command', kind: 'other', command: undefined },
+  )
+  send(box.inbox, { answer: ask.id, optionId: 'allow_once' })
+  assert.equal(await run.exited, 0, run.stderr)
+  assert.equal(answer(run.events), 'chose allow_once')
+})
+
 test('RELAY_POLICY applies to a v2 permission request as to a v1 one', async () => {
   for (const [policy, chose] of [
     ['allow', 'chose allow_once'],

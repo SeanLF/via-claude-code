@@ -15,6 +15,7 @@ import { toolCallMemory } from './tool-calls.mts'
 type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
 export type AskedCall = {
+  readonly sessionId?: string
   readonly toolCallId?: string
   readonly title?: string | null
   readonly fallbackTitle?: string | null
@@ -39,7 +40,7 @@ export type Shell = {
   readonly stop: (code: number) => Promise<void>
   readonly attached: (text: string) => ImageBlock[]
   readonly savedUpdate: (update: v2.SessionUpdate) => v2.SessionUpdate
-  readonly rememberToolCall: (call: SeenToolCall) => void
+  readonly rememberToolCall: (sessionId: string, call: SeenToolCall) => void
   readonly ask: (call: AskedCall, options: readonly AskOption[]) => Picked | Promise<Picked>
   readonly elicit: (request: Elicitation, signal: AbortSignal) => QuestionReply | Promise<QuestionReply>
   readonly listen: (inbox: Inbox) => void
@@ -220,7 +221,7 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
   if (policy === 'allow') return choose(options, 'allow_once')
   if (policy === 'deny' || !process.env.RELAY_INBOX) return choose(options, 'reject_once')
   const id = `${RUN}-${++asks}`
-  const known = toolCalls.known(call.toolCallId)
+  const known = call.sessionId === undefined ? undefined : toolCalls.known(call.sessionId, call.toolCallId)
   const raw = (call.rawInput ?? known?.rawInput) as { command?: unknown } | undefined
   out({
     relay: 'ask',
@@ -264,7 +265,7 @@ const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   stop,
   attached,
   savedUpdate: (update) => savedUpdate(saver, update),
-  rememberToolCall: (call) => toolCalls.remember(call),
+  rememberToolCall: (sessionId, call) => toolCalls.remember(sessionId, call),
   ask,
   elicit,
   listen,
