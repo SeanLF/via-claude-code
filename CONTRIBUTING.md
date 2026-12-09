@@ -1,6 +1,6 @@
 # Contributing
 
-`mise install && pnpm install`, then `pnpm lint` (Biome, and `checks/comments.mts`), `pnpm test` and `pnpm validate`. CI runs all three; the last two need the `claude` CLI. `pnpm typecheck` needs the typings a logged-in Claude Code session writes to `.claude-plugin/types/`.
+`mise install && pnpm install`, then `pnpm lint` (Biome, and `checks/comments.mts`), `pnpm test` and `pnpm validate`. CI runs all three; the last two need the `claude` CLI. `pnpm typecheck` needs the typings a logged-in Claude Code session writes to `.claude-plugin/types/`. `lefthook install` runs `pnpm lint` and `pnpm typecheck` before each push (`lefthook.yml`).
 
 - Codex, OpenCode and agy run over [ACP](https://agentclientprotocol.com) (Agent Client Protocol, a standard way to drive coding agents) through `relay/relay.mjs`, a committed bundle. Run `pnpm build:relay` after changing `relay/src/` or the SDK version; CI fails when the bundle doesn't match.
 - `VIA_TRACE=1` in Claude Code's environment makes each run behind the relay write a trace: the prompt, every line the relay printed and each inbox line, with times, in `traces/<agent>-<time>.jsonl` in via's plugin data folder (`~/.claude/plugins/data/via-inline/` for `--plugin-dir`). For development; pi, which runs without the relay, writes none. A trace holds everything the agent read, ran and printed, and every message and answer you sent it, so it may hold secrets: it is readable only by you, and only uninstalling via deletes it.

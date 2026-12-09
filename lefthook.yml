@@ -1,0 +1,7 @@
+pre-push:
+  parallel: true
+  commands:
+    lint:
+      run: pnpm -s lint
+    typecheck:
+      run: pnpm -s typecheck
