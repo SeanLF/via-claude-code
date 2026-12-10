@@ -67,7 +67,7 @@ const surviving = (pids: readonly number[]): number[] => {
   if (pids.length === 0) return []
   const ps = spawnSync('ps', ['-o', 'pid=,stat=', '-p', pids.join(',')], { encoding: 'utf8' })
   const still: number[] = []
-  for (const line of ps.stdout.split('\n')) {
+  for (const line of (ps.stdout ?? '').split('\n')) {
     const parts = line.trim().split(/\s+/)
     const pid = Number(parts[0])
     const stat = parts[1] ?? ''
