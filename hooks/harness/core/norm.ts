@@ -52,3 +52,9 @@ export type Question = { readonly id: string; readonly message: string } & (
 )
 
 export type Mode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions' | 'dontAsk'
+
+const STRICTEST_FIRST: readonly Mode[] = ['plan', 'dontAsk', 'default', 'acceptEdits', 'auto', 'bypassPermissions']
+
+export function strictest(modes: readonly string[]): Mode | undefined {
+  return STRICTEST_FIRST.find((mode) => modes.includes(mode))
+}

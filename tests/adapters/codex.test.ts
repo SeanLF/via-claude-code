@@ -1,4 +1,4 @@
-import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
+import type { AgentInfo, AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
 import { codexMode } from '../../hooks/harness/adapters/codex'
@@ -63,7 +63,6 @@ const CAPTURED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:codex' })
 const PIN = '9.4.2'
 const LOCK = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: PIN } } })
 const INSTALL = `${DATA}/acp/codex-acp-${PIN}`
@@ -103,6 +102,7 @@ function arrange(
     installs?: { argv: string[]; cwd?: string }[]
     codexAt?: string[]
     projectCodex?: boolean
+    unwalkable?: boolean
     homeCodex?: boolean
     nodes?: string[][]
     acp?: string[]
@@ -113,13 +113,18 @@ function arrange(
     dialog?: { shown: Dialog[]; answer: (questions: Dialog) => object | Promise<object> }
     timeout?: string
     agents?: Promise<void>
+    effort?: AgentInfo['effort']
   } = {},
 ) {
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/u', ...o.env })
+  let lists = 0
   on('agent.list', async () => {
-    await o.agents
-    return { value: [AGENT] }
+    lists += 1
+    if (lists > 1) await o.agents
+    return {
+      value: [agentInfo({ id: 'a1', description: 'x', type: 'via:codex', ...(o.effort === undefined ? {} : { effort: o.effort }) })],
+    }
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -169,7 +174,7 @@ function arrange(
     const projectCodex = o.projectCodex === true && !e.path.startsWith('/home/u/')
     if (e.path.endsWith('/.codex') && !projectCodex && !o.codexAt?.includes(e.path)) throw new Error('ENOENT')
     if (e.path.endsWith('/.codex')) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
-    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
+    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, ...(o.unwalkable ? {} : { realPath: e.path }) } }
   })
   on('fs.list', (_, e) => ({
     value:
@@ -441,13 +446,13 @@ test("a resumed agent keeps its session and model: a resume's spawn is the same 
   expect(spawns[1]?.env?.RELAY_MODEL).toBe('gpt-6-luna')
 })
 
-test("read-only and bypass set codex's sandbox; dontAsk denies; every other mode, auto too, asks the person, never codex-acp's auto review, which approves its own escalations", () => {
+test("read-only and bypass set codex's sandbox; plan adds codex's plan mode; auto is codex's auto review, which approves its own escalations as Claude's auto mode does; dontAsk denies; the rest ask the person", () => {
   expect(codexMode({}, 'default')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
   expect(codexMode({}, 'acceptEdits')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
-  expect(codexMode({}, 'auto')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
+  expect(codexMode({}, 'auto')).toEqual({ agentMode: 'agent', policy: 'ask' })
   expect(codexMode({}, 'bypassPermissions')).toEqual({ agentMode: 'agent-full-access', policy: 'allow' })
   expect(codexMode({}, 'dontAsk')).toEqual({ agentMode: 'workspace-write', policy: 'deny' })
-  expect(codexMode({}, 'plan')).toEqual({ agentMode: 'read-only', policy: 'deny' })
+  expect(codexMode({}, 'plan')).toEqual({ agentMode: 'read-only', policy: 'deny', config: { collaboration_mode: 'plan' } })
   expect(codexMode({ tools: 'read' }, 'bypassPermissions')).toEqual({ agentMode: 'read-only', policy: 'deny' })
 })
 
@@ -464,13 +469,17 @@ test('a read-only run switches off every MCP server codex lists, and plugins, in
   })
 })
 
-test('plan mode runs codex read-only, with the same MCP guard', async ($, on) => {
+test("plan mode runs codex in its read-only sandbox and its own plan mode, without tools: read's MCP guard", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { mode: 'plan', mcp: { exitCode: 0, stdout: JSON.stringify([{ name: 'node_repl' }]) } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look' })
   await runTurn($)
-  expect(spawns[0]?.env).toMatchObject({ RELAY_AGENT_MODE: 'read-only', RELAY_POLICY: 'deny' })
-  expect(spawns[0]?.env?.CODEX_CONFIG).toContain('node_repl')
+  expect(spawns[0]?.env).toMatchObject({
+    RELAY_AGENT_MODE: 'read-only',
+    RELAY_POLICY: 'deny',
+    RELAY_CONFIG: JSON.stringify({ collaboration_mode: 'plan' }),
+  })
+  expect(spawns[0]?.env?.CODEX_CONFIG).toBeUndefined()
 })
 
 test('a read-only run whose MCP listing fails is refused, with no spawn', async ($, on) => {
@@ -1084,12 +1093,12 @@ test("a question call via didn't make is refused, never let through to the step 
   expect(step.called).toHaveLength(0)
 })
 
-test('a thinking line becomes the reasoning_effort config option, whatever its level', async ($, on) => {
+test("an AgentInfo effort 'max' becomes the reasoning_effort config option for codex, passed as is", async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: ultra\ngo' })
+  arrange(on, spawns, undefined, { effort: 'max' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ reasoning_effort: 'ultra' })
+  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ reasoning_effort: 'max' })
 })
 
 test("a config line goes to the relay as the person's option, and holds for follow-ups until a new line replaces it", async ($, on) => {
@@ -1154,7 +1163,26 @@ test('a model the agent refuses is a failure in plain words, unsigned', async ($
   const { result } = await runTurn($)
   expect(result.answer).toContain('refused model no-such-model')
   expect(result.answer).not.toContain('answered by')
+  expect(result.answer).not.toContain('exited with')
   expect(result.usage).toBeNull()
+})
+
+test("an effort the model doesn't offer is a failure naming the levels it does, so the lead can pick one", async ($, on) => {
+  const spawns: Spawn[] = []
+  const refusal = 'the agent offers reasoning_effort low, medium, high, xhigh for gpt-6-luna, not max'
+  arrange(on, spawns, {
+    stdout: lines([
+      { relay: 'session', sessionId: SID },
+      { relay: 'error', message: refusal },
+    ]),
+    stderr: `acp relay: ${refusal}\n`,
+    code: 1,
+  })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const { result } = await runTurn($)
+  expect(result.answer).toContain(refusal)
+  expect(result.answer).not.toContain('answered by')
+  expect(result.answer).not.toContain('exited with')
 })
 
 test('a refused model names the closest models codex offers', async ($, on) => {
@@ -1339,6 +1367,15 @@ test("read-only is refused under a project's .codex folder, whose config codex-a
   const { result } = await runTurn($)
   expect(spawns).toHaveLength(0)
   expect(result.answer).toContain('codex cannot run read-only here: codex-acp trusts the working folder')
+})
+
+test('a walk that cannot finish, as when a hook withholds realPath, refuses read-only rather than assuming it is safe', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, undefined, { unwalkable: true })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook' })
+  const { result } = await runTurn($)
+  expect(spawns).toHaveLength(0)
+  expect(result.answer).toContain('could not all be checked for .codex')
 })
 
 test("the person's own ~/.codex does not void read-only", async ($, on) => {

@@ -50,23 +50,22 @@ test('a follow-up turn without a pi-tools line keeps the agent tools', async ($,
   expect(spawns[1]?.input).toBe('and now the tests')
 })
 
-test('a pi-thinking line is passed and stripped from the prompt', async ($, on) => {
+test('a pi-thinking line is refused without spawning pi', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, split(lines))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: high\ngo' })
-  await run($)
-  expectPiSpawn(spawns[0], ROOT, { thinking: 'high' })
-  expect(spawns[0]?.input).toBe('go')
-})
-
-test('an invalid pi-thinking level answers with the bad value and the valid levels without spawning pi', async ($, on) => {
-  const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: extreme\ngo' })
   const { result } = await run($)
   expect(spawns).toEqual([])
-  expect(result.answer).toContain('got "extreme"')
-  expect(result.answer).toContain('off, minimal, low, medium, high, xhigh, max')
+  expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
+})
+
+test('a neutral thinking line is refused whatever its level', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, split(lines))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: extreme\ngo' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
 })
 
 test('a config line is refused on pi, which has no ACP session options, without spawning pi', async ($, on) => {
@@ -78,10 +77,10 @@ test('a config line is refused on pi, which has no ACP session options, without 
   expect(result.answer).toContain('config is not supported: pi takes no config options.')
 })
 
-test('a follow-up turn without a pi-thinking line keeps the agent thinking level', async ($, on) => {
+test('a follow-up turn keeps the thinking level the AgentInfo effort sets', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: high\ngo' })
+  arrange(on, spawns, split(lines), 0, [], undefined, undefined, 'high')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await run($)
   await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'and now the tests' })
   await run($, { ...STEP, turnId: 't2', messageCount: 2 })
@@ -107,16 +106,7 @@ test('an unknown pi line in the header answers without spawning pi', async ($, o
   expect(result.answer).toContain('pi-tool: read')
   expect(result.answer).toContain('pi-model')
   expect(result.answer).toContain('pi-tools')
-  expect(result.answer).toContain('pi-thinking')
-})
-
-test('a pi-thinking value outside the levels answers without spawning pi', async ($, on) => {
-  const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: x-high\ngo' })
-  const { result } = await run($)
-  expect(spawns).toEqual([])
-  expect(result.answer).toContain('pi-thinking: x-high')
+  expect(result.answer).not.toContain('pi-thinking')
 })
 
 test('a pi-tools value of more than one word answers without spawning pi', async ($, on) => {
@@ -162,13 +152,13 @@ test('an invalid pi header line answers with its reason and then HELP', async ($
   expect(result.answer).toContain(HELP)
 })
 
-test('a header of model, tools and thinking lines is all passed and stripped', async ($, on) => {
+test('a header of model and tools lines is all passed and stripped, with effort setting thinking', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
+  arrange(on, spawns, split(lines), 0, [], undefined, undefined, 'high')
   await $.turn.start({
     turnId: 't1',
     agentId: 'a1',
-    text: 'pi-model: openrouter/kimi\npi-tools: read\npi-thinking: high\nlist files',
+    text: 'pi-model: openrouter/kimi\npi-tools: read\nlist files',
   })
   await run($)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
@@ -184,19 +174,19 @@ test('a header-only prompt sends an empty message', async ($, on) => {
   expect(spawns[0]?.input).toBe('')
 })
 
-test('neutral model, tools and thinking lines are passed and stripped', async ($, on) => {
+test('neutral model and tools lines are passed and stripped, with effort setting thinking', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\ntools: read\nthinking: high\nlist files' })
+  arrange(on, spawns, split(lines), 0, [], undefined, undefined, 'high')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\ntools: read\nlist files' })
   await run($)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
   expect(spawns[0]?.input).toBe('list files')
 })
 
-test('pi- prompt lines remain aliases beside the neutral ones', async ($, on) => {
+test('pi- prompt lines remain aliases beside the neutral ones, with effort setting thinking', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns, split(lines))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\npi-tools: read\npi-thinking: high\ngo' })
+  arrange(on, spawns, split(lines), 0, [], undefined, undefined, 'high')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\npi-tools: read\ngo' })
   await run($)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
   expect(spawns[0]?.input).toBe('go')
@@ -224,17 +214,28 @@ test('a tools line is refused on an adapter that cannot enforce read-only', () =
   const refused = promptOf('tools: read\ngo', STUB)
   expect(refused.error).toContain('stub cannot enforce read-only tools')
   expect(refused.prompt).toBe('tools: read\ngo')
-  expect(promptOf('thinking: low\ngo', STUB).thinking).toBe('low')
-  expect(promptOf('thinking: extreme\ngo', STUB).error).toContain('low, high')
+  expect(promptOf('thinking: low\ngo', STUB).error).toContain(
+    "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).",
+  )
+  expect(promptOf('thinking: extreme\ngo', STUB).error).toContain(
+    "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).",
+  )
 })
 
 test('help is generated from the adapter fields', () => {
   const stubHelp = helpOf(STUB, [])
   expect(stubHelp).toContain('refused: stub cannot enforce read-only tools')
-  expect(stubHelp).toContain('low, high')
+  expect(stubHelp).toContain(
+    "effort:             the Agent tool's effort parameter sets stub's thinking level; one the model does not offer is refused, naming those it does; none leaves stub's own default.",
+  )
   expect(stubHelp).toContain('no mid-run steering')
   expect(stubHelp).toContain('— answered by stub')
-  expect(HELP).toContain('off, minimal, low, medium, high, xhigh, max')
+  expect(HELP).toContain(
+    "effort:             the Agent tool's effort parameter sets pi's thinking level; one the model does not offer is refused, naming those it does; none leaves pi's own default.",
+  )
+  expect(HELP).not.toContain('thinking: high')
+  expect(helpOf(muse, [])).toContain("effort:             refused: muse takes no thinking level; leave the Agent tool's effort out.")
+  expect(descriptionOf(pi, [])).not.toContain('thinking: high')
   expect(HELP).toContain('passed to pi as its tool list')
   expect(HELP).toContain('a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit')
   expect(HELP).toContain('at its next step')
@@ -264,11 +265,13 @@ test('only a harness that steers tells Claude about interrupt:', () => {
   expect(descriptionOf(STUB, [])).not.toContain('interrupt')
 })
 
-test("agy's help and description say it steers mid-run and takes interrupt:, and that its model checks a thinking level", () => {
+test("agy's help and description say it steers mid-run and takes interrupt:, and that effort sets its thinking level", () => {
   const help = helpOf(agy, [])
   expect(help).toContain('at its next step')
   expect(help).toContain('interrupt:')
-  expect(help).toContain('a level the model does not offer is refused')
+  expect(help).toContain(
+    "effort:             the Agent tool's effort parameter sets agy's thinking level; one the model does not offer is refused, naming those it does; none leaves agy's own default.",
+  )
   expect(descriptionOf(agy, [])).toContain('steers it mid-run')
 })
 

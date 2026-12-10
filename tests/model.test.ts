@@ -165,15 +165,15 @@ test('help lists what the harness offers', () => {
   expect(helpOf(codex, [])).not.toContain('offers')
 })
 
-test('the task shows the model and thinking the prompt asks for', async ($, on) => {
+test('the task shows the model the prompt asks for', async ($, on) => {
   const shown: string[] = []
   on('agent.spawn', (_, e) => {
     shown.push(e.description)
     return { model: e.model ?? '', agentId: 'a1' }
   })
-  await $.agent.spawn({ ...SPAWN, prompt: 'model: openrouter/kimi\nthinking: high\n\ngo' })
+  await $.agent.spawn({ ...SPAWN, prompt: 'model: openrouter/kimi\n\ngo' })
   await $.agent.spawn({ ...SPAWN, prompt: 'go' })
-  expect(shown).toEqual(['d · openrouter/kimi · high', 'd'])
+  expect(shown).toEqual(['d · openrouter/kimi', 'd'])
 })
 
 test(

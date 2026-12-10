@@ -1,4 +1,4 @@
-import type { TurnStepChunk, TurnStepResult } from 'claude-code'
+import type { AgentInfo, TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { pi } from '../hooks/harness/adapters/pi'
 import { answerCall, CHILD_CALL, pump, startJob, waitStep } from '../hooks/run/core/steps'
@@ -24,6 +24,7 @@ import {
   type Spawn,
   STEP,
   split,
+  type TestOn,
   testWorld,
 } from './helpers'
 
@@ -150,16 +151,16 @@ test('an invalid defaultModel setting answers without spawning pi', { options: {
 
 test('a choice stored before a reload still applies to a follow-up', async ($, on) => {
   const spawns: Spawn[] = []
-  const store = arrange(on, spawns, split(lines))
+  const store = arrange(on, spawns, split(lines), 0, [], undefined, NODE.stdout, 'high')
 
-  store.seed('a1', { harness: 'pi', choice: { model: 'openrouter/kimi', tools: 'read', thinking: 'high' } })
+  store.seed('a1', { harness: 'pi', choice: { model: 'openrouter/kimi', tools: 'read' } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await run($)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
   expect(spawns[0]?.input).toBe('go')
 })
 
-test('a pi agent whose first turn carries no text runs the spawn prompt', async ($, on) => {
+test('a continued turn, which carries no text, never replays the spawn prompt', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, split(lines))
   on('agent.spawn', () => ({ model: 'haiku', agentId: 'a1' }))
@@ -174,8 +175,9 @@ test('a pi agent whose first turn carries no text runs the spawn prompt', async 
     fork: false,
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: '' })
-  await run($)
-  expect(spawns[0]?.input).toBe('from the spawn')
+  const { result } = await run($)
+  expect(spawns).toHaveLength(0)
+  expect(result.answer).toContain('Send the task again')
 })
 
 test('a spawn teaches the harness before agent.list catches up', async ($, on) => {
@@ -203,7 +205,7 @@ test('a spawn teaches the harness before agent.list catches up', async ($, on) =
     background: true,
     fork: false,
   })
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: '' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'from the spawn' })
   const { result } = await run($)
   expect(spawns[0]?.input).toBe('from the spawn')
   expect(result.answer.endsWith('— answered by pi, openrouter/kimi')).toBe(true)
@@ -436,6 +438,7 @@ test('an aborted follow-up leaves no report for a step with no turn to repeat', 
       },
     },
     plugin: { root: '/' },
+    agent: { list: async () => [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] },
     session: { messages: async () => [] },
     store: { get: async () => undefined, set: async () => {} },
     state: {
@@ -801,12 +804,15 @@ test("an answer said before the run's last call is said again in the last step",
   expect(after.join('')).toBe('I need access to rex.\n\n— answered by pi, openrouter/kimi')
 })
 
-test('an agent via has no record of runs read-only, and its made-up record is never stored', async ($, on) => {
-  const spawns: Spawn[] = []
+function noRecord(on: TestOn, spawns: Spawn[], listing?: { reached: () => void; held: Promise<void> }, effort?: AgentInfo['effort']) {
   mock.env(on, ENV)
   node(on)
   const store = agentStore(on)
-  on('agent.list', () => ({ value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] }))
+  on('agent.list', async () => {
+    listing?.reached()
+    await listing?.held
+    return { value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi', ...(effort === undefined ? {} : { effort }) })] }
+  })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.messages', () => ({ value: [] }))
   on('fs.write', () => ({ value: undefined }))
@@ -815,24 +821,251 @@ test('an agent via has no record of runs read-only, and its made-up record is ne
     yield* split(lines)
     return { value: { code: 0, signal: null } }
   })
+  return store
+}
+
+test("an AgentInfo effort 'low' runs pi with thought_level low", async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 'low')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expectPiSpawn(spawns[0], ROOT, { thinking: 'low' })
+})
+
+test('an AgentInfo without effort runs with no thinking config even when turn.step carries effort high', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($, { ...STEP, effort: 'high' })
+  expectPiSpawn(spawns[0], ROOT)
+})
+
+test("an AgentInfo effort 'max' goes to pi as it is, for the relay to check against the model's levels", async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 'max')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expectPiSpawn(spawns[0], ROOT, { thinking: 'max' })
+})
+
+test('a numeric AgentInfo effort is refused, naming the levels, and pi does not run', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 2000)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain('effort must be a level (low, medium, high, xhigh, max); got 2000.')
+})
+
+test('a thinking: line is refused without spawning pi', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: high\ngo' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
+})
+
+test("an agent via has no record of runs in the harness's own default, and its made-up record is never stored", async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = noRecord(on, spawns)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
   const { result } = await run($)
-  expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
+  expectPiSpawn(spawns[0], ROOT)
   expect(result.answer).toContain('all done')
   expect(store.record('a1')).toBeUndefined()
 })
 
-test('a refusal for an agent via has no record of says why it runs read-only, not to leave plan mode', async ($, on) => {
-  mock.env(on, ENV)
-  node(on)
-  agentStore(on)
-  on('agent.list', () => ({ value: [agentInfo({ id: 'a1', description: 'x', type: 'via:agy' })] }))
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('session.messages', () => ({ value: [] }))
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
-  const { result } = await run($)
-  expect(result.answer).toContain('via has no record of the permission mode this agent was spawned with')
-  expect(result.answer).not.toContain('plan mode')
+test('a follow-up runs its first step in the mode it was sent in, even before its spawn returns', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = noRecord(on, spawns)
+  let calls = 0
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const entering = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  on('agent.spawn', async () => {
+    calls += 1
+    if (calls === 2) {
+      entered()
+      await held
+    }
+    return { model: 'pi', agentId: 'a1' }
+  })
+  const base = {
+    subagentType: 'via:pi',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+  } as const
+  await $.agent.spawn({ ...base, tool_use_id: 'toolu_first', prompt: 'look around', permissionMode: 'bypassPermissions' })
+  expect(store.record('a1')?.mode).toBe('bypassPermissions')
+  const resuming = $.agent.spawn({
+    ...base,
+    tool_use_id: 'toolu_again',
+    prompt: 'and again',
+    permissionMode: 'plan',
+    resume: { agentId: 'a1' },
+  })
+  await entering
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'and again' })
+  await run($)
+  release()
+  await resuming
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls' })
+})
+
+test('a follow-up after a restart runs its first step in the mode it was sent in, not the stored one', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = noRecord(on, spawns)
+  store.seed('a1', { harness: 'pi', mode: 'bypassPermissions', description: 'd' })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const entering = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  on('agent.spawn', async () => {
+    entered()
+    await held
+    return { model: 'pi', agentId: 'a1' }
+  })
+  const resuming = $.agent.spawn({
+    tool_use_id: 'toolu_again',
+    subagentType: 'via:pi',
+    prompt: 'and again',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+    permissionMode: 'plan',
+    resume: { agentId: 'a1' },
+  })
+  await entering
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'and again' })
+  await run($)
+  release()
+  await resuming
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls' })
+})
+
+for (const [modes, policy] of [
+  [['bypassPermissions'], 'allow'],
+  [['default', 'bypassPermissions'], 'ask'],
+] as const)
+  test(`an agent via has no record of runs in the strictest mode of the via spawns still starting: ${modes.join(' and ')} give ${policy}`, async ($, on) => {
+    const spawns: Spawn[] = []
+    noRecord(on, spawns)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let entered = 0
+    let allEntered!: () => void
+    const entering = new Promise<void>((resolve) => {
+      allEntered = resolve
+    })
+    on('agent.spawn', async (_, e) => {
+      entered += 1
+      if (entered === modes.length) allEntered()
+      await held
+      return { model: 'pi', agentId: e.tool_use_id === 'toolu_0' ? 'a1' : 'a2' }
+    })
+    const launching = modes.map((permissionMode, i) =>
+      $.agent.spawn({
+        tool_use_id: `toolu_${i}`,
+        subagentType: 'via:pi',
+        prompt: 'look around',
+        description: 'd',
+        provider: { plugin: 'engine', tier: 'core' },
+        parentModel: 'haiku',
+        background: true,
+        fork: false,
+        permissionMode,
+      }),
+    )
+    await entering
+    await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
+    await run($)
+    release()
+    await Promise.all(launching)
+    expect(spawns[0]?.env?.RELAY_POLICY).toBe(policy)
+  })
+
+test('an agent via has no record of runs in the strictest mode of the via spawns still starting, so a plan-mode spawn never runs looser', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const entering = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  on('agent.spawn', async () => {
+    entered()
+    await held
+    return { model: 'pi', agentId: 'a1' }
+  })
+  const launching = $.agent.spawn({
+    tool_use_id: 'toolu_pi_spawn',
+    subagentType: 'via:pi',
+    prompt: 'look around',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+    permissionMode: 'plan',
+  })
+  await entering
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
+  await run($)
+  release()
+  await launching
+  expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
+})
+
+test('a spawn that saves its record while the first step reads the roster keeps its record, and its mode', async ($, on) => {
+  const spawns: Spawn[] = []
+  let reached!: () => void
+  const reaching = new Promise<void>((resolve) => {
+    reached = resolve
+  })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const store = noRecord(on, spawns, { reached, held })
+  on('agent.spawn', () => ({ model: 'pi', agentId: 'a1' }))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
+  const first = run($)
+  await reaching
+  await $.agent.spawn({
+    tool_use_id: 'toolu_pi_spawn',
+    subagentType: 'via:pi',
+    prompt: 'look around',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+    permissionMode: 'plan',
+  })
+  release()
+  await first
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls', RELAY_TITLE: 'd' })
+  expect(store.record('a1')?.mode).toBe('plan')
 })
 
 test("a via agent's plan is a row each time it changes, its entries the row's output", async ($, on) => {

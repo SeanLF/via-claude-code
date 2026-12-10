@@ -3,7 +3,6 @@ import type { HelpAdapter, PromptAdapter } from './adapter'
 const VALUE = {
   model: /^[A-Za-z0-9_.:/*~@+][A-Za-z0-9_.:/*~@+-]*$/,
   tools: /^[A-Za-z0-9_*+,:.-]+$/,
-  thinking: /^\S+$/,
   config: /^[A-Za-z0-9_.-]+=\S*$/,
 }
 type PromptKey = keyof typeof VALUE
@@ -15,7 +14,6 @@ export type PromptSpec = {
   prompt: string
   model?: string
   tools?: string
-  thinking?: string
   config?: Record<string, string>
   help?: boolean
   error?: string
@@ -37,19 +35,14 @@ function isHeader(line: string, adapter: PromptAdapter): boolean {
 }
 
 const unknownKey = (adapter: PromptAdapter) =>
-  `unknown key; known keys are model, tools, thinking and config (or ${adapter.name}-model, ${adapter.name}-tools, ${adapter.name}-thinking and ${adapter.name}-config).`
+  `unknown key; known keys are model, tools and config (or ${adapter.name}-model, ${adapter.name}-tools and ${adapter.name}-config).`
+
+const THINKING_GONE = "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max)."
 
 type Held = { readonly key: string; readonly value: string; readonly label: string }
 
 function configWhy(held: Held, adapter: PromptAdapter): string | undefined {
   return adapter.options ? undefined : `${held.label} is not supported: ${adapter.name} takes no config options.`
-}
-
-function thinkingWhy(held: Held, adapter: PromptAdapter): string | undefined {
-  if (adapter.thinking.length === 0) return `${held.label} is not supported: ${adapter.name} takes no thinking level.`
-  if (adapter.thinking !== 'offered' && !adapter.thinking.includes(held.value))
-    return `${held.label} must be one of ${adapter.thinking.join(', ')}; got ${JSON.stringify(held.value)}.`
-  return undefined
 }
 
 function toolsWhy(held: Held, adapter: PromptAdapter): string | undefined {
@@ -61,7 +54,6 @@ function toolsWhy(held: Held, adapter: PromptAdapter): string | undefined {
 
 const WHY: Partial<Record<PromptKey, (held: Held, adapter: PromptAdapter) => string | undefined>> = {
   config: configWhy,
-  thinking: thinkingWhy,
   tools: toolsWhy,
 }
 
@@ -73,6 +65,7 @@ function heldOf(line: string, adapter: PromptAdapter): Held {
 }
 
 function whyRefused(held: Held, adapter: PromptAdapter): string | undefined {
+  if (held.key === 'thinking') return THINKING_GONE
   if (!Object.hasOwn(VALUE, held.key)) return unknownKey(adapter)
   if (!VALUE[held.key as PromptKey].test(held.value))
     return held.key === 'config'
@@ -87,8 +80,7 @@ function keep(asked: Asked, held: Held): void {
   if (held.key === 'config') {
     const at = held.value.indexOf('=')
     asked.config = { ...asked.config, [held.value.slice(0, at)]: held.value.slice(at + 1) }
-  } else if (held.key === 'thinking') asked.thinking ??= held.value
-  else if (held.key === 'tools') asked.tools ??= held.value
+  } else if (held.key === 'tools') asked.tools ??= held.value
   else asked.model ??= held.value
 }
 
@@ -137,12 +129,18 @@ function toolsLine(adapter: HelpAdapter): string {
   return `tools: <list>       passed to ${name} as its tool list: a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit and loads the project's .pi extensions.`
 }
 
-function thinkingLine(adapter: HelpAdapter): string {
+export function effortThinking(adapter: PromptAdapter, effort: unknown): { readonly thinking?: string; readonly refused?: string } {
+  if (effort === undefined) return {}
+  if (adapter.thinking.length === 0) return { refused: `${adapter.name} takes no thinking level: leave the Agent tool's effort out.` }
+  if (typeof effort !== 'string') return { refused: `effort must be a level (low, medium, high, xhigh, max); got ${String(effort)}.` }
+  return { thinking: effort }
+}
+
+function effortLine(adapter: HelpAdapter): string {
   const name = adapter.name
-  if (adapter.thinking === 'offered')
-    return `thinking: <level>   passed to ${name} as its thinking level; a level the model does not offer is refused, naming those it does.`
-  if (adapter.thinking.length > 0) return `thinking: <level>   passed to ${name} as its thinking level: ${adapter.thinking.join(', ')}.`
-  return `thinking:           refused: ${name} takes no thinking level.`
+  return adapter.thinking === 'offered' || adapter.thinking.length > 0
+    ? `effort:             the Agent tool's effort parameter sets ${name}'s thinking level; one the model does not offer is refused, naming those it does; none leaves ${name}'s own default.`
+    : `effort:             refused: ${name} takes no thinking level; leave the Agent tool's effort out.`
 }
 
 function configLines(adapter: HelpAdapter): string[] {
@@ -170,13 +168,12 @@ export function helpOf(adapter: HelpAdapter, models: readonly string[]): string 
   const lines = [
     ...modelLines(adapter, models),
     toolsLine(adapter),
-    thinkingLine(adapter),
+    effortLine(adapter),
     ...configLines(adapter),
     ...steerLines(adapter),
     `A genuine answer ends with — answered by ${adapter.name}, <model>. Example:`,
   ]
   if (models[0]) lines.push(`model: ${models[0]}`)
-  if (adapter.thinking === 'offered' || adapter.thinking.includes('high')) lines.push('thinking: high')
   lines.push('Review the error handling in src/api.')
   return lines.join('\n')
 }
@@ -184,7 +181,6 @@ export function helpOf(adapter: HelpAdapter, models: readonly string[]): string 
 export function descriptionOf(adapter: HelpAdapter, models: readonly string[]): string {
   const top = models[0] ? [`\`model: ${models[0]}\``] : []
   if (adapter.readOnly !== 'none') top.push('`tools: read`')
-  if (adapter.thinking.length > 0) top.push('`thinking: high`')
   const steer = adapter.steer ? ' SendMessage steers it mid-run; one starting `interrupt:` stops its current step first.' : ''
   return `${adapter.about} Top lines: ${top.join(' ')}. A prompt of just \`via-help\` lists every option.${steer}`
 }

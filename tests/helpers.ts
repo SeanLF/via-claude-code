@@ -1,12 +1,12 @@
-import type { AgentInfo, SessionMessage, TurnStepChunk } from 'claude-code'
+import type { AgentInfo, SessionMessage, TurnStepChunk, TurnStepInput } from 'claude-code'
 import { expect, mock, type TestBody } from 'claude-code/testing'
 import type { AgentRecord } from '../hooks/agents/record'
 import type { World } from '../hooks/world'
 
 type TestDollar = Parameters<TestBody>[0]
-type TestOn = Parameters<TestBody>[1]
+export type TestOn = Parameters<TestBody>[1]
 
-export const agentInfo = (agent: Pick<AgentInfo, 'id' | 'description' | 'type'>): AgentInfo => {
+export const agentInfo = (agent: Pick<AgentInfo, 'id' | 'description' | 'type' | 'effort'>): AgentInfo => {
   const info = {
     status: 'running' as const,
     kind: 'local_agent' as const,
@@ -34,7 +34,6 @@ export const STUB = {
 } as const
 export type Spawn = { argv: string[]; input: string | undefined; env?: Record<string, string> }
 export type Write = { path: string; text: string }
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })
 export const PI_SESSION = 'pi-a1'
 const chunk = (text: string) => ({
   sessionId: PI_SESSION,
@@ -51,7 +50,7 @@ const EVENTS = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 
-export async function run($: TestDollar, step: typeof STEP = STEP) {
+export async function run($: TestDollar, step: TurnStepInput = STEP) {
   const chunks: TurnStepChunk[] = []
   const stream = $.turn.step(step)
   for (;;) {
@@ -61,7 +60,7 @@ export async function run($: TestDollar, step: typeof STEP = STEP) {
   }
 }
 
-export async function runTurn($: TestDollar, step: typeof STEP = STEP) {
+export async function runTurn($: TestDollar, step: TurnStepInput = STEP) {
   const chunks: TurnStepChunk[] = []
   const calls: unknown[] = []
   for (let index = step.index; ; index += 1) {
@@ -103,9 +102,17 @@ export function expectPiSpawn(spawn: Spawn | undefined, root: string, choice: Pi
 
 export const ENV = { TMPDIR: '/tmp', HOME: '/home/u' }
 
-export function bottom(on: TestOn, writes?: Write[] | 'reject', env: Record<string, string> = ENV, version = NODE.stdout) {
+export function bottom(
+  on: TestOn,
+  writes?: Write[] | 'reject',
+  env: Record<string, string> = ENV,
+  version = NODE.stdout,
+  effort?: AgentInfo['effort'],
+) {
   mock.env(on, env)
-  on('agent.list', () => ({ value: [AGENT] }))
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi', ...(effort === undefined ? {} : { effort }) })],
+  }))
   on('fs.write', (_, e) => {
     if (writes === 'reject') throw new Error('EROFS')
     writes?.push({ path: e.path, text: e.text })
@@ -159,8 +166,9 @@ export function arrange(
   rows: SessionMessage[] = [],
   writes?: Write[] | 'reject',
   version = NODE.stdout,
+  effort?: AgentInfo['effort'],
 ) {
-  const store = bottom(on, writes, ENV, version)
+  const store = bottom(on, writes, ENV, version, effort)
   on('session.messages', () => ({ value: rows }))
   on('process.spawn', async function* (_, e) {
     spawns.push({ argv: [...e.argv], input: e.input, env: e.env })
@@ -222,7 +230,7 @@ export function testWorld(given: Partial<World> = {}): World {
     latest: new Set(),
     timeoutMinutes: 30,
     turns: new Map(),
-    seeds: new Map(),
+    starting: [],
     records: new Map(),
     installs: new Map(),
     others: new Set(),

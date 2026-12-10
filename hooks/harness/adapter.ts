@@ -15,6 +15,7 @@ export type Adapter = {
     readonly preferred?: { readonly file: string; pick(text: string): string | undefined }
   }
   readonly readOnly: 'enforced' | 'none'
+  readonly plan?: 'native'
   readonly tools?: readonly string[]
   readonly thinking: readonly string[] | 'offered'
   readonly options?: true
