@@ -251,7 +251,7 @@ function afterClock(call: Call, since: Clock, at: Clock): Answer | undefined {
 
 function showAside(call: Call, from: number): { from: number; answer?: Answer } {
   for (let at = from; at < call.job.log.length; at += 1) {
-    const item = call.job.log[at]
+    const item = call.job.reading.taken.has(at) ? undefined : call.job.log[at]
     if (item?.kind === 'call-end' && item.id === call.ref.id) return { from: at }
     if (item?.kind === 'spawn' || (item?.kind === 'call-start' && item.input.question)) {
       const prefix = 'The harness tool is still running; '
@@ -295,21 +295,21 @@ async function holdCall(
   started: Promise<Clock>,
 ): Promise<Answer> {
   const { job, ref } = call
-  let from = job.log.length
+  let from = job.reading.cursor
   let waited = false
   for (;;) {
     const done = endOf(job.log, ref.id)
     if (done !== undefined) return callDone(call, done)
     if (over(job)) return { result: endedBefore(job) }
+    const seen = showAside(call, from)
+    if (seen.answer !== undefined) return seen.answer
+    from = seen.from
     const held = waited ? afterClock(call, await started, await read()) : undefined
     if (held !== undefined) return held
     const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
     waited = true
     const lost = unarrived(job, arrived)
     if (lost !== undefined) return lost
-    const seen = showAside(call, from)
-    if (seen.answer !== undefined) return seen.answer
-    from = seen.from
   }
 }
 
