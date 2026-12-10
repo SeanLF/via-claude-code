@@ -1,4 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk/unstable'
+import { readTuning, type Tuning } from './client-v2-config.mts'
 import { closeOutcome } from './ending.mts'
 import {
   checkSelect,
@@ -9,6 +10,7 @@ import {
   noOption,
   refusedOption,
   type Surface,
+  selectValues,
   tune,
   type Wanted,
 } from './options.mts'
@@ -31,7 +33,6 @@ type Run = Base & { readonly ctx: acp.ClientContext }
 type Link = { readonly ctx: acp.ClientContext; readonly shell: Shell; readonly sessionId: string }
 type Opened = { configOptions?: acp.SessionConfigOption[] | null }
 type Tuned = { configOptions: acp.SessionConfigOption[] }
-type Tuning = { readonly modeId: string | undefined; readonly options: Record<string, unknown>; readonly extra: Record<string, unknown> }
 type Chat = {
   readonly run: Run
   readonly link: Link
@@ -96,7 +97,12 @@ const surfaceOf = (link: Link, tuned: Tuned, wanted: { forModel: string; first: 
   forModel: wanted.forModel,
   find: (configId) => {
     const option = tuned.configOptions.find((o) => o.id === configId)
-    return option && { reserved: isReserved(option.id, option.category) }
+    return (
+      option && {
+        reserved: isReserved(option.id, option.category),
+        ...(option.type === 'select' ? { values: selectValues(option.options) } : {}),
+      }
+    )
   },
   settable: () => tuned.configOptions.filter((o) => !isReserved(o.id, o.category)).map((o) => o.id),
   warn: (title) => {
@@ -106,22 +112,15 @@ const surfaceOf = (link: Link, tuned: Tuned, wanted: { forModel: string; first: 
 })
 
 const configure = async (link: Link, tuning: Tuning, session: { opened: Opened; first: boolean }): Promise<acp.SessionConfigOption[]> => {
-  const { modeId, options, extra } = tuning
+  const { modeId, options, extra, levels } = tuning
   if (modeId) await applyMode(link, modeId)
   const tuned: Tuned = { configOptions: session.opened.configOptions ?? [] }
   const model = process.env.RELAY_MODEL
   if (model) await sendOption(link, tuned, { configId: 'model', value: model, forModel: '' })
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.id === 'model'))
-  await tune(surfaceOf(link, tuned, { forModel, first: session.first }), options, extra)
+  await tune(surfaceOf(link, tuned, { forModel, first: session.first }), options, extra, levels)
   if (modeId && Object.keys(options).length > 0) await applyMode(link, modeId)
   return tuned.configOptions
-}
-
-const readTuning = (shell: Shell): Tuning => {
-  const modeId = process.env.RELAY_AGENT_MODE
-  const extra = envObject('RELAY_CONFIG', shell.fail)
-  const options = envObject('RELAY_OPTIONS', shell.fail)
-  return { modeId, options, extra }
 }
 
 const prompted = (chat: Chat, text: string): acp.PromptRequest => ({

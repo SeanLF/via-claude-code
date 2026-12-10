@@ -292,6 +292,23 @@ test("the mode is the option in the 'mode' category; model and options are set b
   assert.deepEqual(relayEvent(run.events, 'model'), { relay: 'model', name: 'gpt-6-luna' })
 })
 
+test('a thinking level is set by id when offered, max takes the highest, and one not offered is a warning while the run goes on', async () => {
+  const log = logFile()
+  const run = await v2({ FAKE_OPTIONS: '1', FAKE_LOG: log, RELAY_LEVELS: JSON.stringify({ reasoning_effort: 'max' }) })
+  assert.equal(run.status, 0, run.stderr)
+  assert.ok(logged(log).includes('set reasoning_effort=high:id'))
+  const lackingLog = logFile()
+  const lacking = await v2({ FAKE_OPTIONS: '1', FAKE_LOG: lackingLog, RELAY_LEVELS: JSON.stringify({ reasoning_effort: 'ultra' }) })
+  assert.equal(lacking.status, 0, lacking.stderr)
+  assert.equal(relayEvent(lacking.events, 'error'), undefined)
+  assert.ok(!logged(lackingLog).some((line) => line.startsWith('set reasoning_effort')))
+  const notice = updates(lacking.events).find((u) => u.sessionUpdate === 'notice')
+  assert.equal(
+    notice?.sessionUpdate === 'notice' ? notice.title : undefined,
+    'the agent offers reasoning_effort low, medium, high for gpt-6-luna, not ultra, so this run takes its own default.',
+  )
+})
+
 test('a mode, model or option the agent refuses, or cannot take, fails the run before its prompt, saying why', async () => {
   const cases: [Record<string, string>, string][] = [
     [

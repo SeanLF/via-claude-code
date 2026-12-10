@@ -18,6 +18,7 @@ const select = (id: string, category: string, currentValue: string, values: read
 const ALL_OPTIONS: acp.SessionConfigOption[] = [
   select('model', 'model', 'gpt-6-luna', ['gpt-6-luna', 'gpt-6.1-sol']),
   select('reasoning_effort', 'thought_level', 'medium', ['low', 'medium', 'high', 'xhigh']),
+  select('effort', 'thought_level', 'default', ['low', 'high', 'default']),
   select('mode', 'mode', 'read-only', ['read-only', 'agent-full-access']),
   select('fast-mode', 'model_config', 'off', ['off', 'on']),
   select('sandbox', 'other', 'on', ['on', 'off']),

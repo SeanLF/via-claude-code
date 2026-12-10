@@ -443,6 +443,25 @@ test('a config option the session does not offer is refused, not sent', async ()
   assert.deepEqual(outcome(await via({ speed: 'fast' })), { status: 1, error: 'the agent offers no speed option for gpt-6-luna', set: [] })
 })
 
+const level = (levels: Record<string, string>) => configured({ RELAY_LEVELS: JSON.stringify(levels) })
+const noticeOf = (events: Awaited<ReturnType<typeof configured>>['events']) =>
+  (updates(events).find((u) => u.sessionUpdate === 'notice') as { title?: string } | undefined)?.title
+
+test('a thinking level the model offers is set; max takes its highest; one it lacks is a warning, and the run goes on', async () => {
+  assert.deepEqual(outcome(await level({ reasoning_effort: 'high' })), { status: 0, error: undefined, set: ['set reasoning_effort=high'] })
+  assert.deepEqual(outcome(await level({ reasoning_effort: 'max' })), { status: 0, error: undefined, set: ['set reasoning_effort=xhigh'] })
+  assert.deepEqual(outcome(await level({ effort: 'max' })), { status: 0, error: undefined, set: ['set effort=high'] })
+  const lacking = await level({ reasoning_effort: 'ultra' })
+  assert.deepEqual(outcome(lacking), { status: 0, error: undefined, set: [] })
+  assert.equal(
+    noticeOf(lacking.events),
+    'the agent offers reasoning_effort low, medium, high, xhigh for gpt-6-luna, not ultra, so this run takes its own default.',
+  )
+  const missing = await level({ speed: 'fast' })
+  assert.deepEqual(outcome(missing), { status: 0, error: undefined, set: [] })
+  assert.equal(noticeOf(missing.events), 'the agent offers no speed option for gpt-6-luna, so this run takes its own default.')
+})
+
 test("a person's config option is set when offered; one the session lacks is a warning, and the run goes on", async () => {
   assert.deepEqual(outcome(await person({ 'fast-mode': 'on' })), { status: 0, error: undefined, set: ['set fast-mode=on'] })
   const lacking = await person({ speed: 'fast' })

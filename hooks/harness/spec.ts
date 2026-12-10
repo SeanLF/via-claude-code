@@ -16,6 +16,7 @@ function relayEnv(config: {
   policy: Policy
   config?: Record<string, string>
   options?: Readonly<Record<string, string>>
+  levels?: Readonly<Record<string, string>>
 }) {
   return {
     RELAY_POLICY: config.policy,
@@ -27,6 +28,7 @@ function relayEnv(config: {
     ...(config.agentMode ? { RELAY_AGENT_MODE: config.agentMode } : {}),
     ...(config.config && Object.keys(config.config).length > 0 ? { RELAY_CONFIG: JSON.stringify(config.config) } : {}),
     ...(config.options && Object.keys(config.options).length > 0 ? { RELAY_OPTIONS: JSON.stringify(config.options) } : {}),
+    ...(config.levels && Object.keys(config.levels).length > 0 ? { RELAY_LEVELS: JSON.stringify(config.levels) } : {}),
   }
 }
 
@@ -80,11 +82,8 @@ export function acpForget(
 
 export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {
   const { agentMode, policy, command, config: modeConfig } = acpMode(spec, run.readOnly, run.mode)
-  const config = {
-    ...(modeConfig ?? {}),
-    ...(run.config ?? {}),
-    ...(run.thinking && spec.thinking ? { [spec.thinking]: run.thinking } : {}),
-  }
+  const config = { ...(modeConfig ?? {}), ...(run.config ?? {}) }
+  const levels = run.thinking && spec.thinking ? { [spec.thinking]: run.thinking } : undefined
   return {
     argv: relayArgv(run.root, run.command ?? command ?? spec.command),
     env: {
@@ -99,6 +98,7 @@ export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {
         policy,
         config,
         options: run.options,
+        levels,
       }),
       ...(spec.env ?? {}),
       ...(run.env ?? {}),
