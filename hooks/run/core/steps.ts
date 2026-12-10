@@ -249,19 +249,19 @@ function afterClock(call: Call, since: Clock, at: Clock): Answer | undefined {
   return { result: `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.` }
 }
 
-function showSpawn(call: Call, from: number): { from: number; answer?: Answer } {
-  let at = from
-  for (; at < call.job.log.length; at += 1) {
+function showAside(call: Call, from: number): { from: number; answer?: Answer } {
+  for (let at = from; at < call.job.log.length; at += 1) {
     const item = call.job.log[at]
-    if (item?.kind === 'call-end' && item.id === call.ref.id) break
-    if (item?.kind === 'spawn') {
+    if (item?.kind === 'call-end' && item.id === call.ref.id) return { from: at }
+    if (item?.kind === 'spawn' || (item?.kind === 'call-start' && item.input.question)) {
+      const prefix = 'The harness tool is still running; '
       call.job.reading = take(call.job.reading, at)
       owe(call.job, item, call.waiting)
       call.w.calls.delete(call.toolUseId)
-      return { from: at, answer: { result: 'The harness tool is still running; showing its subagent now.' } }
+      return { from: at, answer: { result: prefix + (item.kind === 'spawn' ? 'showing its subagent now.' : 'asking its question now.') } }
     }
   }
-  return { from: at }
+  return { from: call.job.log.length }
 }
 
 function callOf(world: Steps, toolUseId: string | undefined): Call | undefined {
@@ -307,7 +307,7 @@ async function holdCall(
     waited = true
     const lost = unarrived(job, arrived)
     if (lost !== undefined) return lost
-    const seen = showSpawn(call, from)
+    const seen = showAside(call, from)
     if (seen.answer !== undefined) return seen.answer
     from = seen.from
   }
