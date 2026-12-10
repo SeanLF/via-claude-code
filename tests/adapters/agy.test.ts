@@ -1,3 +1,4 @@
+import type { AgentInfo } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import type { AgentRecord } from '../../hooks/agents/record'
 import { agentInfo, agentStore, DATA, diffContent, idle, pluginData, ROOT, runTurn, STEP } from '../helpers'
@@ -140,17 +141,20 @@ const FAILED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:agy' })
 
 function arrange(
   on: TestOn,
   spawns: Spawn[],
-  out: { stdout?: string; stderr?: string; code?: number; record?: Partial<AgentRecord> } = { stdout: lines(CAPTURED) },
+  out: { stdout?: string; stderr?: string; code?: number; record?: Partial<AgentRecord>; effort?: AgentInfo['effort'] } = {
+    stdout: lines(CAPTURED),
+  },
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
   pluginData(on)
-  on('agent.list', () => ({ value: [AGENT] }))
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'a1', description: 'x', type: 'via:agy', ...(out.effort === undefined ? {} : { effort: out.effort }) })],
+  }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
   on('session.messages', () => ({ value: [] }))
@@ -204,10 +208,10 @@ test('a command that exits nonzero ends as failed, with its output and exit code
   expect(result.answer).toBe('DONE\n\n— answered by agy, gemini-3.8-flash')
 })
 
-test("model and thinking lines become the relay's model and agy's thought_level, which the relay checks", async ($, on) => {
+test("a model line and an AgentInfo effort become the relay's model and agy's thought_level, which the relay checks", async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: gemini-3.8-flash\nthinking: max\ngo' })
+  arrange(on, spawns, { stdout: lines(CAPTURED), effort: 'max' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: gemini-3.8-flash\ngo' })
   await runTurn($)
   expect(spawns[0]?.env?.RELAY_MODEL).toBe('gemini-3.8-flash')
   expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ thought_level: 'max' })

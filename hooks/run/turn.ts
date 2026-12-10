@@ -5,7 +5,7 @@ import type { Adapter, Mode } from '../harness/adapter'
 import { strictest } from '../harness/core/norm'
 import { relayReady } from '../harness/install'
 import { cachedModels } from '../harness/models'
-import { helpOf, isModel, type PromptSpec, promptOf } from '../harness/prompt'
+import { effortThinking, helpOf, isModel, type PromptSpec, promptOf } from '../harness/prompt'
 import { childRun } from '../nested/children'
 import { openInbox } from '../questions/steer'
 import type { Turn, World } from '../world'
@@ -172,12 +172,12 @@ async function askedOf(turned: Turned, $: Engine, turn: Turn, defaultModel: stri
   return asked
 }
 
-function mergedOf(held: Choice | undefined, asked: PromptSpec): Choice {
+function mergedOf(held: Choice | undefined, asked: PromptSpec, thinking: string | undefined): Choice {
   return {
     ...held,
     ...(asked.model ? { model: asked.model } : {}),
     ...(asked.tools ? { tools: asked.tools } : {}),
-    ...(asked.thinking ? { thinking: asked.thinking } : {}),
+    thinking,
     ...(asked.config ? { config: configOf({ ...held?.config, ...asked.config }) } : {}),
   }
 }
@@ -193,7 +193,8 @@ function differs(merged: Choice, held: Choice | undefined): boolean {
 
 async function mergedChoice(turned: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
   const { w, agentId, adapter, record } = turned
-  const merged = mergedOf(record.choice, asked)
+  const effort = (await $.agent.list()).find((a) => a.id === agentId)?.effort
+  const merged = mergedOf(record.choice, asked, effortThinking(adapter, effort))
   if (merged.config && ((record.mode === 'plan' && adapter.plan !== 'native') || merged.tools === 'read')) {
     return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
   }
@@ -214,7 +215,7 @@ function chosenOf(turned: Turned, merged: Choice, defaultModel: string): Choice 
 }
 
 async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise<string | undefined> {
-  const { adapter, record } = turned
+  const { adapter } = turned
   const unsafe = chosen.tools === 'read' ? adapter.unsafeReadOnly : undefined
   const ownHome = unsafe?.own ? (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) : undefined
   const own = ownHome ? (await statOf($, `${ownHome}/${unsafe?.folder}`))?.realPath : undefined

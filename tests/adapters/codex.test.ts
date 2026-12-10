@@ -1,4 +1,4 @@
-import type { AgentSpawnInput, TurnStepChunk } from 'claude-code'
+import type { AgentInfo, AgentSpawnInput, TurnStepChunk } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 
 import { codexMode } from '../../hooks/harness/adapters/codex'
@@ -63,7 +63,6 @@ const CAPTURED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:codex' })
 const PIN = '9.4.2'
 const LOCK = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: PIN } } })
 const INSTALL = `${DATA}/acp/codex-acp-${PIN}`
@@ -114,13 +113,18 @@ function arrange(
     dialog?: { shown: Dialog[]; answer: (questions: Dialog) => object | Promise<object> }
     timeout?: string
     agents?: Promise<void>
+    effort?: AgentInfo['effort']
   } = {},
 ) {
   const clock = mock.clock(on)
   mock.env(on, { HOME: '/home/u', ...o.env })
+  let lists = 0
   on('agent.list', async () => {
-    await o.agents
-    return { value: [AGENT] }
+    lists += 1
+    if (lists > 1) await o.agents
+    return {
+      value: [agentInfo({ id: 'a1', description: 'x', type: 'via:codex', ...(o.effort === undefined ? {} : { effort: o.effort }) })],
+    }
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -1089,12 +1093,12 @@ test("a question call via didn't make is refused, never let through to the step 
   expect(step.called).toHaveLength(0)
 })
 
-test('a thinking line becomes the reasoning_effort config option, whatever its level', async ($, on) => {
+test("an AgentInfo effort 'max' becomes the reasoning_effort config option for codex, passed as is", async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: ultra\ngo' })
+  arrange(on, spawns, undefined, { effort: 'max' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ reasoning_effort: 'ultra' })
+  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ reasoning_effort: 'max' })
 })
 
 test("a config line goes to the relay as the person's option, and holds for follow-ups until a new line replaces it", async ($, on) => {

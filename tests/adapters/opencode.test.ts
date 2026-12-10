@@ -1,3 +1,4 @@
+import type { AgentInfo } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { opencode, opencodeRun } from '../../hooks/harness/adapters/opencode'
 import { relayEvents } from '../../hooks/harness/core/relay-events'
@@ -42,18 +43,19 @@ const CAPTURED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:opencode' })
 
 function arrange(
   on: TestOn,
   spawns: Spawn[],
   out: { stdout?: string; stderr?: string; code?: number } = { stdout: lines(CAPTURED) },
-  o: { mode?: string; writes?: Write[] } = {},
+  o: { mode?: string; writes?: Write[]; effort?: AgentInfo['effort'] } = {},
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
   pluginData(on)
-  on('agent.list', () => ({ value: [AGENT] }))
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'a1', description: 'x', type: 'via:opencode', ...(o.effort === undefined ? {} : { effort: o.effort }) })],
+  }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
   on('session.messages', () => ({ value: [] }))
@@ -153,10 +155,10 @@ test("a bypass-mode run injects nothing, so the person's own opencode setup appl
   expect(spawns[0]?.env?.RELAY_POLICY).toBe('allow')
 })
 
-test("a thinking line becomes opencode's effort config option", async ($, on) => {
+test("an AgentInfo effort 'high' becomes opencode's effort config option", async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: high\ngo' })
+  arrange(on, spawns, undefined, { effort: 'high' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
   expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ effort: 'high' })
 })

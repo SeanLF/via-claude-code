@@ -1,4 +1,4 @@
-import type { TurnStepChunk, TurnStepResult } from 'claude-code'
+import type { AgentInfo, TurnStepChunk, TurnStepResult } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { pi } from '../hooks/harness/adapters/pi'
 import { answerCall, CHILD_CALL, pump, startJob, waitStep } from '../hooks/run/core/steps'
@@ -151,9 +151,9 @@ test('an invalid defaultModel setting answers without spawning pi', { options: {
 
 test('a choice stored before a reload still applies to a follow-up', async ($, on) => {
   const spawns: Spawn[] = []
-  const store = arrange(on, spawns, split(lines))
+  const store = arrange(on, spawns, split(lines), 0, [], undefined, NODE.stdout, 'high')
 
-  store.seed('a1', { harness: 'pi', choice: { model: 'openrouter/kimi', tools: 'read', thinking: 'high' } })
+  store.seed('a1', { harness: 'pi', choice: { model: 'openrouter/kimi', tools: 'read' } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await run($)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', tools: 'read', thinking: 'high' })
@@ -438,6 +438,7 @@ test('an aborted follow-up leaves no report for a step with no turn to repeat', 
       },
     },
     plugin: { root: '/' },
+    agent: { list: async () => [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] },
     session: { messages: async () => [] },
     store: { get: async () => undefined, set: async () => {} },
     state: {
@@ -803,14 +804,14 @@ test("an answer said before the run's last call is said again in the last step",
   expect(after.join('')).toBe('I need access to rex.\n\n— answered by pi, openrouter/kimi')
 })
 
-function noRecord(on: TestOn, spawns: Spawn[], listing?: { reached: () => void; held: Promise<void> }) {
+function noRecord(on: TestOn, spawns: Spawn[], listing?: { reached: () => void; held: Promise<void> }, effort?: AgentInfo['effort']) {
   mock.env(on, ENV)
   node(on)
   const store = agentStore(on)
   on('agent.list', async () => {
     listing?.reached()
     await listing?.held
-    return { value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] }
+    return { value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi', ...(effort === undefined ? {} : { effort }) })] }
   })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.messages', () => ({ value: [] }))
@@ -822,6 +823,47 @@ function noRecord(on: TestOn, spawns: Spawn[], listing?: { reached: () => void; 
   })
   return store
 }
+
+test("an AgentInfo effort 'low' runs pi with thought_level low", async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 'low')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expectPiSpawn(spawns[0], ROOT, { thinking: 'low' })
+})
+
+test('an AgentInfo without effort runs with no thinking config even when turn.step carries effort high', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($, { ...STEP, effort: 'high' })
+  expectPiSpawn(spawns[0], ROOT)
+})
+
+test("an AgentInfo effort 'max' on pi gives pi's last thinking level", async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 'max')
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expectPiSpawn(spawns[0], ROOT, { thinking: 'max' })
+})
+
+test('a numeric AgentInfo effort runs pi with no thinking config', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns, undefined, 2000)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await run($)
+  expectPiSpawn(spawns[0], ROOT)
+})
+
+test('a thinking: line is refused without spawning pi', async ($, on) => {
+  const spawns: Spawn[] = []
+  noRecord(on, spawns)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: high\ngo' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
+})
 
 test("an agent via has no record of runs in the harness's own default, and its made-up record is never stored", async ($, on) => {
   const spawns: Spawn[] = []

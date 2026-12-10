@@ -70,10 +70,10 @@ export function unwrapped(text: string): string {
 
 const STEP = 'mcp__plugin_via_step__step'
 
-function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: string; thinking?: string } {
+function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: string } {
   const asked = promptOf(unwrapped(prompt), adapter)
   const fallback = adapter.defaultModel && isModel(world.defaultModel) ? world.defaultModel : undefined
-  return { model: asked.model ?? fallback, thinking: asked.thinking }
+  return { model: asked.model ?? fallback }
 }
 
 function handsBack(event: { permissionMode?: string; isTeammate?: boolean; workflow?: unknown; fork?: boolean }): boolean {
@@ -130,7 +130,7 @@ async function resumeIn({ world, e }: Spawn, $: Host): Promise<void> {
 async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter | undefined): Promise<AgentSpawnResult> {
   const { world, e, next } = spawn
   const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
-  const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
+  const shown = choice && !e.workflow ? [choice.model].filter(Boolean).join(' · ') : ''
   if (adapter) await resumeIn(spawn, $)
   const started = await next(
     adapter && choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,

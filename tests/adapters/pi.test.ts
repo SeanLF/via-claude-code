@@ -1,3 +1,4 @@
+import type { AgentInfo } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { PI } from '../../hooks/harness/adapters/pi'
 import { acpMode } from '../../hooks/harness/spec'
@@ -38,9 +39,9 @@ function arrange(
   on: TestOn,
   spawns: Spawn[],
   out: { stdout?: string; stderr?: string; code?: number } = { stdout: lines(CAPTURED) },
-  o: { version?: string; second?: string; writes?: Write[] } = {},
+  o: { version?: string; second?: string; writes?: Write[]; effort?: AgentInfo['effort'] } = {},
 ) {
-  const store = bottom(on, o.writes, ENV, o.version)
+  const store = bottom(on, o.writes, ENV, o.version, o.effort)
   on('session.messages', () => ({ value: [] }))
   on('process.spawn', async function* (_, e) {
     spawns.push({ argv: [...e.argv], input: e.input, env: e.env })
@@ -54,8 +55,8 @@ function arrange(
 
 test('a prompt starting with @ reaches pi as the message, not as a file argument', async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\nthinking: high\n@README.md summarise this' })
+  arrange(on, spawns, undefined, { effort: 'high' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\n@README.md summarise this' })
   await runTurn($)
   expect(spawns[0]?.argv.some((arg) => arg.startsWith('@'))).toBe(false)
   expectPiSpawn(spawns[0], ROOT, { model: 'openrouter/kimi', thinking: 'high' })
@@ -194,7 +195,7 @@ test('a new pi agent whose first turn fails before a session starts its second t
     background: true,
     fork: false,
   })
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-thinking: extreme\ngo' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'pi-tools: read bash\ngo' })
   await runTurn($)
   expect(spawns).toHaveLength(0)
   await $.turn.start({ turnId: 't2', agentId: 'a1', text: 'go' })

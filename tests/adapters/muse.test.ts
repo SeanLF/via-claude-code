@@ -1,3 +1,4 @@
+import type { AgentInfo } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import type { AgentRecord } from '../../hooks/agents/record'
 import { agentInfo, agentStore, DATA, idle, pluginData, ROOT, runTurn, STEP } from '../helpers'
@@ -17,17 +18,18 @@ const CAPTURED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:muse' })
 
 function arrange(
   on: TestOn,
   spawns: Spawn[],
-  out: { stdout?: string; code?: number; record?: Partial<AgentRecord> } = { stdout: lines(CAPTURED) },
+  out: { stdout?: string; code?: number; record?: Partial<AgentRecord>; effort?: AgentInfo['effort'] } = { stdout: lines(CAPTURED) },
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
   pluginData(on)
-  on('agent.list', () => ({ value: [AGENT] }))
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'a1', description: 'x', type: 'via:muse', ...(out.effort === undefined ? {} : { effort: out.effort }) })],
+  }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
   on('session.messages', () => ({ value: [] }))
@@ -82,7 +84,16 @@ test('a thinking line is refused: muse offers no thinking option over ACP', asyn
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: high\ngo' })
   const { result } = await runTurn($)
   expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('muse takes no thinking level.')
+  expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
+})
+
+test('an AgentInfo effort is ignored silently by muse, with no thinking config', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, { stdout: lines(CAPTURED), effort: 'high' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env?.RELAY_CONFIG).toBeUndefined()
 })
 
 test('a config line is refused: muse takes no config options', async ($, on) => {
