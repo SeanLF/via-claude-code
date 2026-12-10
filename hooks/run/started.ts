@@ -1,10 +1,12 @@
-import type { StreamHook } from 'claude-code'
+import type { StreamHook, TurnStepChunk, TurnStepResult } from 'claude-code'
 import { type AgentRecord, recordOf } from '../agents/record'
 import { startingHarness, startSaved } from '../agents/starting'
 import type { Adapter } from '../harness/adapter'
-import type { World } from '../world'
+import type { Turn, World } from '../world'
+import { respond, textChunks } from './handback'
 
 type Engine = Parameters<StreamHook<'turn.step'>>[0]
+type Step = Parameters<StreamHook<'turn.step'>>[1]
 
 export async function adapterOf(world: World, $: Engine, agentId: string): Promise<Adapter | undefined> {
   const starting = startingHarness(world, agentId)
@@ -40,4 +42,15 @@ export async function startedAgent(world: World, $: Engine, agentId: string): Pr
   if (saved) return { adapter, record: recordFor(world, agentId, adapter) }
   world.seeds.delete(agentId)
   return { adapter, failure: `via could not confirm the permission record before starting ${adapter.name}. The prompt was not sent.` }
+}
+
+export function seeded(world: World, turn: Turn, agentId: string): boolean {
+  turn.prompt ||= world.seeds.get(agentId) ?? ''
+  world.seeds.delete(agentId)
+  return turn.prompt !== ''
+}
+
+export function refused(event: Step, turn: Turn | undefined, failure: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  if (turn) turn.done = true
+  return respond(event, textChunks(failure), failure)
 }

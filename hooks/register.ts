@@ -126,7 +126,7 @@ async function keepSpawn({ world, e, start }: Spawn, $: Host, adapter: Adapter, 
   if (kept !== undefined && !kept.rebuilt)
     await updateRecord(world, $, agentId, { ...terms, description: e.description || kept.description, cwd: kept.cwd ?? cwd })
   else await createRecord(world, $, agentId, { ...terms, description: e.description, cwd })
-  if (!start.skipped.has(agentId)) world.seeds.set(agentId, e.prompt)
+  if (!start.entry.skipped.has(agentId)) world.seeds.set(agentId, e.prompt)
   start.publish(agentId)
 }
 

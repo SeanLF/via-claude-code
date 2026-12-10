@@ -11,7 +11,7 @@ import type { Turn, World } from '../world'
 import { endJob, type Job, jobResult, type Mark, pump, startJob } from './core/steps'
 import { deliver, HANDBACK_TOOL, handbackAsked, respond, textChunks } from './handback'
 import { cutOff, type RunResult, run } from './run'
-import { startedAgent } from './started'
+import { refused, seeded, startedAgent } from './started'
 
 function configOf(options: Readonly<Record<string, string>>): Readonly<Record<string, string>> | undefined {
   const kept = Object.entries(options).filter(([, value]) => value !== '')
@@ -127,24 +127,18 @@ export async function* turnStep(world: World, $: Engine, event: Step, next: Para
       return yield* pump(world, { job, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
     endJob(world, agentId)
   }
+  return yield* freshStep(turned, $, turn, next.signal)
+}
+
+async function* freshStep(turned: Turned, $: Engine, turn: Turn | undefined, signal: AbortSignal) {
+  const { w: world, e: event, agentId } = turned
   if (turn === undefined) return yield* replay(turned, $)
   if (turn.done) return yield* replay(turned, $, true)
   if (!seeded(world, turn, agentId)) return yield* replay(turned, $)
   const begun = yield* begin(turned, $, turn)
   if ('answer' in begun) return begun
   world.jobs.set(agentId, begun)
-  return yield* pump(world, { job: begun, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
-}
-
-function seeded(world: World, turn: Turn, agentId: string): boolean {
-  turn.prompt ||= world.seeds.get(agentId) ?? ''
-  world.seeds.delete(agentId)
-  return turn.prompt !== ''
-}
-
-function refused(event: Step, turn: Turn | undefined, failure: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
-  if (turn) turn.done = true
-  return respond(event, textChunks(failure), failure)
+  return yield* pump(world, { job: begun, e: event, signal, wait: joining($, agentId, event.turnId) })
 }
 
 async function* finish(turned: Turned, $: Engine, turn: Turn, text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
