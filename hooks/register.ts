@@ -1,5 +1,6 @@
 import type { AgentSpawnInput, AgentSpawnResult, EngineInterface, On, Register } from 'claude-code'
 import { createRecord, recordOf, updateRecord } from './agents/record'
+import { beginStart, endStart, type Start } from './agents/starting'
 import type { Adapter } from './harness/adapter'
 import { HARNESSES } from './harness/harnesses'
 import { isModel, promptOf } from './harness/prompt'
@@ -84,11 +85,13 @@ type Spawn = {
   world: World
   e: AgentSpawnInput
   next: (event: AgentSpawnInput) => Promise<AgentSpawnResult>
+  start: Start
 }
 
 type Host = Pick<EngineInterface, 'plugin' | 'session' | 'store' | 'ui'>
 
-async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter, key: string): Promise<AgentSpawnResult> {
+async function spawnedChild(spawn: Spawn, $: Host, adapter: Adapter, key: string): Promise<AgentSpawnResult> {
+  const { world, e, next } = spawn
   world.spawns.delete(e.tool_use_id)
   if (!e.background) {
     const channel = world.channels.get(key)
@@ -98,6 +101,7 @@ async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter
   const model = world.channels.get(key)?.model
   const started = await next({ ...e, model: model ?? adapter.name, ...(model ? { description: `${e.description} · ${model}` } : {}) })
   if (started.agentId) {
+    spawn.start.entry.agentId = started.agentId
     world.nested.set(started.agentId, key)
     world.background.add(started.agentId)
     await createRecord(world, $, started.agentId, {
@@ -107,12 +111,13 @@ async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter
       mode: e.permissionMode ?? 'default',
       description: e.description,
     })
+    spawn.start.publish(started.agentId)
   }
   return started
 }
 
-async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId: string): Promise<void> {
-  world.seeds.set(agentId, e.prompt)
+async function keepSpawn({ world, e, start }: Spawn, $: Host, adapter: Adapter, agentId: string): Promise<void> {
+  start.entry.agentId = agentId
   if (e.background) world.background.add(agentId)
   else world.background.delete(agentId)
   const terms = { harness: adapter.name, handback: handsBack(e), mode: e.permissionMode ?? 'default' }
@@ -121,25 +126,34 @@ async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId
   if (kept !== undefined && !kept.rebuilt)
     await updateRecord(world, $, agentId, { ...terms, description: e.description || kept.description, cwd: kept.cwd ?? cwd })
   else await createRecord(world, $, agentId, { ...terms, description: e.description, cwd })
+  if (!start.skipped.has(agentId)) world.seeds.set(agentId, e.prompt)
+  start.publish(agentId)
 }
 
-async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter | undefined): Promise<AgentSpawnResult> {
+async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter): Promise<AgentSpawnResult> {
   const { world, e, next } = spawn
-  const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
+  const choice = e.resume ? undefined : choiceOf(world, adapter, e.prompt)
   const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
   const started = await next(
-    adapter && choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,
+    choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,
   )
-  if (started.agentId && adapter) await keepSpawn(spawn, $, adapter, started.agentId)
+  if (started.agentId) await keepSpawn(spawn, $, adapter, started.agentId)
   return started
 }
 
-async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
-  const { world, e } = spawn
+type Spawning = Omit<Spawn, 'start'>
+
+async function spawned({ world, e, next }: Spawning, $: Host): Promise<AgentSpawnResult> {
   const [plugin, name = ''] = (e.subagentType ?? '').split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-  const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
-  return adapter && key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter)
+  if (adapter === undefined) return next(e)
+  const key = e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
+  const spawn: Spawn = { world, e, next, start: beginStart(world, adapter.name, e.resume?.agentId) }
+  try {
+    return await (key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter))
+  } finally {
+    endStart(world, spawn.start)
+  }
 }
 
 function onAppend(on: On, world: World): void {
@@ -168,9 +182,7 @@ function onTurnStart(on: On, world: World): void {
         world.turns.set(event.turnId, { prompt: '', wake: true })
         return next(event)
       }
-      const prompt = unwrapped(rest ?? event.text) || world.seeds.get(event.agentId)
-      world.seeds.delete(event.agentId)
-      if (prompt) world.turns.set(event.turnId, { prompt })
+      world.turns.set(event.turnId, { prompt: unwrapped(rest ?? event.text) })
     }
     return next(event)
   })
@@ -185,6 +197,7 @@ export const register: Register = (on, options) => {
     timeoutMinutes: typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : 30,
     turns: new Map(),
     seeds: new Map(),
+    starting: new Set(),
     records: new Map(),
     installs: new Map(),
     others: new Set(),

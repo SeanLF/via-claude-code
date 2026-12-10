@@ -1,6 +1,6 @@
 import type { EngineInterface, StreamHook, TurnStepChunk, TurnStepResult } from 'claude-code'
 import type { Choice } from '../../types'
-import { type AgentRecord, forgottenElsewhere, recordOf, updateRecord } from '../agents/record'
+import { type AgentRecord, forgottenElsewhere, updateRecord } from '../agents/record'
 import type { Adapter, Mode } from '../harness/adapter'
 import { relayReady } from '../harness/install'
 import { cachedModels } from '../harness/models'
@@ -11,6 +11,7 @@ import type { Turn, World } from '../world'
 import { endJob, type Job, jobResult, type Mark, pump, startJob } from './core/steps'
 import { deliver, HANDBACK_TOOL, handbackAsked, respond, textChunks } from './handback'
 import { cutOff, type RunResult, run } from './run'
+import { startedAgent } from './started'
 
 function configOf(options: Readonly<Record<string, string>>): Readonly<Record<string, string>> | undefined {
   const kept = Object.entries(options).filter(([, value]) => value !== '')
@@ -20,20 +21,6 @@ function configOf(options: Readonly<Record<string, string>>): Readonly<Record<st
 type StepHook = StreamHook<'turn.step'>
 type Engine = Parameters<StepHook>[0]
 type Step = Parameters<StepHook>[1]
-
-export async function adapterOf(world: World, $: Engine, agentId: string): Promise<Adapter | undefined> {
-  if (world.others.has(agentId)) return undefined
-  const record = await recordOf(world, $, agentId)
-  const known = record ? world.adapters.get(record.harness) : undefined
-  if (known) return known
-  const agent = (await $.agent.list()).find((a) => a.id === agentId)
-  if (agent === undefined) return undefined
-  const [plugin, name = ''] = agent.type.split(':')
-  const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-  if (adapter) world.records.set(agentId, { harness: adapter.name, handback: false, mode: 'plan', rebuilt: true })
-  else world.others.add(agentId)
-  return adapter
-}
 
 async function handbackOf($: Engine, agentId: string, record: AgentRecord): Promise<boolean> {
   return record.handback || (await handbackAsked($, agentId))
@@ -123,15 +110,16 @@ function joining($: Engine, agentId: string, turnId: string): () => Promise<void
 export async function* turnStep(world: World, $: Engine, event: Step, next: Parameters<StepHook>[2]) {
   const agentId = event.agentId
   if (agentId === undefined) return yield* next(event)
-  const adapter = await adapterOf(world, $, agentId)
-  const record = world.records.get(agentId)
-  if (adapter === undefined || record === undefined) return yield* next(event)
+  const started = await startedAgent(world, $, agentId)
+  if (started === undefined) return yield* next(event)
+  const turn = world.turns.get(event.turnId)
+  if ('failure' in started) return yield* refused(event, turn, started.failure)
+  const { adapter, record } = started
   const turned: Turned = { w: world, e: event, agentId, adapter, record }
   if (record.nested) {
     if (!world.nested.has(agentId)) return yield* replay(turned, $)
     return yield* nestedStep(turned, $, next.signal)
   }
-  const turn = world.turns.get(event.turnId)
   if (turn?.wake) return yield* respond(event, textChunks(record.report ?? ''), record.report ?? '')
   const job = world.jobs.get(agentId)
   if (job !== undefined) {
@@ -141,10 +129,22 @@ export async function* turnStep(world: World, $: Engine, event: Step, next: Para
   }
   if (turn === undefined) return yield* replay(turned, $)
   if (turn.done) return yield* replay(turned, $, true)
-  const started = yield* begin(turned, $, turn)
-  if ('answer' in started) return started
-  world.jobs.set(agentId, started)
-  return yield* pump(world, { job: started, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
+  if (!seeded(world, turn, agentId)) return yield* replay(turned, $)
+  const begun = yield* begin(turned, $, turn)
+  if ('answer' in begun) return begun
+  world.jobs.set(agentId, begun)
+  return yield* pump(world, { job: begun, e: event, signal: next.signal, wait: joining($, agentId, event.turnId) })
+}
+
+function seeded(world: World, turn: Turn, agentId: string): boolean {
+  turn.prompt ||= world.seeds.get(agentId) ?? ''
+  world.seeds.delete(agentId)
+  return turn.prompt !== ''
+}
+
+function refused(event: Step, turn: Turn | undefined, failure: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {
+  if (turn) turn.done = true
+  return respond(event, textChunks(failure), failure)
 }
 
 async function* finish(turned: Turned, $: Engine, turn: Turn, text: string): AsyncGenerator<TurnStepChunk, TurnStepResult> {

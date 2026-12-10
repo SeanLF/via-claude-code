@@ -1,4 +1,5 @@
 import type { Records } from './agents/record'
+import type { Starts } from './agents/starting'
 import type { Adapter } from './harness/adapter'
 import type { Installs } from './harness/install'
 import type { Children } from './nested/core/children'
@@ -10,6 +11,7 @@ export type Turn = { prompt: string; done?: true; wake?: true }
 export type World = Steps<Handed> &
   Children &
   Records &
+  Starts &
   Installs &
   Asking & {
     adapters: ReadonlyMap<string, Adapter>

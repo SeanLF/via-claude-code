@@ -223,6 +223,7 @@ export function testWorld(given: Partial<World> = {}): World {
     timeoutMinutes: 30,
     turns: new Map(),
     seeds: new Map(),
+    starting: new Set(),
     records: new Map(),
     installs: new Map(),
     others: new Set(),
@@ -243,14 +244,19 @@ export function testWorld(given: Partial<World> = {}): World {
   }
 }
 
-export function agentStore(on: TestOn, records: Record<string, Partial<AgentRecord> & { harness: string }> = {}) {
+export function agentStore(
+  on: TestOn,
+  records: Record<string, Partial<AgentRecord> & { harness: string }> = {},
+  beforeWrite?: (key: string) => Promise<void>,
+) {
   const held = new Map<string, unknown>(
     Object.entries(records).map(([id, record]) => [`agent:${id}`, { handback: false, mode: 'default', ...record }]),
   )
   const ours = (key: string) => key.startsWith('agent')
   on('store.get', (_, e, next) => (ours(e.key) ? { value: held.get(e.key) } : next(e)))
-  on('store.set', (_, e, next) => {
+  on('store.set', async (_, e, next) => {
     if (!ours(e.key)) return next(e)
+    await beforeWrite?.(e.key)
     held.set(e.key, e.value)
     return { value: undefined }
   })

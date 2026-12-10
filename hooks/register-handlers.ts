@@ -1,6 +1,7 @@
 import type { EngineInterface, On } from 'claude-code'
 import { AGENTS_SPEC, agentsCall } from './agents/agents'
 import { updateRecord } from './agents/record'
+import { turnEnded } from './agents/starting'
 import { HARNESSES } from './harness/harnesses'
 import { cachedModels, refreshModels } from './harness/models'
 import { descriptionOf } from './harness/prompt'
@@ -10,7 +11,8 @@ import { answerCall, CHILD_CALL, endJob, SEND_CALL, STEP_CALL, waitStep } from '
 import { respond, textChunks } from './run/handback'
 import { drawCall, drawGroup } from './run/render'
 import { notActivePrompt } from './run/run'
-import { adapterOf, turnStep } from './run/turn'
+import { adapterOf } from './run/started'
+import { turnStep } from './run/turn'
 import type { World } from './world'
 
 const AGENTS = 'mcp__via__agents'
@@ -131,6 +133,10 @@ export function onLifecycle(on: On, world: World): void {
 
   on('turn.complete', async (_, event, next) => {
     world.turns.delete(event.turnId)
+    if (event.agentId !== undefined) {
+      world.seeds.delete(event.agentId)
+      turnEnded(world, event.agentId)
+    }
     for (const [agentId, job] of world.jobs) if (job.turnId === event.turnId) endJob(world, agentId)
     return next(event)
   })
