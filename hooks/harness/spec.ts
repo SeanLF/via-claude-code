@@ -30,9 +30,14 @@ function relayEnv(config: {
   }
 }
 
-export type AcpMode = { readonly agentMode?: string; readonly policy: Policy; readonly command?: readonly string[] }
+export type AcpMode = {
+  readonly agentMode?: string
+  readonly policy: Policy
+  readonly command?: readonly string[]
+  readonly config?: Readonly<Record<string, string>>
+}
 
-export type AcpModes = { readonly readOnly: AcpMode } & { readonly [M in Exclude<Mode, 'plan'>]: AcpMode }
+export type AcpModes = { readonly readOnly: AcpMode; readonly plan?: AcpMode } & { readonly [M in Exclude<Mode, 'plan'>]: AcpMode }
 
 export type AcpSpec = {
   readonly name: string
@@ -61,7 +66,8 @@ export type AcpRun = {
 }
 
 export function acpMode(spec: AcpSpec, readOnly: boolean, mode: Mode): AcpMode {
-  if (readOnly || mode === 'plan') return spec.modes.readOnly
+  if (readOnly) return spec.modes.readOnly
+  if (mode === 'plan') return spec.modes.plan ?? spec.modes.readOnly
   return (spec.modes as Partial<Record<string, AcpMode>>)[mode] ?? spec.modes.default
 }
 
@@ -73,8 +79,12 @@ export function acpForget(
 }
 
 export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {
-  const { agentMode, policy, command } = acpMode(spec, run.readOnly, run.mode)
-  const config = { ...(run.config ?? {}), ...(run.thinking && spec.thinking ? { [spec.thinking]: run.thinking } : {}) }
+  const { agentMode, policy, command, config: modeConfig } = acpMode(spec, run.readOnly, run.mode)
+  const config = {
+    ...(modeConfig ?? {}),
+    ...(run.config ?? {}),
+    ...(run.thinking && spec.thinking ? { [spec.thinking]: run.thinking } : {}),
+  }
   return {
     argv: relayArgv(run.root, run.command ?? command ?? spec.command),
     env: {

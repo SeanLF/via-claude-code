@@ -441,13 +441,13 @@ test("a resumed agent keeps its session and model: a resume's spawn is the same 
   expect(spawns[1]?.env?.RELAY_MODEL).toBe('gpt-6-luna')
 })
 
-test("read-only and bypass set codex's sandbox; dontAsk denies; every other mode, auto too, asks the person, never codex-acp's auto review, which approves its own escalations", () => {
+test("read-only and bypass set codex's sandbox; plan adds codex's plan mode; auto is codex's auto review, which approves its own escalations as Claude's auto mode does; dontAsk denies; the rest ask the person", () => {
   expect(codexMode({}, 'default')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
   expect(codexMode({}, 'acceptEdits')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
-  expect(codexMode({}, 'auto')).toEqual({ agentMode: 'workspace-write', policy: 'ask' })
+  expect(codexMode({}, 'auto')).toEqual({ agentMode: 'agent', policy: 'ask' })
   expect(codexMode({}, 'bypassPermissions')).toEqual({ agentMode: 'agent-full-access', policy: 'allow' })
   expect(codexMode({}, 'dontAsk')).toEqual({ agentMode: 'workspace-write', policy: 'deny' })
-  expect(codexMode({}, 'plan')).toEqual({ agentMode: 'read-only', policy: 'deny' })
+  expect(codexMode({}, 'plan')).toEqual({ agentMode: 'read-only', policy: 'deny', config: { collaboration_mode: 'plan' } })
   expect(codexMode({ tools: 'read' }, 'bypassPermissions')).toEqual({ agentMode: 'read-only', policy: 'deny' })
 })
 
@@ -464,13 +464,17 @@ test('a read-only run switches off every MCP server codex lists, and plugins, in
   })
 })
 
-test('plan mode runs codex read-only, with the same MCP guard', async ($, on) => {
+test("plan mode runs codex in its read-only sandbox and its own plan mode, without tools: read's MCP guard", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { mode: 'plan', mcp: { exitCode: 0, stdout: JSON.stringify([{ name: 'node_repl' }]) } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look' })
   await runTurn($)
-  expect(spawns[0]?.env).toMatchObject({ RELAY_AGENT_MODE: 'read-only', RELAY_POLICY: 'deny' })
-  expect(spawns[0]?.env?.CODEX_CONFIG).toContain('node_repl')
+  expect(spawns[0]?.env).toMatchObject({
+    RELAY_AGENT_MODE: 'read-only',
+    RELAY_POLICY: 'deny',
+    RELAY_CONFIG: JSON.stringify({ collaboration_mode: 'plan' }),
+  })
+  expect(spawns[0]?.env?.CODEX_CONFIG).toBeUndefined()
 })
 
 test('a read-only run whose MCP listing fails is refused, with no spawn', async ($, on) => {

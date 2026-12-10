@@ -113,13 +113,13 @@ test("outside read-only via injects no agent: opencode runs with the person's ow
   expect(spawns[0]?.env?.RELAY_STEER).toBe('prompt')
 })
 
-test("only read-only injects an agent; otherwise the permission mode decides how opencode's own questions are answered", () => {
+test("only tools: read injects an agent; otherwise the permission mode decides how opencode's own questions are answered", () => {
   expect(opencodeRun({}, 'default', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'acceptEdits', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'auto', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'bypassPermissions', 'a1')).toEqual({ policy: 'allow' })
   expect(opencodeRun({}, 'dontAsk', 'a1')).toEqual({ policy: 'deny' })
-  expect(opencodeRun({}, 'plan', 'a1')).toEqual({ agent: 'via-read-a1', policy: 'deny' })
+  expect(opencodeRun({}, 'plan', 'a1')).toEqual({ policy: 'deny' })
   expect(opencodeRun({ tools: 'read' }, 'bypassPermissions', 'a1')).toEqual({ agent: 'via-read-a1', policy: 'deny' })
 })
 
@@ -254,14 +254,15 @@ test('tools: read is refused under a .opencode folder, which opencode runs code 
   expect(result.answer).toContain('/.opencode)')
 })
 
-test('plan mode is refused under a .opencode folder too', async ($, on) => {
+test('plan mode runs opencode in its own plan mode, even under a .opencode folder', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { mode: 'plan' })
   tree(on, (cwd) => ({ path: `${parent(cwd)}/.opencode`, holds: ['plugins'] }))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('opencode cannot run read-only here')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', RELAY_CONFIG: JSON.stringify({ mode: 'plan' }) })
+  expect(spawns[0]?.env?.OPENCODE_CONFIG_CONTENT).toBeUndefined()
 })
 
 test('~/.opencode as the installer and opencode leave it (bin, .gitignore) does not void read-only', async ($, on) => {

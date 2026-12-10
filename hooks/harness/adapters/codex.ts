@@ -12,11 +12,12 @@ export const CODEX: AcpSpec = {
   acp: 2,
   modes: {
     readOnly: { agentMode: 'read-only', policy: 'deny' },
+    plan: { agentMode: 'read-only', policy: 'deny', config: { collaboration_mode: 'plan' } },
     bypassPermissions: { agentMode: 'agent-full-access', policy: 'allow' },
     dontAsk: { agentMode: 'workspace-write', policy: 'deny' },
     default: { agentMode: 'workspace-write', policy: 'ask' },
     acceptEdits: { agentMode: 'workspace-write', policy: 'ask' },
-    auto: { agentMode: 'workspace-write', policy: 'ask' },
+    auto: { agentMode: 'agent', policy: 'ask' },
   },
   thinking: 'reasoning_effort',
 }
@@ -44,6 +45,7 @@ export const codex = {
     },
   },
   readOnly: 'enforced',
+  plan: 'native',
   tools: ['read', 'write'],
   thinking: 'offered',
   options: true,
@@ -79,7 +81,7 @@ export const codex = {
     },
   },
   start: ({ choice, prompt, session, root, inbox, files, guard, mode, installed }) => {
-    const readOnly = codexMode(choice, mode).agentMode === 'read-only'
+    const readOnly = choice.tools === 'read'
     if (readOnly && guard === undefined) throw new Error('codex cannot prove read-only without its MCP guard')
     if (installed === undefined) throw new Error('codex-acp is not installed')
     return acpStart(CODEX, {

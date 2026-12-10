@@ -189,7 +189,7 @@ function differs(merged: Choice, held: Choice | undefined): boolean {
 async function mergedChoice(turned: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
   const { w, agentId, adapter, record } = turned
   const merged = mergedOf(record.choice, asked)
-  if (merged.config && (record.mode === 'plan' || merged.tools === 'read')) {
+  if (merged.config && ((record.mode === 'plan' && adapter.plan !== 'native') || merged.tools === 'read')) {
     return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
   }
   if (differs(merged, record.choice)) await updateRecord(w, $, agentId, { choice: merged })
@@ -201,7 +201,7 @@ const ANYWAY = 'To run it anyway, start a new agent without `tools: read`, outsi
 function chosenOf(turned: Turned, merged: Choice, defaultModel: string): Choice | string {
   const { adapter, record } = turned
   const withModel: Choice = merged.model ? merged : { ...merged, ...(defaultModel ? { model: defaultModel } : {}) }
-  if (record.mode !== 'plan') return withModel
+  if (record.mode !== 'plan' || adapter.plan === 'native') return withModel
   if (adapter.readOnly === 'none') {
     return `${adapter.name} cannot run in plan mode: it has no read-only mode that via can enforce. Leave plan mode to run it, or ask a harness that can enforce read-only.`
   }

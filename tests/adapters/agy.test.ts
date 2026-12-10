@@ -288,11 +288,11 @@ test('a tools line is refused: agy has no read-only mode', async ($, on) => {
   expect(result.answer).toContain('agy cannot enforce read-only tools, so a tools line is refused.')
 })
 
-test('plan mode refuses agy, which has no read-only mode via can enforce', async ($, on) => {
+test('plan mode runs agy in its own plan mode, denying what it asks', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, { stdout: lines(CAPTURED), record: { mode: 'plan' } })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('agy cannot run in plan mode')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env).toMatchObject({ RELAY_AGENT_MODE: 'plan', RELAY_POLICY: 'deny' })
 })

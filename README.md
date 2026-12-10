@@ -51,8 +51,8 @@ Pairs with OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc)
 - The same fix on two models, to see which one is good enough.
 
 > [!IMPORTANT]
-> - Each harness runs its own tools as you, with its own permission settings, outside Claude Code's. The one thing `via` enforces is read-only: plan mode, or `tools: read` at the top of the prompt. Codex, OpenCode and pi then can't write. agy has no read-only mode, so `via` won't run it in one.
-> - Outside read-only, a repository's `.codex`, `.opencode` and `.pi` config loads, as if you had trusted it. In a repository you didn't write, use `tools: read`. Codex and OpenCode then won't run at all in a repository that has its own `.codex` or `.opencode` folder.
+> - Each harness runs its own tools as you, outside Claude Code's permissions. `via` passes your Claude Code mode to the harness's nearest mode, and the harness decides what that allows. The one thing `via` enforces itself is `tools: read` at the top of the prompt: Codex, OpenCode and pi then can't write, and agy, which has no read-only mode, won't run.
+> - Without `tools: read`, plan mode included, a repository's `.codex`, `.opencode` and `.pi` config loads, as if you had trusted it. In a repository you didn't write, use `tools: read`. Codex and OpenCode then won't run at all in a repository that has its own `.codex` or `.opencode` folder.
 > - pi and OpenCode are third-party clients. A subscription login there is subject to that provider's rules for third-party clients.
 
 ## Use
@@ -79,10 +79,11 @@ Claude has one tool for `via`'s 50 most recent agents, across sessions and proje
 
 ## Permissions
 
-- **Read-only:** Codex runs in its read-only sandbox with MCP servers and plugins off; OpenCode and pi get reading tools only; muse runs with its writes and shell disabled at the host.
+- **`tools: read`:** Codex runs in its read-only sandbox with MCP servers and plugins off; OpenCode and pi get reading tools only; muse runs with its writes and shell disabled at the host.
+- **Plan mode:** each harness's own plan mode where it has one. Codex runs in its read-only sandbox and its plan mode; agy and OpenCode run in theirs, which plan and ask rather than write, though the harness decides. pi and muse have none and run as under `tools: read`.
 - **Bypass mode:** Codex runs with full access, no sandbox, as Claude Code itself does in bypass: its commands reach any file and the network. agy runs without its sandbox too, so its commands reach credentials such as `~/.kube`; muse drops its sandbox in bypass mode too.
 - **Otherwise:** Codex works in its workspace sandbox and asks before going past it; OpenCode, pi, agy and muse use their own permission settings. Codex also edits outside a Git repository.
-- **Accept-edits and auto modes:** agy runs in its own `accept-edits` or `auto` mode, so it stops asking about edits, or about edits and safe commands. Under agy's `strict` setting, `auto` still asks as `strict` does. Codex and OpenCode run as in default mode: Codex edits its workspace unasked already, and OpenCode has no such mode. muse likewise has no accept-edits mode and runs as in default there; in auto mode it asks only when an action requires it.
+- **Accept-edits and auto modes:** agy runs in its own `accept-edits` or `auto` mode, so it stops asking about edits, or about edits and safe commands. Under agy's `strict` setting, `auto` still asks as `strict` does. In auto mode Codex runs in its auto review mode, where a reviewer approves what it judges safe, network access included, as Claude's auto mode does. Otherwise Codex and OpenCode run as in default mode: Codex edits its workspace unasked already, and OpenCode has no such mode. muse likewise has no accept-edits mode and runs as in default there; in auto mode it asks only when an action requires it.
 - A harness's question (Codex past its sandbox, OpenCode where its config says `ask`, agy under `request-review` or `strict`) shows in Claude Code's dialog with only a one-time allow and a deny. There's no "always allow", so no approval outlives the run. No answer, or `claude -p`, is a deny. Bypass mode approves; don't-ask mode denies. The mode is set when the agent starts; a follow-up to an agent that finished takes the current one. pi never asks.
 - When a harness starts its own subagent, `via` approves that call without asking you.
 
