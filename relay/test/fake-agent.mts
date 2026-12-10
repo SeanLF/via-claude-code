@@ -104,8 +104,12 @@ await acp
     if (process.env.FAKE_HANG !== 'stubborn') release?.()
   })
   .onRequest(acp.methods.agent.session.prompt, async (ctx) => {
-    if (process.env.FAKE_LEFTOVER === '1') {
-      const leftover = spawn('sh', ['-c', 'trap "" TERM; exec sleep 30'], { stdio: 'ignore' })
+    if (process.env.FAKE_LEFTOVER === '1' || process.env.FAKE_LEFTOVER === 'session') {
+      const leftover = spawn('sh', ['-c', 'trap "" TERM; exec sleep 30'], {
+        stdio: 'ignore',
+        ...(process.env.FAKE_LEFTOVER === 'session' ? { detached: true } : {}),
+      })
+      if (process.env.FAKE_LEFTOVER === 'session') leftover.unref()
       log(`leftover ${leftover.pid}`)
       for (let attempt = 0; attempt < 1000; attempt++) {
         const ps = spawnSync('ps', ['-o', 'comm=', '-p', String(leftover.pid)], { encoding: 'utf8' })

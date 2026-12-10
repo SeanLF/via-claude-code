@@ -267,7 +267,7 @@ test('a normal run whose harness takes too long to close its session warns that 
   ])
 })
 
-test('a normal run with a process the harness started still running after the kill warns with its process group', async () => {
+test('a normal run with a process the harness started still running after the kill warns with its pid', async () => {
   const log = logFile()
   let leftover: number | undefined
   try {
@@ -276,15 +276,41 @@ test('a normal run with a process the harness started still running after the ki
     const line = logged(log).find((entry) => entry.startsWith('leftover '))
     leftover = Number(line?.slice('leftover '.length))
     assert.ok(line !== undefined && Number.isInteger(leftover) && leftover > 0, line)
-    const group = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(leftover)], { encoding: 'utf8' }).trim())
-    assert.ok(Number.isInteger(group) && group > 0)
     assert.deepEqual(warnings(run.events), [
       {
         sessionId: 's1',
         update: {
           sessionUpdate: 'notice',
           severity: 'warning',
-          title: `A process the harness started was still running 1 s after the run ended (process group ${group}).`,
+          title: `A process the harness started was still running 1 s after the run ended (pid ${leftover}).`,
+        },
+      },
+    ])
+  } finally {
+    if (leftover !== undefined && Number.isInteger(leftover)) {
+      try {
+        process.kill(leftover, 'SIGKILL')
+      } catch {}
+    }
+  }
+})
+
+test('a normal run with a process the harness started in its own session still running after the kill warns with its pid', async () => {
+  const log = logFile()
+  let leftover: number | undefined
+  try {
+    const run = await fake({ FAKE_ECHO: '1', FAKE_CLOSE: '1', FAKE_LEFTOVER: 'session', FAKE_LOG: log })
+    assert.equal(run.status, 0, run.stderr)
+    const line = logged(log).find((entry) => entry.startsWith('leftover '))
+    leftover = Number(line?.slice('leftover '.length))
+    assert.ok(line !== undefined && Number.isInteger(leftover) && leftover > 0, line)
+    assert.deepEqual(warnings(run.events), [
+      {
+        sessionId: 's1',
+        update: {
+          sessionUpdate: 'notice',
+          severity: 'warning',
+          title: `A process the harness started was still running 1 s after the run ended (pid ${leftover}).`,
         },
       },
     ])

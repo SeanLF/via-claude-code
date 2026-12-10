@@ -10644,6 +10644,7 @@ function ndJsonStream2(output, input, options) {
 }
 
 // relay/src/ending.mts
+import { spawnSync } from "node:child_process";
 var notice = (print, sessionId, title) => {
   if (sessionId === void 0 || title === void 0) return;
   print({ sessionId, update: { sessionUpdate: "notice", severity: "warning", title } });
@@ -10669,15 +10670,60 @@ var alive = (pid) => {
     return false;
   }
 };
+var descendants = (pid) => {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  if (ps.status !== 0) return [];
+  const children = /* @__PURE__ */ new Map();
+  for (const line of ps.stdout.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    const child = Number(parts[0]);
+    const parent = Number(parts[1]);
+    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue;
+    children.set(parent, [...children.get(parent) ?? [], child]);
+  }
+  const found = [];
+  const seen = /* @__PURE__ */ new Set([pid]);
+  const queue = [pid];
+  for (const parent of queue) {
+    for (const child of children.get(parent) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      found.push(child);
+      queue.push(child);
+    }
+  }
+  return found;
+};
+var surviving = (pids) => {
+  if (pids.length === 0) return [];
+  const ps = spawnSync("ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { encoding: "utf8" });
+  const still = [];
+  for (const line of ps.stdout.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    const pid = Number(parts[0]);
+    const stat = parts[1] ?? "";
+    if (!Number.isInteger(pid) || stat === "" || stat.includes("Z") || stat.includes("E")) continue;
+    still.push(pid);
+  }
+  return still.sort((a, b) => a - b);
+};
 var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var warnSurvivor = async (print, sessionId, pid) => {
+var warnSurvivor = async (print, sessionId, pid, listed) => {
   if (pid === void 0 || sessionId === void 0) return;
+  let pids = [];
+  let group = false;
   for (let waited = 0; ; waited += 50) {
-    if (!alive(pid)) return;
+    pids = surviving(listed);
+    group = alive(pid);
+    if (!group && pids.length === 0) return;
     if (waited >= 1e3) break;
     await wait(50);
   }
-  notice(print, sessionId, `A process the harness started was still running 1 s after the run ended (process group ${pid}).`);
+  notice(
+    print,
+    sessionId,
+    pids.length > 0 ? `A process the harness started was still running 1 s after the run ended (pid ${pids.join(", ")}).` : group ? `A process the harness started was still running 1 s after the run ended (process group ${pid}).` : void 0
+  );
 };
 var flushStdout = async () => {
   await new Promise((resolve) => process.stdout.write("", resolve));
@@ -15725,11 +15771,12 @@ var stop = async (code, warn = false) => {
   ]);
   if (warn) warnClose(out, closeSessionId, closed, timedOut);
   if (warn) agent.removeAllListeners("exit");
+  const listed = warn && agent.pid !== void 0 ? descendants(agent.pid) : [];
   try {
     if (agent.pid !== void 0) process.kill(-agent.pid, "SIGTERM");
   } catch {
   }
-  if (warn) await warnSurvivor(out, closeSessionId, agent.pid);
+  if (warn) await warnSurvivor(out, closeSessionId, agent.pid, listed);
   if (warn) await flushStdout();
   process.exit(code);
 };

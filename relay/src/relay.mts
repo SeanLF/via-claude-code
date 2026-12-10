@@ -7,7 +7,7 @@ import type * as v1 from '@agentclientprotocol/sdk/unstable'
 import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
 import { connectV2 } from './client-v2.mts'
-import { flushStdout, warnClose, warnSurvivor } from './ending.mts'
+import { descendants, flushStdout, warnClose, warnSurvivor } from './ending.mts'
 import { attached } from './images.mts'
 import { inboxLine } from './inbox-line.mts'
 import { type Saver, savedUpdate } from './saved.mts'
@@ -136,10 +136,11 @@ const stop = async (code: number, warn = false) => {
   ])
   if (warn) warnClose(out, closeSessionId, closed, timedOut)
   if (warn) agent.removeAllListeners('exit')
+  const listed = warn && agent.pid !== undefined ? descendants(agent.pid) : []
   try {
     if (agent.pid !== undefined) process.kill(-agent.pid, 'SIGTERM')
   } catch {}
-  if (warn) await warnSurvivor(out, closeSessionId, agent.pid)
+  if (warn) await warnSurvivor(out, closeSessionId, agent.pid, listed)
   if (warn) await flushStdout()
   process.exit(code)
 }
