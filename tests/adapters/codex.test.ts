@@ -103,6 +103,7 @@ function arrange(
     installs?: { argv: string[]; cwd?: string }[]
     codexAt?: string[]
     projectCodex?: boolean
+    unwalkable?: boolean
     homeCodex?: boolean
     nodes?: string[][]
     acp?: string[]
@@ -169,7 +170,7 @@ function arrange(
     const projectCodex = o.projectCodex === true && !e.path.startsWith('/home/u/')
     if (e.path.endsWith('/.codex') && !projectCodex && !o.codexAt?.includes(e.path)) throw new Error('ENOENT')
     if (e.path.endsWith('/.codex')) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
-    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
+    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, ...(o.unwalkable ? {} : { realPath: e.path }) } }
   })
   on('fs.list', (_, e) => ({
     value:
@@ -1343,6 +1344,15 @@ test("read-only is refused under a project's .codex folder, whose config codex-a
   const { result } = await runTurn($)
   expect(spawns).toHaveLength(0)
   expect(result.answer).toContain('codex cannot run read-only here: codex-acp trusts the working folder')
+})
+
+test('a walk that cannot finish, as when a hook withholds realPath, refuses read-only rather than assuming it is safe', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, undefined, { unwalkable: true })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook' })
+  const { result } = await runTurn($)
+  expect(spawns).toHaveLength(0)
+  expect(result.answer).toContain('could not all be checked for .codex')
 })
 
 test("the person's own ~/.codex does not void read-only", async ($, on) => {

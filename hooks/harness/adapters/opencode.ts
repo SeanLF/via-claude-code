@@ -52,11 +52,6 @@ export const opencode = {
   defaultModel: false,
   models: 'opencode models lists them.',
   relay: {},
-  unsafeReadOnly: {
-    folder: '.opencode',
-    harmless: ['bin', '.gitignore'],
-    why: 'opencode loads plugins, tools and config from .opencode on every run, before any permission applies',
-  },
   start: ({ choice, prompt, session, root, inbox, files, mode, agentId }) => {
     const run = opencodeRun(choice, mode, agentId)
     const injected: Record<string, string> = run.agent

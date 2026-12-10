@@ -243,15 +243,14 @@ function tree(on: TestOn, at: (cwd: string) => { path: string; holds: string[] }
 }
 const parent = (path: string) => path.replace(/\/[^/]+$/, '') || '/'
 
-test('tools: read is refused under a .opencode folder, which opencode runs code from on every run', async ($, on) => {
+test("tools: read runs opencode's read agent under a .opencode folder too, as opencode itself loads that folder unasked", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns)
   tree(on, (cwd) => ({ path: `${parent(cwd)}/.opencode`, holds: ['agents', 'opencode.json'] }))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('opencode cannot run read-only here')
-  expect(result.answer).toContain('/.opencode)')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', OPENCODE_DISABLE_PROJECT_CONFIG: '1' })
 })
 
 test('plan mode runs opencode in its own plan mode, even under a .opencode folder', async ($, on) => {
@@ -272,19 +271,6 @@ test('~/.opencode as the installer and opencode leave it (bin, .gitignore) does 
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
   await runTurn($)
   expect(spawns[0]?.env?.RELAY_CONFIG).toBe(JSON.stringify({ mode: 'via-read-a1' }))
-})
-
-test('a walk that cannot finish, as when a hook withholds realPath, refuses read-only rather than assuming it is safe', async ($, on) => {
-  const spawns: Spawn[] = []
-  arrange(on, spawns)
-  on('fs.stat', (_, e) => {
-    if (e.path.endsWith('/.opencode')) throw new Error('ENOENT')
-    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
-  })
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('could not all be checked for .opencode')
 })
 
 test("opencode's command ends the step with a call to via's tool, which the next tool.call answers with its output", async ($, on) => {

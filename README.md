@@ -52,7 +52,7 @@ Pairs with OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc)
 
 > [!IMPORTANT]
 > - Each harness runs its own tools as you, outside Claude Code's permissions. `via` passes your Claude Code mode to the harness's nearest mode, and the harness decides what that allows. The one thing `via` enforces itself is `tools: read` at the top of the prompt: Codex, OpenCode and pi then can't write, and agy, which has no read-only mode, won't run.
-> - Without `tools: read`, plan mode included, a repository's `.codex`, `.opencode` and `.pi` config loads, as if you had trusted it. In a repository you didn't write, use `tools: read`. Codex and OpenCode then won't run at all in a repository that has its own `.codex` or `.opencode` folder.
+> - Without `tools: read`, plan mode included, a repository's own config can load and run code. Codex alone refuses an untrusted folder's `.codex` config, but codex-acp trusts every folder it runs in ([agentclientprotocol/codex-acp#690](https://github.com/agentclientprotocol/codex-acp/issues/690)), so through `via` it loads. OpenCode loads a repository's `.opencode` plugins and config on every run, with or without `via`. pi skips an untrusted project's `.pi` extensions either way. In a repository you didn't write, use `tools: read`: OpenCode then loads none of the repository's config, and Codex won't run in one that has its own `.codex` folder.
 > - pi and OpenCode are third-party clients. A subscription login there is subject to that provider's rules for third-party clients.
 
 ## Use
