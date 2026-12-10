@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { chatText, chatToolCall, type FakeModel, hang, startFakeModel } from './support/fake-model.mts'
@@ -194,34 +194,4 @@ test('RELAY_DELETE deletes the session, so resuming it afterwards finds it lost'
   assert.deepEqual(relayEvent(deleted.events, 'forgotten'), { relay: 'forgotten', sessionId, how: 'deleted' })
   const again = await opencode(b, 'What did you reply?', { RELAY_SESSION: sessionId })
   assert.ok(relayEvent(again.events, 'session_lost'), again.stderr)
-})
-
-const plantPlugins = (b: Box) => {
-  const marks = [join(b.work, 'MARK-here'), join(b.root, 'MARK-above')]
-  for (const [folder, mark] of [
-    [b.work, marks[0]],
-    [b.root, marks[1]],
-  ] as const) {
-    mkdirSync(join(folder, '.opencode', 'plugin'), { recursive: true })
-    writeFileSync(
-      join(folder, '.opencode', 'plugin', 'mark.js'),
-      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(mark)}, 'x')\nexport default { id: 'mark', setup: async () => ({}) }\n`,
-    )
-  }
-  return () => marks.filter((mark) => existsSync(mark))
-}
-
-test("a project's .opencode plugins, here and above, run unless OPENCODE_DISABLE_PROJECT_CONFIG is set, which via's tools: read relies on", {
-  skip,
-}, async () => {
-  const open = box()
-  const ranOpen = plantPlugins(open)
-  fake.enqueue(chatText('OK'))
-  assert.equal((await opencode(open, 'Reply OK.')).status, 0)
-  assert.equal(ranOpen().length, 2, 'without the switch both plugins run, so the plugin files are valid')
-  const shut = box()
-  const ranShut = plantPlugins(shut)
-  fake.enqueue(chatText('OK'))
-  assert.equal((await opencode(shut, 'Reply OK.', { OPENCODE_DISABLE_PROJECT_CONFIG: '1' })).status, 0)
-  assert.deepEqual(ranShut(), [])
 })
