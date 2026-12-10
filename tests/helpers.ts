@@ -222,7 +222,6 @@ export function testWorld(given: Partial<World> = {}): World {
     latest: new Set(),
     timeoutMinutes: 30,
     turns: new Map(),
-    seeds: new Map(),
     starting: [],
     records: new Map(),
     installs: new Map(),

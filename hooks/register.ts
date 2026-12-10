@@ -112,7 +112,6 @@ async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter
 }
 
 async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId: string): Promise<void> {
-  world.seeds.set(agentId, e.prompt)
   if (e.background) world.background.add(agentId)
   else world.background.delete(agentId)
   const terms = { harness: adapter.name, handback: handsBack(e), mode: e.permissionMode ?? 'default' }
@@ -181,8 +180,7 @@ function onTurnStart(on: On, world: World): void {
         world.turns.set(event.turnId, { prompt: '', wake: true })
         return next(event)
       }
-      const prompt = unwrapped(rest ?? event.text) || world.seeds.get(event.agentId)
-      world.seeds.delete(event.agentId)
+      const prompt = unwrapped(rest ?? event.text)
       if (prompt) world.turns.set(event.turnId, { prompt })
     }
     return next(event)
@@ -197,7 +195,6 @@ export const register: Register = (on, options) => {
     latest: new Set(options.codexAcp === 'latest' ? ['codex'] : []),
     timeoutMinutes: typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : 30,
     turns: new Map(),
-    seeds: new Map(),
     starting: [],
     records: new Map(),
     installs: new Map(),

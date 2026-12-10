@@ -160,7 +160,7 @@ test('a choice stored before a reload still applies to a follow-up', async ($, o
   expect(spawns[0]?.input).toBe('go')
 })
 
-test('a pi agent whose first turn carries no text runs the spawn prompt', async ($, on) => {
+test('a continued turn, which carries no text, never replays the spawn prompt', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, split(lines))
   on('agent.spawn', () => ({ model: 'haiku', agentId: 'a1' }))
@@ -175,8 +175,9 @@ test('a pi agent whose first turn carries no text runs the spawn prompt', async 
     fork: false,
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: '' })
-  await run($)
-  expect(spawns[0]?.input).toBe('from the spawn')
+  const { result } = await run($)
+  expect(spawns).toHaveLength(0)
+  expect(result.answer).toContain('Send the task again')
 })
 
 test('a spawn teaches the harness before agent.list catches up', async ($, on) => {
@@ -204,7 +205,7 @@ test('a spawn teaches the harness before agent.list catches up', async ($, on) =
     background: true,
     fork: false,
   })
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: '' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'from the spawn' })
   const { result } = await run($)
   expect(spawns[0]?.input).toBe('from the spawn')
   expect(result.answer.endsWith('— answered by pi, openrouter/kimi')).toBe(true)

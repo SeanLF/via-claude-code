@@ -17,7 +17,6 @@ export type World = Steps<Handed> &
     latest: ReadonlySet<string>
     timeoutMinutes: number
     turns: Map<string, Turn>
-    seeds: Map<string, string>
     starting: string[]
     others: Set<string>
     inboxes: Map<string, Inbox>
