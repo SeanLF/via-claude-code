@@ -802,11 +802,15 @@ test("an answer said before the run's last call is said again in the last step",
   expect(after.join('')).toBe('I need access to rex.\n\n— answered by pi, openrouter/kimi')
 })
 
-function noRecord(on: TestOn, spawns: Spawn[]) {
+function noRecord(on: TestOn, spawns: Spawn[], listing?: { reached: () => void; held: Promise<void> }) {
   mock.env(on, ENV)
   node(on)
   const store = agentStore(on)
-  on('agent.list', () => ({ value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] }))
+  on('agent.list', async () => {
+    listing?.reached()
+    await listing?.held
+    return { value: [agentInfo({ id: 'a1', description: 'x', type: 'via:pi' })] }
+  })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.messages', () => ({ value: [] }))
   on('fs.write', () => ({ value: undefined }))
@@ -904,6 +908,38 @@ test('an agent via has no record of runs in the strictest mode of the via spawns
   release()
   await launching
   expectPiSpawn(spawns[0], ROOT, { tools: 'read,grep,find,ls' })
+})
+
+test('a spawn that saves its record while the first step reads the roster keeps its record, and its mode', async ($, on) => {
+  const spawns: Spawn[] = []
+  let reached!: () => void
+  const reaching = new Promise<void>((resolve) => {
+    reached = resolve
+  })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const store = noRecord(on, spawns, { reached, held })
+  on('agent.spawn', () => ({ model: 'pi', agentId: 'a1' }))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
+  const first = run($)
+  await reaching
+  await $.agent.spawn({
+    tool_use_id: 'toolu_pi_spawn',
+    subagentType: 'via:pi',
+    prompt: 'look around',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+    permissionMode: 'plan',
+  })
+  release()
+  await first
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls', RELAY_TITLE: 'd' })
+  expect(store.record('a1')?.mode).toBe('plan')
 })
 
 test("a via agent's plan is a row each time it changes, its entries the row's output", async ($, on) => {

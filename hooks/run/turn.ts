@@ -28,6 +28,9 @@ export async function adapterOf(world: World, $: Engine, agentId: string): Promi
   const known = record ? world.adapters.get(record.harness) : undefined
   if (known) return known
   const agent = (await $.agent.list()).find((a) => a.id === agentId)
+  const raced = world.records.get(agentId)
+  const racedAdapter = raced && world.adapters.get(raced.harness)
+  if (racedAdapter) return racedAdapter
   if (agent === undefined) return undefined
   const [plugin, name = ''] = agent.type.split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
