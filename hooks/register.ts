@@ -123,10 +123,16 @@ async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId
   else await createRecord(world, $, agentId, { ...terms, description: e.description, cwd })
 }
 
+async function resumeIn({ world, e }: Spawn, $: Host): Promise<void> {
+  if (e.resume === undefined) return
+  const resumed = await recordOf(world, $, e.resume.agentId)
+  if (resumed) world.records.set(e.resume.agentId, { ...resumed, mode: e.permissionMode ?? 'default' })
+}
 async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter | undefined): Promise<AgentSpawnResult> {
   const { world, e, next } = spawn
   const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
   const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
+  if (adapter) await resumeIn(spawn, $)
   const started = await next(
     adapter && choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,
   )

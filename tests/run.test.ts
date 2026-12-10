@@ -832,6 +832,88 @@ test("an agent via has no record of runs in the harness's own default, and its m
   expect(store.record('a1')).toBeUndefined()
 })
 
+test('a follow-up runs its first step in the mode it was sent in, even before its spawn returns', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = noRecord(on, spawns)
+  let calls = 0
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const entering = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  on('agent.spawn', async () => {
+    calls += 1
+    if (calls === 2) {
+      entered()
+      await held
+    }
+    return { model: 'pi', agentId: 'a1' }
+  })
+  const base = {
+    subagentType: 'via:pi',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+  } as const
+  await $.agent.spawn({ ...base, tool_use_id: 'toolu_first', prompt: 'look around', permissionMode: 'bypassPermissions' })
+  expect(store.record('a1')?.mode).toBe('bypassPermissions')
+  const resuming = $.agent.spawn({
+    ...base,
+    tool_use_id: 'toolu_again',
+    prompt: 'and again',
+    permissionMode: 'plan',
+    resume: { agentId: 'a1' },
+  })
+  await entering
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'and again' })
+  await run($)
+  release()
+  await resuming
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls' })
+})
+
+test('a follow-up after a restart runs its first step in the mode it was sent in, not the stored one', async ($, on) => {
+  const spawns: Spawn[] = []
+  const store = noRecord(on, spawns)
+  store.seed('a1', { harness: 'pi', mode: 'bypassPermissions', description: 'd' })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered!: () => void
+  const entering = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  on('agent.spawn', async () => {
+    entered()
+    await held
+    return { model: 'pi', agentId: 'a1' }
+  })
+  const resuming = $.agent.spawn({
+    tool_use_id: 'toolu_again',
+    subagentType: 'via:pi',
+    prompt: 'and again',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: true,
+    fork: false,
+    permissionMode: 'plan',
+    resume: { agentId: 'a1' },
+  })
+  await entering
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'and again' })
+  await run($)
+  release()
+  await resuming
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', VIA_PI_TOOLS: 'read,grep,find,ls' })
+})
+
 for (const [modes, policy] of [
   [['bypassPermissions'], 'allow'],
   [['default', 'bypassPermissions'], 'ask'],
