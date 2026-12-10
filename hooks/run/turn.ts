@@ -30,7 +30,7 @@ export async function adapterOf(world: World, $: Engine, agentId: string): Promi
   if (agent === undefined) return undefined
   const [plugin, name = ''] = agent.type.split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-  if (adapter) world.records.set(agentId, { harness: adapter.name, handback: false, mode: 'plan', rebuilt: true })
+  if (adapter) world.records.set(agentId, { harness: adapter.name, handback: false, mode: world.spawnMode ?? 'default', rebuilt: true })
   else world.others.add(agentId)
   return adapter
 }
@@ -189,27 +189,21 @@ function differs(merged: Choice, held: Choice | undefined): boolean {
 async function mergedChoice(turned: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
   const { w, agentId, adapter, record } = turned
   const merged = mergedOf(record.choice, asked)
-  if (merged.config && (record.mode === 'plan' || merged.tools === 'read' || record.rebuilt)) {
+  if (merged.config && (record.mode === 'plan' || merged.tools === 'read')) {
     return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
   }
   if (differs(merged, record.choice)) await updateRecord(w, $, agentId, { choice: merged })
   return merged
 }
 
-function anywayOf(record: AgentRecord): string {
-  return record.rebuilt
-    ? `via has no record of the permission mode this agent was spawned with, so it runs read-only. Start a new agent to run it with your current mode.`
-    : 'To run it anyway, start a new agent without `tools: read`, outside plan mode; or ask a harness that can enforce read-only.'
-}
+const ANYWAY = 'To run it anyway, start a new agent without `tools: read`, outside plan mode; or ask a harness that can enforce read-only.'
 
 function chosenOf(turned: Turned, merged: Choice, defaultModel: string): Choice | string {
   const { adapter, record } = turned
   const withModel: Choice = merged.model ? merged : { ...merged, ...(defaultModel ? { model: defaultModel } : {}) }
   if (record.mode !== 'plan') return withModel
   if (adapter.readOnly === 'none') {
-    return record.rebuilt
-      ? `${adapter.name} cannot run read-only: it has no read-only mode that via can enforce. ${anywayOf(record)}`
-      : `${adapter.name} cannot run in plan mode: it has no read-only mode that via can enforce. Leave plan mode to run it, or ask a harness that can enforce read-only.`
+    return `${adapter.name} cannot run in plan mode: it has no read-only mode that via can enforce. Leave plan mode to run it, or ask a harness that can enforce read-only.`
   }
   return { ...withModel, tools: adapter.tools?.[0] ?? 'read,grep,find,ls' }
 }
@@ -222,8 +216,8 @@ async function unsafeRefusal(turned: Turned, $: Engine, chosen: Choice): Promise
   const found = unsafe ? await foundAbove($, unsafe.folder, unsafe.harmless, own) : undefined
   if (!unsafe || !found) return undefined
   return found === 'unchecked'
-    ? `${adapter.name} cannot run read-only here: this folder and those above it could not all be checked for ${unsafe.folder}, and ${unsafe.why}. ${anywayOf(record)}`
-    : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${anywayOf(record)}`
+    ? `${adapter.name} cannot run read-only here: this folder and those above it could not all be checked for ${unsafe.folder}, and ${unsafe.why}. ${ANYWAY}`
+    : `${adapter.name} cannot run read-only here: ${unsafe.why} (${found}). ${ANYWAY}`
 }
 
 const resumedSession = (record: AgentRecord, adapter: Adapter, agentId: string) =>
@@ -245,7 +239,7 @@ async function* begin(turned: Turned, $: Engine, turn: Turn): AsyncGenerator<Tur
   if (unsafe !== undefined) return yield* finish(turned, $, turn, unsafe)
   const guard = chosen.tools === 'read' ? await readOnlyGuard($, adapter) : undefined
   if (typeof guard === 'string') {
-    return yield* finish(turned, $, turn, `${adapter.name} cannot run read-only here: ${guard}. ${anywayOf(record)}`)
+    return yield* finish(turned, $, turn, `${adapter.name} cannot run read-only here: ${guard}. ${ANYWAY}`)
   }
   const ready = await relayReady(w, $, adapter, w.latest.has(adapter.name))
   if (typeof ready === 'string') return yield* finish(turned, $, turn, ready)

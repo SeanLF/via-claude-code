@@ -45,7 +45,7 @@ function unsaved(world: Records, $: Store, error: unknown): void {
       why = String(error)
     } catch {}
     $.ui.log(
-      `via could not read or save its agent records (${why}): an agent resumed after a restart runs read-only, without its last answer.`,
+      `via could not read or save its agent records (${why}): an agent resumed after a restart runs in the mode of the last via spawn, or its harness's own default, without its last answer.`,
     )
   } catch {}
 }

@@ -4,7 +4,7 @@ import type { AgentRecord } from '../hooks/agents/record'
 import type { World } from '../hooks/world'
 
 type TestDollar = Parameters<TestBody>[0]
-type TestOn = Parameters<TestBody>[1]
+export type TestOn = Parameters<TestBody>[1]
 
 export const agentInfo = (agent: Pick<AgentInfo, 'id' | 'description' | 'type'>): AgentInfo => {
   const info = {
