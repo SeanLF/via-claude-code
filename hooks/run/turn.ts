@@ -2,6 +2,7 @@ import type { EngineInterface, StreamHook, TurnStepChunk, TurnStepResult } from 
 import type { Choice } from '../../types'
 import { type AgentRecord, forgottenElsewhere, recordOf, updateRecord } from '../agents/record'
 import type { Adapter, Mode } from '../harness/adapter'
+import { strictest } from '../harness/core/norm'
 import { relayReady } from '../harness/install'
 import { cachedModels } from '../harness/models'
 import { helpOf, isModel, type PromptSpec, promptOf } from '../harness/prompt'
@@ -30,7 +31,8 @@ export async function adapterOf(world: World, $: Engine, agentId: string): Promi
   if (agent === undefined) return undefined
   const [plugin, name = ''] = agent.type.split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-  if (adapter) world.records.set(agentId, { harness: adapter.name, handback: false, mode: 'default', rebuilt: true })
+  if (adapter)
+    world.records.set(agentId, { harness: adapter.name, handback: false, mode: strictest(world.starting) ?? 'default', rebuilt: true })
   else world.others.add(agentId)
   return adapter
 }

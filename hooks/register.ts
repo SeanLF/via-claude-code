@@ -139,7 +139,14 @@ async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
   const [plugin, name = ''] = (e.subagentType ?? '').split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
   const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
-  return adapter && key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter)
+  if (adapter === undefined) return spawnedOwn(spawn, $, adapter)
+  const mode = e.permissionMode ?? 'default'
+  world.starting.push(mode)
+  try {
+    return await (key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter))
+  } finally {
+    world.starting.splice(world.starting.indexOf(mode), 1)
+  }
 }
 
 function onAppend(on: On, world: World): void {
@@ -185,6 +192,7 @@ export const register: Register = (on, options) => {
     timeoutMinutes: typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : 30,
     turns: new Map(),
     seeds: new Map(),
+    starting: [],
     records: new Map(),
     installs: new Map(),
     others: new Set(),
