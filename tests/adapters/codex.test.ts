@@ -1163,7 +1163,26 @@ test('a model the agent refuses is a failure in plain words, unsigned', async ($
   const { result } = await runTurn($)
   expect(result.answer).toContain('refused model no-such-model')
   expect(result.answer).not.toContain('answered by')
+  expect(result.answer).not.toContain('exited with')
   expect(result.usage).toBeNull()
+})
+
+test("an effort the model doesn't offer is a failure naming the levels it does, so the lead can pick one", async ($, on) => {
+  const spawns: Spawn[] = []
+  const refusal = 'the agent offers reasoning_effort low, medium, high, xhigh for gpt-6-luna, not max'
+  arrange(on, spawns, {
+    stdout: lines([
+      { relay: 'session', sessionId: SID },
+      { relay: 'error', message: refusal },
+    ]),
+    stderr: `acp relay: ${refusal}\n`,
+    code: 1,
+  })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const { result } = await runTurn($)
+  expect(result.answer).toContain(refusal)
+  expect(result.answer).not.toContain('answered by')
+  expect(result.answer).not.toContain('exited with')
 })
 
 test('a refused model names the closest models codex offers', async ($, on) => {
