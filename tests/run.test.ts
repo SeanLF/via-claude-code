@@ -828,7 +828,7 @@ test("an agent via has no record of runs in the harness's own default, and its m
   expect(store.record('a1')).toBeUndefined()
 })
 
-test('an agent via has no record of runs in the mode of the last via spawn, as one whose first step beats its spawn does', async ($, on) => {
+test("an agent via has no record of runs in its harness's own default, not in the mode of a bypass spawn still in flight", async ($, on) => {
   const spawns: Spawn[] = []
   noRecord(on, spawns)
   let release!: () => void
@@ -860,7 +860,7 @@ test('an agent via has no record of runs in the mode of the last via spawn, as o
   await run($)
   release()
   await launching
-  expect(spawns[0]?.env?.RELAY_POLICY).toBe('allow')
+  expect(spawns[0]?.env?.RELAY_POLICY).toBe('ask')
 })
 
 test("a via agent's plan is a row each time it changes, its entries the row's output", async ($, on) => {

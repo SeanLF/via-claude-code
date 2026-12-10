@@ -138,7 +138,6 @@ async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
   const { world, e } = spawn
   const [plugin, name = ''] = (e.subagentType ?? '').split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
-  if (adapter) world.spawnMode = e.permissionMode ?? 'default'
   const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
   return adapter && key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter)
 }

@@ -18,7 +18,6 @@ export type World = Steps<Handed> &
     timeoutMinutes: number
     turns: Map<string, Turn>
     seeds: Map<string, string>
-    spawnMode?: string
     others: Set<string>
     inboxes: Map<string, Inbox>
   }
