@@ -14,7 +14,7 @@
     "check:relay": "node relay/checks/check.mts",
     "check:relay-ask": "node relay/checks/ask-check.mts",
     "test:mcp": "node --test mcp/test/*.test.mts",
-    "eval": "claude plugin eval . --ablation none --model haiku --allow-real-servers --allow-tools SendMessage --max-cost-usd 0.5 --trust-plugin --no-publish"
+    "eval": "claude plugin eval . --scaffold --ablation none --model haiku --allow-real-servers --allow-tools SendMessage --max-cost-usd 0.5 --trust-plugin --no-publish"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.1",
