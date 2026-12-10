@@ -7,7 +7,7 @@ export type Wanted = { readonly configId: string; readonly value: unknown; reado
 export type Surface = {
   readonly fail: Fail
   readonly forModel: string
-  readonly find: (configId: string) => { readonly reserved: boolean; readonly values?: readonly string[] } | undefined
+  readonly find: (configId: string) => { readonly reserved: boolean } | undefined
   readonly settable: () => string[]
   readonly warn: (title: string) => void
   readonly set: (configId: string, value: unknown) => Promise<void>
@@ -17,7 +17,7 @@ const TUNING = ['model_config', 'speed']
 
 export const isReserved = (id: string, category: unknown): boolean => !TUNING.includes(String(category)) || id === 'mode' || id === 'model'
 
-export const envObject = (name: 'RELAY_CONFIG' | 'RELAY_OPTIONS' | 'RELAY_LEVELS', fail: Fail): Record<string, unknown> => {
+export const envObject = (name: 'RELAY_CONFIG' | 'RELAY_OPTIONS', fail: Fail): Record<string, unknown> => {
   try {
     return JSON.parse(process.env[name] || '{}') as Record<string, unknown>
   } catch {
@@ -38,11 +38,8 @@ export const noOption = (configId: string, forModel: string): string => `the age
 export const refusedOption = (wanted: Wanted, because: string): string =>
   `the agent refused ${wanted.configId} ${String(wanted.value)}: ${because}`
 
-export const selectValues = (choices: readonly (Choice | Group)[]): string[] =>
-  choices.flatMap((o) => ('options' in o ? o.options : [o])).map((o) => o.value)
-
 export const checkSelect = (fail: Fail, wanted: Wanted, choices: readonly (Choice | Group)[]): void => {
-  const values = selectValues(choices)
+  const values = choices.flatMap((o) => ('options' in o ? o.options : [o])).map((o) => o.value)
   if (!values.includes(wanted.value as string))
     fail(`the agent offers ${wanted.configId} ${values.join(', ')}${wanted.forModel}, not ${String(wanted.value)}`)
 }
@@ -61,31 +58,7 @@ const tuneOne = async (surface: Surface, configId: string, value: unknown): Prom
   await surface.set(configId, value)
 }
 
-const levelOf = (values: readonly string[] | undefined, value: unknown): string | undefined => {
-  if (values === undefined || typeof value !== 'string') return undefined
-  if (values.includes(value)) return value
-  return value === 'max' ? values.filter((v) => v !== 'default').at(-1) : undefined
-}
-
-const tuneLevel = async (surface: Surface, configId: string, value: unknown): Promise<void> => {
-  const option = surface.find(configId)
-  const level = levelOf(option?.values, value)
-  if (level !== undefined) return surface.set(configId, level)
-  const offered = option?.values
-    ? `offers ${configId} ${option.values.join(', ')}${surface.forModel}, not ${String(value)}`
-    : noOption(configId, surface.forModel).replace('the agent ', '')
-  surface.warn(`the agent ${offered}, so this run takes its own default.`)
-}
-
-export type Levels = Record<string, unknown>
-
-export const tune = async (
-  surface: Surface,
-  options: Record<string, unknown>,
-  extra: Record<string, unknown>,
-  levels: Levels = {},
-): Promise<void> => {
+export const tune = async (surface: Surface, options: Record<string, unknown>, extra: Record<string, unknown>): Promise<void> => {
   for (const [configId, value] of Object.entries(options)) await tuneOne(surface, configId, value)
   for (const [configId, value] of Object.entries(extra)) await surface.set(configId, value)
-  for (const [configId, value] of Object.entries(levels)) await tuneLevel(surface, configId, value)
 }

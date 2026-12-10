@@ -129,17 +129,18 @@ function toolsLine(adapter: HelpAdapter): string {
   return `tools: <list>       passed to ${name} as its tool list: a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit and loads the project's .pi extensions.`
 }
 
-export function effortThinking(adapter: PromptAdapter, effort: unknown): string | undefined {
-  if (typeof effort !== 'string') return undefined
-  if (adapter.thinking === 'offered' || adapter.thinking.includes(effort)) return effort
-  return effort === 'max' ? adapter.thinking.at(-1) : undefined
+export function effortThinking(adapter: PromptAdapter, effort: unknown): { readonly thinking?: string; readonly refused?: string } {
+  if (effort === undefined) return {}
+  if (adapter.thinking.length === 0) return { refused: `${adapter.name} takes no thinking level: leave the Agent tool's effort out.` }
+  if (typeof effort !== 'string') return { refused: `effort must be a level (low, medium, high, xhigh, max); got ${String(effort)}.` }
+  return { thinking: effort }
 }
 
 function effortLine(adapter: HelpAdapter): string {
   const name = adapter.name
   return adapter.thinking === 'offered' || adapter.thinking.length > 0
-    ? `effort:             the Agent tool's effort parameter sets ${name}'s thinking level; none leaves ${name}'s own default.`
-    : `effort:             ignored: ${name} takes no thinking level.`
+    ? `effort:             the Agent tool's effort parameter sets ${name}'s thinking level; one the model does not offer is refused, naming those it does; none leaves ${name}'s own default.`
+    : `effort:             refused: ${name} takes no thinking level; leave the Agent tool's effort out.`
 }
 
 function configLines(adapter: HelpAdapter): string[] {

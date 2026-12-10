@@ -840,7 +840,7 @@ test('an AgentInfo without effort runs with no thinking config even when turn.st
   expectPiSpawn(spawns[0], ROOT)
 })
 
-test("an AgentInfo effort 'max' on pi gives pi's last thinking level", async ($, on) => {
+test("an AgentInfo effort 'max' goes to pi as it is, for the relay to check against the model's levels", async ($, on) => {
   const spawns: Spawn[] = []
   noRecord(on, spawns, undefined, 'max')
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -848,12 +848,13 @@ test("an AgentInfo effort 'max' on pi gives pi's last thinking level", async ($,
   expectPiSpawn(spawns[0], ROOT, { thinking: 'max' })
 })
 
-test('a numeric AgentInfo effort runs pi with no thinking config', async ($, on) => {
+test('a numeric AgentInfo effort is refused, naming the levels, and pi does not run', async ($, on) => {
   const spawns: Spawn[] = []
   noRecord(on, spawns, undefined, 2000)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
-  await run($)
-  expectPiSpawn(spawns[0], ROOT)
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain('effort must be a level (low, medium, high, xhigh, max); got 2000.')
 })
 
 test('a thinking: line is refused without spawning pi', async ($, on) => {

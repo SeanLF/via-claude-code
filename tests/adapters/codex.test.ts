@@ -1093,13 +1093,12 @@ test("a question call via didn't make is refused, never let through to the step 
   expect(step.called).toHaveLength(0)
 })
 
-test("an AgentInfo effort 'max' goes to codex's reasoning_effort as a level, which the relay sets only if offered", async ($, on) => {
+test("an AgentInfo effort 'max' becomes the reasoning_effort config option for codex, passed as is", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { effort: 'max' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(JSON.parse(spawns[0]?.env?.RELAY_LEVELS ?? '{}')).toEqual({ reasoning_effort: 'max' })
-  expect(spawns[0]?.env?.RELAY_CONFIG).toBeUndefined()
+  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ reasoning_effort: 'max' })
 })
 
 test("a config line goes to the relay as the person's option, and holds for follow-ups until a new line replaces it", async ($, on) => {

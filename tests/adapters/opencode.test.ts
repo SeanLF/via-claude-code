@@ -160,7 +160,7 @@ test("an AgentInfo effort 'high' becomes opencode's effort config option", async
   arrange(on, spawns, undefined, { effort: 'high' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expect(JSON.parse(spawns[0]?.env?.RELAY_LEVELS ?? '{}')).toEqual({ effort: 'high' })
+  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ effort: 'high' })
 })
 
 test('a call still running when the harness ends its turn is named in the answer, which stays signed', async ($, on) => {

@@ -89,7 +89,7 @@ export function expectPiSpawn(spawn: Spawn | undefined, root: string, choice: Pi
     PI_SKIP_VERSION_CHECK: '1',
     ...(choice.session ? { RELAY_SESSION: choice.session } : {}),
     ...(choice.model ? { RELAY_MODEL: choice.model } : {}),
-    ...(choice.thinking ? { RELAY_LEVELS: JSON.stringify({ thought_level: choice.thinking }) } : {}),
+    ...(choice.thinking ? { RELAY_CONFIG: JSON.stringify({ thought_level: choice.thinking }) } : {}),
     ...(choice.tools
       ? {
           PI_ACP_PI_COMMAND: `${root}/relay/pi-tools.sh`,

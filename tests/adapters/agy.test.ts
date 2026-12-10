@@ -214,7 +214,7 @@ test("a model line and an AgentInfo effort become the relay's model and agy's th
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: gemini-3.8-flash\ngo' })
   await runTurn($)
   expect(spawns[0]?.env?.RELAY_MODEL).toBe('gemini-3.8-flash')
-  expect(JSON.parse(spawns[0]?.env?.RELAY_LEVELS ?? '{}')).toEqual({ thought_level: 'max' })
+  expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ thought_level: 'max' })
 })
 
 test("agy's own questions reach the person, and a message to it running steers it with a second prompt", async ($, on) => {

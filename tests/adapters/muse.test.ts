@@ -87,13 +87,13 @@ test('a thinking line is refused: muse offers no thinking option over ACP', asyn
   expect(result.answer).toContain("thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max).")
 })
 
-test('an AgentInfo effort is ignored silently by muse, with no thinking config', async ($, on) => {
+test('an AgentInfo effort is refused by muse, which takes no thinking level, and nothing runs', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, { stdout: lines(CAPTURED), effort: 'high' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
-  await runTurn($)
-  expect(spawns).toHaveLength(1)
-  expect(spawns[0]?.env?.RELAY_CONFIG).toBeUndefined()
+  const { result } = await runTurn($)
+  expect(spawns).toHaveLength(0)
+  expect(result.answer).toContain("muse takes no thinking level: leave the Agent tool's effort out.")
 })
 
 test('a config line is refused: muse takes no config options', async ($, on) => {

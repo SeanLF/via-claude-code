@@ -9,14 +9,10 @@ import { effortThinking, helpOf, isModel, type PromptSpec, promptOf } from '../h
 import { childRun } from '../nested/children'
 import { openInbox } from '../questions/steer'
 import type { Turn, World } from '../world'
+import { differs, mergedOf } from './choice'
 import { endJob, type Job, jobResult, type Mark, pump, startJob } from './core/steps'
 import { deliver, HANDBACK_TOOL, handbackAsked, respond, textChunks } from './handback'
 import { cutOff, type RunResult, run } from './run'
-
-function configOf(options: Readonly<Record<string, string>>): Readonly<Record<string, string>> | undefined {
-  const kept = Object.entries(options).filter(([, value]) => value !== '')
-  return kept.length > 0 ? Object.fromEntries(kept) : undefined
-}
 
 type StepHook = StreamHook<'turn.step'>
 type Engine = Parameters<StepHook>[0]
@@ -172,29 +168,11 @@ async function askedOf(turned: Turned, $: Engine, turn: Turn, defaultModel: stri
   return asked
 }
 
-function mergedOf(held: Choice | undefined, asked: PromptSpec, thinking: string | undefined): Choice {
-  return {
-    ...held,
-    ...(asked.model ? { model: asked.model } : {}),
-    ...(asked.tools ? { tools: asked.tools } : {}),
-    thinking,
-    ...(asked.config ? { config: configOf({ ...held?.config, ...asked.config }) } : {}),
-  }
-}
-
-function differs(merged: Choice, held: Choice | undefined): boolean {
-  return (
-    merged.model !== held?.model ||
-    merged.tools !== held?.tools ||
-    merged.thinking !== held?.thinking ||
-    JSON.stringify(merged.config) !== JSON.stringify(held?.config)
-  )
-}
-
 async function mergedChoice(turned: Turned, $: Engine, asked: PromptSpec): Promise<Choice | string> {
   const { w, agentId, adapter, record } = turned
-  const effort = (await $.agent.list()).find((a) => a.id === agentId)?.effort
-  const merged = mergedOf(record.choice, asked, effortThinking(adapter, effort))
+  const effort = effortThinking(adapter, (await $.agent.list()).find((a) => a.id === agentId)?.effort)
+  if (effort.refused) return effort.refused
+  const merged = mergedOf(record.choice, asked, effort.thinking)
   if (merged.config && ((record.mode === 'plan' && adapter.plan !== 'native') || merged.tools === 'read')) {
     return `A read-only ${adapter.name} run takes no config lines: an option could loosen what read-only enforces. Start a new agent without \`tools: read\`, outside plan mode, to use them.`
   }

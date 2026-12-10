@@ -1,25 +1,12 @@
 import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type { Link } from './client-v2-state.mts'
-import {
-  checkSelect,
-  envObject,
-  isReserved,
-  type Levels,
-  modelSuffix,
-  noOption,
-  refusedOption,
-  type Surface,
-  selectValues,
-  tune,
-  type Wanted,
-} from './options.mts'
+import { checkSelect, envObject, isReserved, modelSuffix, noOption, refusedOption, type Surface, tune, type Wanted } from './options.mts'
 import type { Shell } from './relay.mts'
 
 export type Tuning = {
   readonly modeId: string | undefined
   readonly options: Record<string, unknown>
   readonly extra: Record<string, unknown>
-  readonly levels: Levels
 }
 type Tuned = { configOptions: acp.SessionConfigOption[] }
 
@@ -62,12 +49,7 @@ const surfaceOf = (link: Link, tuned: Tuned, forModel: string): Surface => ({
   forModel,
   find: (configId) => {
     const option = tuned.configOptions.find((o) => o.configId === configId)
-    return (
-      option && {
-        reserved: isReserved(option.configId, option.category),
-        ...(acp.SessionConfigOption.isSelect(option) ? { values: selectValues(option.options) } : {}),
-      }
-    )
+    return option && { reserved: isReserved(option.configId, option.category) }
   },
   settable: () => tuned.configOptions.filter((o) => !isReserved(o.configId, o.category)).map((o) => o.configId),
   warn: (title) => link.shell.out({ sessionId: link.id, update: { sessionUpdate: 'notice', severity: 'warning', title } }),
@@ -79,13 +61,13 @@ export const configure = async (
   tuning: Tuning,
   opened: { configOptions?: acp.SessionConfigOption[] },
 ): Promise<acp.SessionConfigOption[]> => {
-  const { modeId, options, extra, levels } = tuning
+  const { modeId, options, extra } = tuning
   const tuned: Tuned = { configOptions: opened.configOptions ?? [] }
   if (modeId) await applyMode(link, tuned, modeId)
   const model = process.env.RELAY_MODEL
   if (model) await sendOption(link, tuned, { configId: 'model', value: model, forModel: '' }, { type: 'id', value: model })
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.configId === 'model'))
-  await tune(surfaceOf(link, tuned, forModel), options, extra, levels)
+  await tune(surfaceOf(link, tuned, forModel), options, extra)
   if (modeId && Object.keys(options).length > 0) await applyMode(link, tuned, modeId)
   return tuned.configOptions
 }
@@ -94,6 +76,5 @@ export const readTuning = (shell: Shell): Tuning => {
   const modeId = process.env.RELAY_AGENT_MODE
   const extra = envObject('RELAY_CONFIG', shell.fail)
   const options = envObject('RELAY_OPTIONS', shell.fail)
-  const levels = envObject('RELAY_LEVELS', shell.fail)
-  return { modeId, options, extra, levels }
+  return { modeId, options, extra }
 }

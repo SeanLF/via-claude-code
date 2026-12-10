@@ -226,13 +226,15 @@ test('help is generated from the adapter fields', () => {
   const stubHelp = helpOf(STUB, [])
   expect(stubHelp).toContain('refused: stub cannot enforce read-only tools')
   expect(stubHelp).toContain(
-    "effort:             the Agent tool's effort parameter sets stub's thinking level; none leaves stub's own default.",
+    "effort:             the Agent tool's effort parameter sets stub's thinking level; one the model does not offer is refused, naming those it does; none leaves stub's own default.",
   )
   expect(stubHelp).toContain('no mid-run steering')
   expect(stubHelp).toContain('— answered by stub')
-  expect(HELP).toContain("effort:             the Agent tool's effort parameter sets pi's thinking level; none leaves pi's own default.")
+  expect(HELP).toContain(
+    "effort:             the Agent tool's effort parameter sets pi's thinking level; one the model does not offer is refused, naming those it does; none leaves pi's own default.",
+  )
   expect(HELP).not.toContain('thinking: high')
-  expect(helpOf(muse, [])).toContain('effort:             ignored: muse takes no thinking level.')
+  expect(helpOf(muse, [])).toContain("effort:             refused: muse takes no thinking level; leave the Agent tool's effort out.")
   expect(descriptionOf(pi, [])).not.toContain('thinking: high')
   expect(HELP).toContain('passed to pi as its tool list')
   expect(HELP).toContain('a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit')
@@ -267,7 +269,9 @@ test("agy's help and description say it steers mid-run and takes interrupt:, and
   const help = helpOf(agy, [])
   expect(help).toContain('at its next step')
   expect(help).toContain('interrupt:')
-  expect(help).toContain("effort:             the Agent tool's effort parameter sets agy's thinking level; none leaves agy's own default.")
+  expect(help).toContain(
+    "effort:             the Agent tool's effort parameter sets agy's thinking level; one the model does not offer is refused, naming those it does; none leaves agy's own default.",
+  )
   expect(descriptionOf(agy, [])).toContain('steers it mid-run')
 })
 
