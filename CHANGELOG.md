@@ -3,48 +3,47 @@
 ## [0.13.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.12.0...via-v0.13.0) (2026-12-10)
 
 
-### Features
+### Changes that you must make
 
-* **relay:** print ACP v2 session updates, translating v1 harnesses ([7f7b8ec](https://github.com/SeanLF/via-claude-code/commit/7f7b8ecba28b406dc3dbfbd0cf2d3e0ee9ce8b56)), closes [#91](https://github.com/SeanLF/via-claude-code/issues/91)
-* **relay:** speak ACP v2 to harnesses that do ([5ddf2e9](https://github.com/SeanLF/via-claude-code/commit/5ddf2e9444b1a7ba13f0b448a6e3bffa4acde9df)), closes [#91](https://github.com/SeanLF/via-claude-code/issues/91)
-* **relay:** translate ACP v1 agent output into v2 session updates ([6a350b2](https://github.com/SeanLF/via-claude-code/commit/6a350b20d21b308e63768b88e1ba42b47ddee63a))
-* **via:** pi runs through pi-acp, so it steers over ACP like the others ([3b962b8](https://github.com/SeanLF/via-claude-code/commit/3b962b8a6a66e01bc344a8bea495240d022be0a9)), closes [#11](https://github.com/SeanLF/via-claude-code/issues/11)
-* **via:** read ACP v2 session updates alongside v1 ([f2fe037](https://github.com/SeanLF/via-claude-code/commit/f2fe037af45dfc310941d36db12c6937d40a1734)), closes [#91](https://github.com/SeanLF/via-claude-code/issues/91)
-* **via:** the Muse CLI does the work as a via:muse agent ([8d680de](https://github.com/SeanLF/via-claude-code/commit/8d680de407a783ad5a0e0de535f3d426ac8e881f))
+* Remove `thinking:` lines from your prompts, and lines such as `pi-thinking:`. via now refuses them. To set the thinking level, use the `effort` parameter of the Agent tool: `low`, `medium`, `high`, `xhigh` or `max`. If the model does not have that level, via stops before the run and shows the levels that the model has. pi's `off` and `minimal` levels are not available. Muse has no thinking levels, so via refuses an `effort` for Muse. ([#122](https://github.com/SeanLF/via-claude-code/issues/122))
+* In a repository that you did not write, use `tools: read`. Plan mode no longer stops the repository's own `.codex` or `.opencode` config from loading. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* pi now needs npm, as Codex does. via uses npm to install pi-acp. ([#11](https://github.com/SeanLF/via-claude-code/issues/11))
 
 
-### Bug Fixes
+### New
 
-* **relay:** a close that timed out in settle is not waited for again ([6fd952c](https://github.com/SeanLF/via-claude-code/commit/6fd952c232afc93c2ad969c49486c9ccd38e4aba))
-* **relay:** a permission request is filled only from its own session's tool calls ([68f0a05](https://github.com/SeanLF/via-claude-code/commit/68f0a058814be0936433525dbe1ec23fb5f1e4f1))
-* **relay:** a permission request that names its tool call by id alone shows that call ([f79071b](https://github.com/SeanLF/via-claude-code/commit/f79071ba2b6ea43c8cf84e3340d51f93db484a8b))
-* **relay:** a ps that can't start doesn't throw out of the survivor check ([3f7982d](https://github.com/SeanLF/via-claude-code/commit/3f7982d1a255e46d127b3770b7bde32b1023f694))
-* **relay:** an interrupt cancels the background work it leaves, where the agent allows ([d0386b6](https://github.com/SeanLF/via-claude-code/commit/d0386b618e76734f1dd0882039e6983e37be401f)), closes [#95](https://github.com/SeanLF/via-claude-code/issues/95)
-* **relay:** the survivor warning sees processes in their own session ([68ee028](https://github.com/SeanLF/via-claude-code/commit/68ee0281eb7d326dcd6234602e5ca4d15d3bd65a)), closes [#112](https://github.com/SeanLF/via-claude-code/issues/112)
-* **relay:** warn when a run's harness may leave processes behind ([435a901](https://github.com/SeanLF/via-claude-code/commit/435a9017ecf2e5d83aa0686a2df5b9617639d4b4)), closes [#95](https://github.com/SeanLF/via-claude-code/issues/95)
-* **via:** a caller's throw mid-step reaches it as its own error ([dd3fa9f](https://github.com/SeanLF/via-claude-code/commit/dd3fa9f3469b919777b54fdc82684d44bbb64429))
-* **via:** a config option the harness lacks shows its warning ([9d4898b](https://github.com/SeanLF/via-claude-code/commit/9d4898b67cc948bcc00119998f1d95dc9924357f)), closes [#68](https://github.com/SeanLF/via-claude-code/issues/68)
-* **via:** a forgotten agent's turn doesn't write its record back to the store ([1fa44fd](https://github.com/SeanLF/via-claude-code/commit/1fa44fd1b92db92a99c30ab96ee508a7353c7572))
-* **via:** a harness tool call still running after 15 minutes ends its step and waits on in the next ([#78](https://github.com/SeanLF/via-claude-code/issues/78)) ([586b0eb](https://github.com/SeanLF/via-claude-code/commit/586b0eb8fd0db16a000604f5ffc5ba629949d551))
-* **via:** a new pi agent with no session yet isn't offered for opening ([56d4a92](https://github.com/SeanLF/via-claude-code/commit/56d4a929655bbd7edd8d019488d425db748d2890))
-* **via:** a pi dialog is recognised by its kind, so a confirm with no message reads as a question ([f45c43d](https://github.com/SeanLF/via-claude-code/commit/f45c43d04d8aa71618214bcbf98db480c9f49154))
-* **via:** a pi extension's dialog shows its message and every choice ([e9e7d2a](https://github.com/SeanLF/via-claude-code/commit/e9e7d2a46f0f55b8fb1d069a83bcd9f89dcd1231)), closes [#110](https://github.com/SeanLF/via-claude-code/issues/110)
-* **via:** a pi select reads as a question, and only pi's dialogs carry a message ([68bc925](https://github.com/SeanLF/via-claude-code/commit/68bc9258f731a3ee3d4de144c56a0b352177f40c))
-* **via:** a pi-constructor prompt line is refused as an unknown key ([3eb45be](https://github.com/SeanLF/via-claude-code/commit/3eb45be2693175ccee5c0d371b8f90af636e2299))
-* **via:** a question asked from inside a running harness call is shown at once ([ebeef9e](https://github.com/SeanLF/via-claude-code/commit/ebeef9e47ceca68f1dcd38330ffc8806c5745715))
-* **via:** a resume from a fresh session or a forget mid-start keeps a forgotten agent gone ([2a6f3f7](https://github.com/SeanLF/via-claude-code/commit/2a6f3f72da2746198c09ad1486c0c452a6874e55))
-* **via:** a run that can't be followed says what failed and why ([4e2a272](https://github.com/SeanLF/via-claude-code/commit/4e2a272a98bfb7e2d087a7fd18b57d3c371e49d6)), closes [#95](https://github.com/SeanLF/via-claude-code/issues/95)
-* **via:** a second question asked during the same harness call is shown too ([b190a0f](https://github.com/SeanLF/via-claude-code/commit/b190a0f674cfea9dcb6e8aa702a4481e0ed50dff)), closes [#113](https://github.com/SeanLF/via-claude-code/issues/113)
-* **via:** a turn on an agent forgotten in another session says so instead of resuming it ([b2ee121](https://github.com/SeanLF/via-claude-code/commit/b2ee1219c54eeda143a414edcf7a46d6e1e19ab1)), closes [#76](https://github.com/SeanLF/via-claude-code/issues/76)
-* **via:** an install that loses the replace race to a finished one uses it ([3bf591c](https://github.com/SeanLF/via-claude-code/commit/3bf591c86ee05a30a56aa521682da37ec591364b))
-* **via:** delegated agents run in your mode, each harness's own ([#123](https://github.com/SeanLF/via-claude-code/issues/123)) ([fb723bc](https://github.com/SeanLF/via-claude-code/commit/fb723bc520b2a17bf43a050987e166cb8a7541a9))
-* **via:** no write brings back the record of an agent forgotten elsewhere ([d0c6ace](https://github.com/SeanLF/via-claude-code/commit/d0c6acecbb5f997ccead528e4dbd5b4071658c80))
-* **via:** only pi-acp's own dialogs read as a pi question ([7ede9a4](https://github.com/SeanLF/via-claude-code/commit/7ede9a47e4dbbbb0e46d2605e5ccc6cfd0d64060))
-* **via:** only pi's questions use a dialog's kind and message ([9b336e8](https://github.com/SeanLF/via-claude-code/commit/9b336e839682eb3368ac8271ebc7c43e55ed7eda))
-* **via:** pi over ACP keeps shell output, drops its banner, asks before extension dialogs and resumes old agents ([56ed42f](https://github.com/SeanLF/via-claude-code/commit/56ed42f8d6d8de90848a502572f9fa94e4c2e35e))
-* **via:** pi's shell rows keep all their output, and a pi agent with no session starts fresh ([64dfae5](https://github.com/SeanLF/via-claude-code/commit/64dfae51f91c203959dff72ba188a2fd096c1d43))
-* **via:** the description says via-help is a prompt to send, not a command to run ([#86](https://github.com/SeanLF/via-claude-code/issues/86)) ([39fa1d6](https://github.com/SeanLF/via-claude-code/commit/39fa1d665ceab09b4c6ae81739501d532281f818))
-* **via:** two sessions installing the same codex-acp at once each stage their own folder ([b8fc5c8](https://github.com/SeanLF/via-claude-code/commit/b8fc5c88d8aa47fc35505c4683a845d22a0d5ad0)), closes [#79](https://github.com/SeanLF/via-claude-code/issues/79)
+* **Muse:** a new agent, `via:muse`, does the work with the Muse CLI. ([8d680de](https://github.com/SeanLF/via-claude-code/commit/8d680de407a783ad5a0e0de535f3d426ac8e881f))
+* **pi:** pi now connects through pi-acp, the same as the other agents. via installs pi-acp for you. ([#11](https://github.com/SeanLF/via-claude-code/issues/11))
+
+
+### Changes
+
+* **Plan mode:** Codex, OpenCode and Antigravity now use their own plan mode. Before, via made them read-only, and it did not run Antigravity. pi and Muse have no plan mode, so they stay read-only. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* **Auto mode:** Codex now uses its own auto review mode. A reviewer approves the actions that it thinks are safe, network access included, so Codex asks you less. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* **OpenCode:** `tools: read` now runs in a project that has an `.opencode` folder. Before, via refused it. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+
+
+### Fixes
+
+* A via agent can write files from its first step. Before, the first step was sometimes read-only. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A follow-up message uses your current permission mode from its first step. Before, its first step used the old mode, for example bypass after you changed to plan. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A continued turn does not repeat the original task. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A question from a running agent shows immediately. A second question in the same call also shows. ([#113](https://github.com/SeanLF/via-claude-code/issues/113))
+* A pi dialog shows its message and all its choices. ([#110](https://github.com/SeanLF/via-claude-code/issues/110))
+* A tool call that runs for more than 15 minutes continues in the next step. ([#78](https://github.com/SeanLF/via-claude-code/issues/78))
+* When you interrupt an agent, via also stops the commands that it left running, if the agent allows this. ([#95](https://github.com/SeanLF/via-claude-code/issues/95))
+* via warns you when an agent can leave processes that continue to run. ([#95](https://github.com/SeanLF/via-claude-code/issues/95), [#112](https://github.com/SeanLF/via-claude-code/issues/112))
+* If via cannot read an agent's output, it tells you what failed and why. ([#95](https://github.com/SeanLF/via-claude-code/issues/95))
+* If you forget an agent in one session, it stays forgotten in all sessions. ([#76](https://github.com/SeanLF/via-claude-code/issues/76))
+* A config option that the agent does not have shows a warning. ([#68](https://github.com/SeanLF/via-claude-code/issues/68))
+* Two sessions can install codex-acp at the same time. ([#79](https://github.com/SeanLF/via-claude-code/issues/79))
+* The agent description tells you that `via-help` is a prompt to send, not a command. ([#86](https://github.com/SeanLF/via-claude-code/issues/86))
+
+
+### Known problem
+
+* **pi:** a model that is not in pi's built-in list can fail with "Model not found" when pi has just started. This is a pi problem, and it is not fixed: [earendil-works/pi#12995](https://github.com/earendil-works/pi/issues/12995). If it occurs, start the agent again.
+
 
 ## [0.12.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.11.0...via-v0.12.0) (2026-11-30)
 
