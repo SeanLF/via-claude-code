@@ -29,7 +29,7 @@ export function codexMode(choice: Choice, mode: Mode): AcpMode {
 export const codex = {
   name: 'codex',
   bin: 'codex',
-  about: "Codex CLI agent: OpenAI's models, own tools in Codex's sandbox (none in bypass mode); asks you before going past it.",
+  about: "Codex CLI agent: OpenAI's models, with Codex's own tools in its sandbox; it asks before going past the sandbox.",
   catalogue: {
     argv: ['codex', 'debug', 'models'],
     ids: (stdout: string) => {
@@ -46,7 +46,7 @@ export const codex = {
   },
   readOnly: 'enforced',
   plan: 'native',
-  tools: ['read', 'write'],
+  tools: ['read'],
   thinking: 'offered',
   options: true,
   steer: true,

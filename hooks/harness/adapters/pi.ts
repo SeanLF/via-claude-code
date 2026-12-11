@@ -25,7 +25,7 @@ export const PI: AcpSpec = {
 export const pi = {
   name: 'pi',
   bin: 'pi',
-  about: "pi CLI agent: any provider's model, own tools (edits files).",
+  about: "pi CLI agent: any provider's model, with its own tools (it edits files).",
   catalogue: {
     argv: ['pi', '--list-models'],
     preferred: {

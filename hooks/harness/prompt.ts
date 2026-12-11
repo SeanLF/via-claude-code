@@ -6,7 +6,7 @@ const VALUE = {
   config: /^[A-Za-z0-9_.-]+=\S*$/,
 }
 type PromptKey = keyof typeof VALUE
-const NEUTRAL_LINE = /^(model|tools|thinking|config):[ \t]*(.*?)[ \t]*$/
+const NEUTRAL_LINE = /^(model|tools|thinking|effort|mode|config):[ \t]*(.*?)[ \t]*$/
 const ALIAS_LINE = /^([A-Za-z]+)-([A-Za-z]+):[ \t]*(.*?)[ \t]*$/
 const HELP_LINE = /^([A-Za-z]+)-help[ \t]*$/i
 
@@ -39,6 +39,18 @@ const unknownKey = (adapter: PromptAdapter) =>
 
 const THINKING_GONE = "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max)."
 
+const takesEffort = (adapter: PromptAdapter) => adapter.thinking === 'offered' || adapter.thinking.length > 0
+
+const NOT_A_LINE: Record<string, (adapter: PromptAdapter) => string> = {
+  thinking: () => THINKING_GONE,
+  effort: (adapter) =>
+    takesEffort(adapter)
+      ? "effort: is not a prompt line: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max)."
+      : `effort: is not a prompt line: ${adapter.name} takes no thinking level; leave the Agent tool's effort out.`,
+  mode: (adapter) =>
+    `mode: is not a prompt line: ${adapter.name} runs in your Claude Code permission mode${adapter.readOnly === 'none' ? '' : '; add tools: read for a read-only run'}.`,
+}
+
 type Held = { readonly key: string; readonly value: string; readonly label: string }
 
 function configWhy(held: Held, adapter: PromptAdapter): string | undefined {
@@ -48,7 +60,7 @@ function configWhy(held: Held, adapter: PromptAdapter): string | undefined {
 function toolsWhy(held: Held, adapter: PromptAdapter): string | undefined {
   if (adapter.readOnly === 'none') return `${adapter.name} cannot enforce read-only tools, so a tools line is refused.`
   if (adapter.tools && !adapter.tools.includes(held.value))
-    return `${held.label} must be one of ${adapter.tools.join(', ')}; got ${JSON.stringify(held.value)}.`
+    return `${held.label} must be ${adapter.tools.join(' or ')}, or left out; got ${JSON.stringify(held.value)}.`
   return undefined
 }
 
@@ -65,7 +77,7 @@ function heldOf(line: string, adapter: PromptAdapter): Held {
 }
 
 function whyRefused(held: Held, adapter: PromptAdapter): string | undefined {
-  if (held.key === 'thinking') return THINKING_GONE
+  if (Object.hasOwn(NOT_A_LINE, held.key)) return NOT_A_LINE[held.key]?.(adapter)
   if (!Object.hasOwn(VALUE, held.key)) return unknownKey(adapter)
   if (!VALUE[held.key as PromptKey].test(held.value))
     return held.key === 'config'
@@ -117,16 +129,21 @@ function modelLines(adapter: HelpAdapter, models: readonly string[]): string[] {
   const more = models.length > shown.length ? ` and ${models.length - shown.length} more` : ''
   const offered = shown.length > 0 ? ` ${name} offers ${shown.join(', ')}${more}.` : ''
   return [
-    `${name} prompt lines: put them at the top of the prompt, one per line, before the task. Each holds for this agent's later messages until a new line replaces it.`,
-    `model: <pattern>    passed to ${adapter.bin} as its model.${offered}${adapter.models ? ` ${adapter.models}` : ''}`,
+    `${name} prompt lines: put them at the top of the prompt, one per line, before the task. Each holds for this agent's later messages until a new line replaces it${adapter.tools ? '; a tools: read line holds for good' : ''}.`,
+    `model: <id>         passed to ${adapter.bin} unchanged as its model.${offered}${adapter.models ? ` ${adapter.models}` : ''}`,
   ]
+}
+
+function modeLine(adapter: HelpAdapter): string {
+  return `mode (not a line)   ${adapter.name} runs in the user's Claude Code permission mode. Bypass: no sandbox and no permission prompts. Plan: its own plan mode, or read-only where it has none. Any other mode: its own permissions, and its permission prompts go to the user (don't-ask denies them). Questions ${adapter.name} asks of its own reach the user in every mode.`
 }
 
 function toolsLine(adapter: HelpAdapter): string {
   const name = adapter.name
   if (adapter.readOnly === 'none') return `tools:              refused: ${name} cannot enforce read-only tools.`
-  if (adapter.tools) return `tools: read|write   read: ${name} runs read-only and cannot edit files. write, or no tools line: it can.`
-  return `tools: <list>       passed to ${name} as its tool list: a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit and loads the project's .pi extensions.`
+  if (adapter.tools)
+    return `tools: ${adapter.tools.join('|')}         optional. ${name} runs read-only and cannot edit files, in any mode, for the rest of this agent: start a new one to edit. read is the only value; without the line ${name} can edit, except in plan mode.`
+  return `tools: <list>       passed to ${name} as its tool list: a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit, except in plan mode, and loads the project's .pi extensions.`
 }
 
 export function effortThinking(adapter: PromptAdapter, effort: unknown): { readonly thinking?: string; readonly refused?: string } {
@@ -138,9 +155,9 @@ export function effortThinking(adapter: PromptAdapter, effort: unknown): { reado
 
 function effortLine(adapter: HelpAdapter): string {
   const name = adapter.name
-  return adapter.thinking === 'offered' || adapter.thinking.length > 0
-    ? `effort:             the Agent tool's effort parameter sets ${name}'s thinking level; one the model does not offer is refused, naming those it does; none leaves ${name}'s own default.`
-    : `effort:             refused: ${name} takes no thinking level; leave the Agent tool's effort out.`
+  return takesEffort(adapter)
+    ? `effort (not a line) the Agent tool's effort parameter sets ${name}'s thinking level (low, medium, high, xhigh, max); one the model does not offer is refused, naming those it does; none leaves ${name}'s own default.`
+    : `effort (not a line) refused: ${name} takes no thinking level; leave the Agent tool's effort out.`
 }
 
 function configLines(adapter: HelpAdapter): string[] {
@@ -167,8 +184,9 @@ function steerLines(adapter: HelpAdapter): string[] {
 export function helpOf(adapter: HelpAdapter, models: readonly string[]): string {
   const lines = [
     ...modelLines(adapter, models),
-    toolsLine(adapter),
     effortLine(adapter),
+    modeLine(adapter),
+    toolsLine(adapter),
     ...configLines(adapter),
     ...steerLines(adapter),
     `A genuine answer ends with — answered by ${adapter.name}, <model>. Example:`,
@@ -179,10 +197,15 @@ export function helpOf(adapter: HelpAdapter, models: readonly string[]): string 
 }
 
 export function descriptionOf(adapter: HelpAdapter, models: readonly string[]): string {
-  const top = models[0] ? [`\`model: ${models[0]}\``] : []
-  if (adapter.readOnly !== 'none') top.push('`tools: read`')
+  const effort = takesEffort(adapter) ? ", and the thinking level with the Agent tool's effort parameter" : ''
+  const tail =
+    adapter.readOnly === 'none'
+      ? 'no prompt line changes it'
+      : adapter.tools
+        ? 'only a `tools: read` line changes it, making the run read-only'
+        : 'only a read-only `tools:` line changes it'
   const steer = adapter.steer ? ' SendMessage steers it mid-run; one starting `interrupt:` stops its current step first.' : ''
-  return `${adapter.about} Top lines: ${top.join(' ')}. A prompt of just \`via-help\` lists every option.${steer}`
+  return `${adapter.about} Pick the model with a first prompt line such as \`model: ${models[0] ?? '<id>'}\`${effort}. It runs in the user's Claude Code permission mode (bypass: no sandbox, no permission prompts); ${tail}. A prompt of just \`via-help\` lists every option.${steer}`
 }
 
 export function nearestModels(asked: string, models: readonly string[], count = 3): string[] {

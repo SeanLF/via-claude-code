@@ -150,11 +150,12 @@ test("a description names the harness's first model from its last listing, and t
   expect(store.get('models.codex')).toEqual(['gpt-6.1-sol'])
 })
 
-test('before any listing a description names no model, and a failed listing keeps the last one', async ($, on) => {
+test('before any listing a description shows the model line without a model, and a failed listing keeps the last one', async ($, on) => {
   const store = new Map<string, unknown>()
   const { described } = codexOnPath(on, store, { exitCode: 1, stdout: SOL })
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })
-  expect(described[0]).not.toContain('model:')
+  expect(described[0]).toContain('`model: <id>`')
+  expect(described[0]).not.toContain('gpt-')
   expect(store.has('models.codex')).toBe(false)
 })
 

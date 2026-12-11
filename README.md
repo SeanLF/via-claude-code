@@ -57,16 +57,17 @@ Pairs with OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc)
 
 ## Use
 
-Ask in plain language: "Have codex review src/api". Optional lines at the top of the prompt set options. They carry over to that agent's follow-ups.
+Ask in plain language: "Have codex review src/api". The agent runs in your Claude Code permission mode (bypass: no sandbox, no permission prompts; see [Permissions](#permissions)); only a read-only `tools:` line changes it (`tools: read`, or for pi a list of reading tools); agy takes none. Pick the model and, where the harness takes one, the effort; the rest is optional. Lines go at the top of the prompt and carry over to that agent's follow-ups.
 
-| Line | Effect |
+| Input | Effect |
 | --- | --- |
-| `model: <model>` | The harness's model |
-| `tools: read` | Read-only, whatever the permission mode |
-| `config: <option>=<value>` | Codex and OpenCode: one of the harness's own options that tune its model, such as `fast-mode=on`; one per line, `fast-mode=` drops it. Never a mode or sandbox option, and none in a read-only run |
+| `model: <model>` line | The harness's model |
+| The Agent tool's `effort` | The harness's thinking level |
+| `tools: read` line | Optional: read-only, whatever the permission mode, for the rest of that agent. `read` is the only value; without the line the harness can edit, except in plan mode. pi takes a tool list instead |
+| `config: <option>=<value>` line | Codex and OpenCode: one of the harness's own options that tune its model, such as `fast-mode=on`; one per line, `fast-mode=` drops it. Never a mode or sandbox option, and none in a read-only run |
 | `via-help` | Lists the harness's options instead of running it |
 
-The Agent tool's `effort` parameter sets a via agent's thinking level: the level (`low`, `medium`, `high`, `xhigh`, `max`) is passed to the harness as it is, and no effort leaves the harness's own default. A level the model doesn't offer is refused before the prompt is sent, naming the levels it does, so the lead can pick one of those or leave `effort` out; via never swaps in another level. muse takes no thinking level, so an `effort` there is refused. A `thinking:` line is refused, with "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max)."
+The Agent tool's `effort` parameter sets a via agent's thinking level: the level (`low`, `medium`, `high`, `xhigh`, `max`) is passed to the harness as it is, and no effort leaves the harness's own default. A level the model doesn't offer is refused before the prompt is sent, naming the levels it does, so the lead can pick one of those or leave `effort` out; via never swaps in another level. muse takes no thinking level, so an `effort` there is refused. A `thinking:` line is refused, with "thinking: is gone: set the Agent tool's effort parameter instead (low, medium, high, xhigh, max)." An `effort:` or a `mode:` line is refused too, as neither is a prompt line.
 
 A message to a running Codex, OpenCode, agy, muse or pi agent reaches it at its next step; `interrupt:` first stops the current step. That holds for Claude's SendMessage; one you type into the agent's view waits in Claude Code until the current step ends, so it can't cut a long command short. A harness's own question for you (ACP elicitation, such as Codex's questions in its plan mode) shows in Claude Code's question dialog, whole; type under "Other" for your own text. An agent in the background adds "Let Claude answer": picking it, your `askUserQuestionTimeout` passing (`via` times it, from when the dialog opens), or a `claude -p` run sends the question to the main agent, whose SendMessage back is the answer rather than a steer, until the harness withdraws the question. A foreground agent can't: the main agent would hear only once its turn ends. A link to open, or a form the dialog can't show, uses Claude Code's form instead. A completed answer ends with the model the harness reports; one only taken from your `model:` line says `(requested)`, and a harness that won't say gets `model not reported`.
 
@@ -96,7 +97,7 @@ Each loads its own user config and instructions files (agy reads your global `AG
 - `agy`: commands run in Antigravity's sandbox, away from credentials such as `~/.kube`, except in bypass mode; its own file edits, and commands that write outside the project, are not held back by it. A command that runs past 10 seconds goes to the background, and agy waits for it before it answers; if it ends its turn first, the answer names the command. The Agent tool's `effort` parameter sets its thought level.
 - `opencode`: a read-only run replaces your own `OPENCODE_CONFIG_CONTENT`. An OpenCode background service that starts while a `via` OpenCode agent is working resumes the agent's turn as if it had died, so the turn runs twice ([anomalyco/opencode#51213](https://github.com/anomalyco/opencode/issues/51213)). Opening `opencode` starts one when none is running, and replaces one of another version, as after an upgrade. Start it (`opencode service start`, or `restart` after an upgrade) while no `via` agent is working.
 - `muse`: Meta's Muse models over the Muse CLI's own ACP server, on your Muse login. Claude's modes map onto its mode selector: promptUnmatched in default and accept-edits, onRequest in auto, denyUnmatched in don't-ask and read-only, allowAll in bypass; bypass drops its sandbox, and a read-only run disables its writes and shell at the host. It offers no thinking or config options over ACP, so an `effort` and a `config:` line are refused; your saved muse settings apply instead. In a read-only run its MCP tools follow your muse rules under denyUnmatched, and a project `.mcp.json` — whose servers muse starts at session start in a trusted folder — refuses the read-only run. `muse exec --list-models` lists its models.
-- `pi`: any model pi reaches by API key or `/login`. On a ChatGPT login it runs pi's own tools, not Codex's sandbox. `tools:` takes a pi tool list: one of only `read`, `grep`, `find`, `ls` is read-only and skips the project's `.pi` extensions, even in a project you trusted; any other, such as `-bash,read`, can edit and loads them.
+- `pi`: any model pi reaches by API key or `/login`. On a ChatGPT login it runs pi's own tools, not Codex's sandbox. `tools:` takes a pi tool list: one of only `read`, `grep`, `find`, `ls` is read-only and skips the project's `.pi` extensions, even in a project you trusted; any other, such as `-bash,read`, can edit, except in plan mode, and loads them.
 
 ## Settings
 

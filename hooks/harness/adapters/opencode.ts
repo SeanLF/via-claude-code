@@ -41,11 +41,11 @@ export function opencodeRun(choice: Choice, mode: Mode, agentId: string): { agen
 export const opencode = {
   name: 'opencode',
   bin: 'opencode',
-  about: "OpenCode CLI agent: any provider's model, including OpenCode's free ones, own tools (edits files).",
+  about: "OpenCode CLI agent: any provider's model, including OpenCode's free ones, with its own tools (it edits files).",
   catalogue: { argv: ['opencode', 'models'], ids: (stdout: string) => stdout.split('\n').map((line) => line.trim()) },
   readOnly: 'enforced',
   plan: 'native',
-  tools: ['read', 'write'],
+  tools: ['read'],
   thinking: 'offered',
   options: true,
   steer: true,

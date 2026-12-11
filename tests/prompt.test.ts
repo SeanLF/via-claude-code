@@ -226,18 +226,18 @@ test('help is generated from the adapter fields', () => {
   const stubHelp = helpOf(STUB, [])
   expect(stubHelp).toContain('refused: stub cannot enforce read-only tools')
   expect(stubHelp).toContain(
-    "effort:             the Agent tool's effort parameter sets stub's thinking level; one the model does not offer is refused, naming those it does; none leaves stub's own default.",
+    "effort (not a line) the Agent tool's effort parameter sets stub's thinking level (low, medium, high, xhigh, max); one the model does not offer is refused, naming those it does; none leaves stub's own default.",
   )
   expect(stubHelp).toContain('no mid-run steering')
   expect(stubHelp).toContain('— answered by stub')
   expect(HELP).toContain(
-    "effort:             the Agent tool's effort parameter sets pi's thinking level; one the model does not offer is refused, naming those it does; none leaves pi's own default.",
+    "effort (not a line) the Agent tool's effort parameter sets pi's thinking level (low, medium, high, xhigh, max); one the model does not offer is refused, naming those it does; none leaves pi's own default.",
   )
   expect(HELP).not.toContain('thinking: high')
-  expect(helpOf(muse, [])).toContain("effort:             refused: muse takes no thinking level; leave the Agent tool's effort out.")
+  expect(helpOf(muse, [])).toContain("effort (not a line) refused: muse takes no thinking level; leave the Agent tool's effort out.")
   expect(descriptionOf(pi, [])).not.toContain('thinking: high')
   expect(HELP).toContain('passed to pi as its tool list')
-  expect(HELP).toContain('a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit')
+  expect(HELP).toContain('a list of only read, grep, find, ls is read-only; any other, such as -bash,read, can edit, except in plan mode')
   expect(HELP).toContain('at its next step')
   expect(HELP).toContain('interrupt:')
 })
@@ -248,7 +248,7 @@ test('help and description say every ACP harness steers mid-run and takes interr
     expect(help).toContain('at its next step')
     expect(help).toContain('interrupt:')
     expect(help).toContain('runs read-only and cannot edit files')
-    expect(help).not.toContain('sandbox')
+    expect(help.split('\n').find((line) => line.startsWith('tools:'))).not.toContain('sandbox')
     expect(descriptionOf(adapter, [])).toContain('steers it mid-run')
   }
 })
@@ -270,7 +270,7 @@ test("agy's help and description say it steers mid-run and takes interrupt:, and
   expect(help).toContain('at its next step')
   expect(help).toContain('interrupt:')
   expect(help).toContain(
-    "effort:             the Agent tool's effort parameter sets agy's thinking level; one the model does not offer is refused, naming those it does; none leaves agy's own default.",
+    "effort (not a line) the Agent tool's effort parameter sets agy's thinking level (low, medium, high, xhigh, max); one the model does not offer is refused, naming those it does; none leaves agy's own default.",
   )
   expect(descriptionOf(agy, [])).toContain('steers it mid-run')
 })
@@ -368,10 +368,82 @@ test('a refused model is matched to the offered ones that share its name parts, 
   expect(nearestModels('gpt-6-lunar', ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna'])[0]).toBe('gpt-6-luna')
 })
 
-test('tools: write is the same as no tools line where read is the only restriction', () => {
-  expect(promptOf('tools: write\ngo', opencode)).toEqual({ prompt: 'go', tools: 'write' })
-  expect(promptOf('tools: write\ngo', codex).error).toBeUndefined()
-  expect(promptOf('tools: edit\ngo', opencode).error).toContain('read, write')
+test('tools: write is refused, naming read as the only value and leaving the line out', () => {
+  for (const adapter of [codex, opencode, muse]) {
+    expect(promptOf('tools: write\ngo', adapter).error).toBe(
+      `Invalid ${adapter.name} prompt line "tools: write": tools must be read, or left out; got "write".`,
+    )
+    expect(promptOf('tools: read\ngo', adapter)).toEqual({ prompt: 'go', tools: 'read' })
+    expect(helpOf(adapter, [])).not.toContain('write')
+  }
+  expect(promptOf('codex-tools: edit\ngo', codex).error).toContain('codex-tools must be read, or left out; got "edit".')
+})
+
+test('an effort line is refused without spawning the harness, naming the Agent tool parameter', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, split(lines))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\neffort: high\ngo' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain(
+    'Invalid pi prompt line "effort: high": effort: is not a prompt line: set the Agent tool\'s effort parameter instead (low, medium, high, xhigh, max).',
+  )
+  expect(promptOf('codex-effort: high\ngo', codex).error).toContain(
+    "effort: is not a prompt line: set the Agent tool's effort parameter instead",
+  )
+  expect(promptOf('effort: high\ngo', muse).error).toContain(
+    "effort: is not a prompt line: muse takes no thinking level; leave the Agent tool's effort out.",
+  )
+})
+
+test('a mode line is refused without spawning the harness, naming the permission mode the harness runs in', async ($, on) => {
+  const spawns: Spawn[] = []
+  arrange(on, spawns, split(lines))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/kimi\nmode: bypass (yolo)\ngo' })
+  const { result } = await run($)
+  expect(spawns).toEqual([])
+  expect(result.answer).toContain(
+    'Invalid pi prompt line "mode: bypass (yolo)": mode: is not a prompt line: pi runs in your Claude Code permission mode; add tools: read for a read-only run.',
+  )
+  expect(promptOf('codex-mode: yolo\ngo', codex).error).toContain(
+    'mode: is not a prompt line: codex runs in your Claude Code permission mode; add tools: read for a read-only run.',
+  )
+  expect(promptOf('mode: plan\ngo', agy).error).toContain('mode: is not a prompt line: agy runs in your Claude Code permission mode.')
+  expect(promptOf('mode: plan\ngo', agy).error).not.toContain('tools: read')
+  expect(promptOf('Make it dark.\nmode: dark\neffort: low', codex)).toEqual({ prompt: 'Make it dark.\nmode: dark\neffort: low' })
+})
+
+test('a description leads with the model line and effort, says once whose mode the agent runs in, and offers tools: read as an extra', () => {
+  const described = descriptionOf(codex, ['gpt-6-luna'])
+  const at = (text: string) => described.indexOf(text)
+  expect(at('`model: gpt-6-luna`')).toBeGreaterThan(0)
+  expect(at("the Agent tool's effort parameter")).toBeGreaterThan(at('`model: gpt-6-luna`'))
+  expect(
+    at(
+      "It runs in the user's Claude Code permission mode (bypass: no sandbox, no permission prompts); only a `tools: read` line changes it, making the run read-only.",
+    ),
+  ).toBeGreaterThan(at("the Agent tool's effort parameter"))
+  expect(described.split('permission mode').length).toBe(2)
+  expect(described).not.toContain('write')
+  expect(descriptionOf(muse, [])).not.toContain('effort')
+  expect(descriptionOf(agy, [])).not.toContain('tools: read')
+  expect(descriptionOf(opencode, [])).toContain('`model: <id>`')
+  expect(descriptionOf(pi, [])).toContain('only a read-only `tools:` line changes it')
+})
+
+test('help puts effort and mode before the optional tools line, and marks both as not prompt lines', () => {
+  const help = helpOf(codex, []).split('\n')
+  const at = (start: string) => help.findIndex((line) => line.startsWith(start))
+  expect(at('model: <id>')).toBe(1)
+  expect(at('effort (not a line)')).toBe(2)
+  expect(at('mode (not a line)')).toBe(3)
+  expect(at('tools: read ')).toBe(4)
+  expect(help[3]).toContain("codex runs in the user's Claude Code permission mode. Bypass: no sandbox and no permission prompts.")
+  expect(help[4]).toContain('optional')
+  expect(help[0]).toContain('a tools: read line holds for good')
+  expect(help[3]).toContain('Questions codex asks of its own reach the user in every mode.')
+  expect(help[4]).toContain('without the line codex can edit, except in plan mode')
+  expect(helpOf(pi, []).split('\n')[0]).not.toContain('holds for good')
 })
 
 test('a pi-constructor line is refused as an unknown key, not thrown on', () => {
