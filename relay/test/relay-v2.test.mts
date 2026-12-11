@@ -270,6 +270,28 @@ test('a resume asks for no replay; one the agent no longer has is a lost session
   assert.match(String(relayEvent(failed.events, 'error')?.message), /^could not resume the session: Internal error: disk on fire/)
 })
 
+test('a new session the agent refuses is an error event, not a crash: not signed in when it needs a login', async () => {
+  const unsigned = await v2({ FAKE_NEW: 'auth' })
+  assert.equal(unsigned.status, 1)
+  assert.doesNotMatch(unsigned.stderr, /RequestError|at Connection/)
+  assert.deepEqual(relayEvent(unsigned.events, 'error'), {
+    relay: 'error',
+    message: "the agent is not signed in (Authentication required): sign in with the harness's own CLI, then try again.",
+  })
+  const failed = await v2({ FAKE_NEW: 'other' })
+  assert.equal(failed.status, 1)
+  assert.match(String(relayEvent(failed.events, 'error')?.message), /^could not start a session: Internal error: disk on fire/)
+  const server = await v2({ FAKE_NEW: 'server' })
+  assert.equal(relayEvent(server.events, 'error')?.message, 'could not start a session: workspace path does not exist')
+  const expired = await v2({ RELAY_SESSION: 's1', FAKE_LOST: 'auth' })
+  assert.equal(expired.status, 1)
+  assert.equal(relayEvent(expired.events, 'session_lost'), undefined)
+  assert.equal(
+    relayEvent(expired.events, 'error')?.message,
+    "the agent is not signed in (Authentication required): sign in with the harness's own CLI, then try again.",
+  )
+})
+
 test("the mode is the option in the 'mode' category; model and options are set by id, a boolean as a boolean, and the mode again after", async () => {
   const log = logFile()
   const run = await v2({

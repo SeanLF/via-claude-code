@@ -35,6 +35,7 @@ export const dropBanner = (banners: Banners, notification: acp.SessionNotificati
 
 const JSON_RPC_INTERNAL_ERROR = -32603
 const SESSION_NOT_FOUND = -32002
+const AUTH_REQUIRED = -32000
 type Offers = { readonly archive?: unknown; readonly delete?: unknown } | null | undefined
 
 export const pause = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -86,4 +87,15 @@ export const openSession = async <Resumed, Created>(
   resume: string | undefined,
   resumeIt: (sessionId: string) => Promise<Resumed>,
   create: () => Promise<Created>,
-): Promise<Resumed | Created> => (resume ? await resumeIt(resume).catch((error: unknown) => lostSession(shell, error)) : await create())
+): Promise<Resumed | Created> =>
+  resume
+    ? await resumeIt(resume).catch((error: unknown) => (signedOut(error) ? notSignedIn(shell, error) : lostSession(shell, error)))
+    : await create().catch((error: unknown) =>
+        signedOut(error) ? notSignedIn(shell, error) : shell.fail(`could not start a session: ${shell.reason(error)}`),
+      )
+
+const signedOut = (error: unknown) =>
+  codeOf(error) === AUTH_REQUIRED && /auth/i.test(String((error as { message?: unknown } | null | undefined)?.message ?? ''))
+
+const notSignedIn = (shell: Shell, error: unknown): never =>
+  shell.fail(`the agent is not signed in (${shell.reason(error)}): sign in with the harness's own CLI, then try again.`)

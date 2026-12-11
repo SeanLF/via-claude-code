@@ -10796,6 +10796,7 @@ var dropBanner = (banners, notification) => {
 };
 var JSON_RPC_INTERNAL_ERROR = -32603;
 var SESSION_NOT_FOUND = -32002;
+var AUTH_REQUIRED = -32e3;
 var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var codeOf = (error2) => error2?.code;
 var rpcCode = (error2) => {
@@ -10829,7 +10830,11 @@ var lostSession = (shell, error2) => {
   shell.out({ relay: "session_lost", message });
   return process.exit(1);
 };
-var openSession = async (shell, resume, resumeIt, create) => resume ? await resumeIt(resume).catch((error2) => lostSession(shell, error2)) : await create();
+var openSession = async (shell, resume, resumeIt, create) => resume ? await resumeIt(resume).catch((error2) => signedOut(error2) ? notSignedIn(shell, error2) : lostSession(shell, error2)) : await create().catch(
+  (error2) => signedOut(error2) ? notSignedIn(shell, error2) : shell.fail(`could not start a session: ${shell.reason(error2)}`)
+);
+var signedOut = (error2) => codeOf(error2) === AUTH_REQUIRED && /auth/i.test(String(error2?.message ?? ""));
+var notSignedIn = (shell, error2) => shell.fail(`the agent is not signed in (${shell.reason(error2)}): sign in with the harness's own CLI, then try again.`);
 
 // relay/src/v1.mts
 var MESSAGE_NAME = {
