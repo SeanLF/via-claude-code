@@ -89,5 +89,4 @@ export const pi = {
   sessionOf: (agentId) => `pi-${agentId}`,
   reopen: { argv: (session) => ['pi', '--session', session], midRun: false },
   events: () => relayEvents('pi'),
-  model: () => undefined,
 } as const satisfies Adapter

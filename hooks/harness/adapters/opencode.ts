@@ -83,5 +83,4 @@ export const opencode = {
   },
   forget: { request: ({ root, session }) => acpForget(OPENCODE, { root, session }) },
   events: () => relayEvents('opencode'),
-  model: () => undefined,
 } as const satisfies Adapter

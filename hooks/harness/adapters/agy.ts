@@ -47,5 +47,4 @@ export const agy = {
         return { ...norm, output: norm.output.replace(HEADER, ''), failed: norm.failed || (code !== undefined && code !== '0') }
       })
   },
-  model: () => undefined,
 } as const satisfies Adapter

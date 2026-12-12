@@ -64,5 +64,4 @@ export const muse = {
     }),
   reopen: { argv: (session) => ['muse', 'resume', session], midRun: false },
   events: () => relayEvents('muse'),
-  model: () => undefined,
 } as const satisfies Adapter

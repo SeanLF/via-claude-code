@@ -18,7 +18,6 @@ export type EngineHost = {
   interrupt(): string | undefined
   steersLeft(steered: number): string[]
   undelivered(steered: number): string | undefined
-  requested(): string | undefined
   nearest(model: string): string[]
 }
 
@@ -172,7 +171,6 @@ async function* conclude(host: EngineHost, loop: Loop): AsyncGenerator<Chunk, Ru
   }
   const done = finish({
     name: host.name,
-    requested: host.requested,
     notices: state.notices,
     stopped: loop.stopped,
     timeoutMinutes: host.timeoutMinutes,

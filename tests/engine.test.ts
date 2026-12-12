@@ -31,7 +31,6 @@ function host(
     interrupt: () => undefined,
     steersLeft: () => [],
     undelivered: () => undefined,
-    requested: () => 'fake-model',
     nearest: () => [],
     closed,
     saved,
@@ -79,9 +78,9 @@ test('the engine runs a turn for any host: it reads the feed into steps, saves t
   )
   expect(items.flatMap((i) => ('kind' in i && i.kind === 'text' ? [i.text] : []))).toEqual([
     'Hello there',
-    '\n\n— answered by fake, fake-model (requested)',
+    '\n\n— answered by fake, model not reported',
   ])
-  expect(result).toMatchObject({ aborted: false, signed: 'Hello there\n\n— answered by fake, fake-model (requested)' })
+  expect(result).toMatchObject({ aborted: false, signed: 'Hello there\n\n— answered by fake, model not reported' })
   expect(h.saved).toEqual(['s1'])
   expect(h.closed).toEqual([undefined])
 })

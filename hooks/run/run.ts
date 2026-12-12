@@ -86,7 +86,6 @@ export async function* run(
       interrupt: () => inbox?.interrupt,
       steersLeft: (steered) => undeliveredSteers(inbox, steered),
       undelivered: (steered) => undeliveredNotice(inbox, steered, adapter.name),
-      requested: () => adapter.model(choice),
       nearest: (model) => nearestModels(model, models),
     },
     {

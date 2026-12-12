@@ -7,7 +7,6 @@ export type Finished = { signed: string; usage: StepUsage | null; chunks: StepCh
 
 type FinishArgs = {
   readonly name: string
-  readonly requested: () => string | undefined
   readonly notices: readonly string[]
   readonly stopped: 'limit' | undefined
   readonly timeoutMinutes: number
@@ -60,12 +59,8 @@ function undeliveredText(finishing: Finishing): void {
   addText(finishing, undelivered, '\n\n')
 }
 
-function requestedOf(args: FinishArgs): string | undefined {
-  return !args.failure && !args.answeredBy ? args.requested() : undefined
-}
-
-function namedOf(args: FinishArgs, requested: string | undefined): string {
-  return args.failure ? '' : args.answeredBy || requested || ''
+function namedOf(args: FinishArgs): string {
+  return args.failure ? '' : args.answeredBy
 }
 
 function usageOf(args: FinishArgs, named: string): StepUsage | null {
@@ -80,8 +75,8 @@ function usageOf(args: FinishArgs, named: string): StepUsage | null {
     : null
 }
 
-function byOf(named: string, requested: string | undefined): string {
-  return named === '' ? 'model not reported' : requested === named ? `${named} (requested)` : named
+function byOf(named: string): string {
+  return named === '' ? 'model not reported' : named
 }
 
 export function finish(args: FinishArgs): Finished {
@@ -91,11 +86,10 @@ export function finish(args: FinishArgs): Finished {
   noticesText(finishing)
   failureText(finishing)
   undeliveredText(finishing)
-  const requested = requestedOf(args)
-  const named = namedOf(args, requested)
+  const named = namedOf(args)
   const answer = finishing.report.trim()
   const signedBy = args.stopped === undefined && !args.failure
-  const line = `\n\n${answeredBy(args.name, byOf(named, requested))}`
+  const line = `\n\n${answeredBy(args.name, byOf(named))}`
   const signed = signedBy ? `${answer}${line}` : answer
   if (signedBy) say(finishing, line)
   return { signed, usage: usageOf(args, named), chunks: finishing.chunks }

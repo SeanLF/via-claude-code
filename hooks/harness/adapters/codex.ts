@@ -108,5 +108,4 @@ export const codex = {
     note: 'Codex keeps it archived: `codex unarchive <session>` brings it back.',
   },
   events: () => relayEvents('codex'),
-  model: () => undefined,
 } as const satisfies Adapter

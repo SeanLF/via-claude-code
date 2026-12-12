@@ -55,7 +55,6 @@ export type Adapter = {
     installed?: string
   }): ProcessSpawnRequest
   events(session: string | undefined): (line: string) => Norm[]
-  model(choice: Choice): string | undefined
 }
 
 export type PromptAdapter = Pick<Adapter, 'name' | 'readOnly' | 'thinking' | 'tools' | 'options'>
