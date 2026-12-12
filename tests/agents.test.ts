@@ -75,7 +75,7 @@ test("list shows via's agents newest first, each with the command that opens it 
   const ran = processes(on, SERVICE_UP)
   expect(await listed($)).toEqual([
     { agent: 'g1', harness: 'agy', title: 'plan', running: false, command: "cd '/work/it'\\''s' && agy --conversation conv-1" },
-    { agent: 'p1', harness: 'pi', title: 'docs', running: false, command: 'cd /work/app && pi --session pi-p1' },
+    { agent: 'p1', harness: 'pi', title: 'docs', running: false, why: 'it has no pi session yet.' },
     {
       agent: 'o1',
       harness: 'opencode',
@@ -115,15 +115,14 @@ test('open answers the command alone', async ($, on) => {
   expect((await call($, { action: 'open', agent: 'zz' })).text).toBe('via has no record of agent zz.')
 })
 
-test('a pi agent made since pi runs over ACP opens only once pi-acp gave it a session; an older one opens by its pi-<id>', async ($, on) => {
+test('a pi agent with no stored session is not offered for opening', async ($, on) => {
   mock.env(on, ENV)
-  stored(on, { p1: { harness: 'pi', sessionStored: true, cwd: '/w' }, p2: { harness: 'pi', cwd: '/w' } })
+  stored(on, { p2: { harness: 'pi', cwd: '/w' } })
   processes(on)
-  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({
-    text: "p1 can't be opened now: it has no pi session yet.",
+  expect(await call($, { action: 'open', agent: 'p2' })).toEqual({
+    text: "p2 can't be opened now: it has no pi session yet.",
     isError: true,
   })
-  expect(await call($, { action: 'open', agent: 'p2' })).toEqual({ text: 'cd /w && pi --session pi-p2', isError: false })
 })
 
 test('a running pi agent is listed as running, and is not offered for opening until its run ends', async ($, on) => {
@@ -216,7 +215,7 @@ test('a dismissed forget dialog deletes nothing', async ($, on) => {
 
 test('forget is refused, with no dialog, for a harness that offers no delete', async ($, on) => {
   mock.env(on, ENV)
-  const store = stored(on, { g1: { harness: 'agy', session: 'conv-1' }, p1: { harness: 'pi' } })
+  const store = stored(on, { g1: { harness: 'agy', session: 'conv-1' }, p1: { harness: 'pi', session: 's1' } })
   const asked = dialog(on, 'Forget it')
   const ran = processes(on)
   for (const [agent, harness] of [
@@ -471,7 +470,7 @@ test("an agent Claude Code lists under another type is still via's when the stor
   expect(await listed($)).toEqual([{ agent: 'p1', harness: 'pi', title: 'docs', running: false, command: 'cd /w && pi --session s1' }])
 })
 
-test('a rebuilt record has no session to offer, guess or forget', async ($, on) => {
+test('a rebuilt record has no session to offer or forget', async ($, on) => {
   mock.env(on, ENV)
   agentStore(on, { p1: { harness: 'pi', rebuilt: true, cwd: '/w', description: 'docs' } })
   on('agent.list', () => ({

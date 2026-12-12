@@ -37,7 +37,6 @@ export type Adapter = {
     readonly note?: string
     readonly service?: { readonly argv: readonly string[]; running(stdout: string): boolean; readonly why: string }
   }
-  sessionOf?(agentId: string): string
   readonly forget?: {
     request(config: { root: string; session: string; installed?: string }): { argv: readonly string[]; env: Record<string, string> }
     readonly note?: string

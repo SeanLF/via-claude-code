@@ -171,13 +171,14 @@ test('the session the relay reports is saved and resumed, without replaying its 
   expect(chunks.some((c) => c.kind === 'text' && c.text.includes('Skills'))).toBe(false)
 })
 
-test('a pi record with a report but no session, as records from before sessions were stored are, resumes pi-a1', async ($, on) => {
+test('a pi record with no session starts a new pi session, whatever else it holds', async ($, on) => {
   const spawns: Spawn[] = []
   const store = arrange(on, spawns)
   store.seed('a1', { report: 'an old answer' })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
-  expectPiSpawn(spawns[0], ROOT, { session: 'pi-a1' })
+  expectPiSpawn(spawns[0], ROOT)
+  expect(spawns[0]?.env?.RELAY_SESSION).toBeUndefined()
 })
 
 test('a new pi agent whose first turn fails before a session starts its second turn with no session to resume', async ($, on) => {

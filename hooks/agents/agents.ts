@@ -29,9 +29,6 @@ export const AGENTS_SPEC = {
 
 const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
-const sessionOf = (adapter: Adapter, agentId: string, record: AgentRecord | undefined) =>
-  record ? record.session || (!record.rebuilt && !record.sessionStored ? adapter.sessionOf?.(agentId) : undefined) : undefined
-
 async function markedRunning($: Engine, record: AgentRecord | undefined): Promise<boolean> {
   return record !== undefined && record.runningUntil !== undefined && (await $.clock.now()) < record.runningUntil
 }
@@ -124,7 +121,7 @@ async function opening($: Engine, args: OpeningArgs): Promise<Opening> {
   const adapter = w.adapters.get(args.harness)
   if (adapter === undefined) return { why: `via no longer drives ${args.harness}.` }
   if (args.nested) return { why: `a subagent of a ${adapter.name} run: open its parent instead.` }
-  const session = sessionOf(adapter, agentId, record)
+  const session = record?.session
   if (!session) return { why: `it has no ${adapter.name} session yet.` }
   const reopen = adapter.reopen
   if (reopen === undefined) return { why: `${adapter.name} has no way to open a session in its own UI.` }
@@ -196,7 +193,7 @@ async function askForget($: Engine, forgetting: Forgetting): Promise<Outcome | u
   if (forgetting.record !== undefined && now === undefined) return { result: `${forgetting.agentId} was already forgotten.` }
   const taskRunning = live((await $.agent.list()).find((agent) => agent.id === forgetting.agentId)?.taskStatus)
   if (forgetting.w.jobs.has(forgetting.agentId) || taskRunning || (await markedRunning($, now))) return failed(forgetting.busy)
-  if (sessionOf(forgetting.adapter, forgetting.agentId, now) !== forgetting.session)
+  if (now?.session !== forgetting.session)
     return failed(`Not forgotten: ${forgetting.agentId}'s session changed while you were asked. Ask again.`)
   return undefined
 }
@@ -269,7 +266,7 @@ async function forget($: Engine, world: World, agentId: string, subject: Subject
   if (subject.nested) return failed(`${agentId} is a subagent of a ${adapter.name} run: its session is part of its parent's.`)
   const busy = `${agentId} is running: stop it, or wait for its answer, before forgetting it.`
   if (world.jobs.has(agentId) || subject.running) return failed(busy)
-  const session = sessionOf(adapter, agentId, subject.record)
+  const session = subject.record?.session
   if (session === undefined && (subject.record === undefined || subject.record.rebuilt === true))
     return failed(`via has no record of ${agentId}'s ${adapter.name} session, so it can't forget it: delete it in ${adapter.name} itself.`)
   if (session && adapter.forget === undefined)

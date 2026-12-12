@@ -55,7 +55,6 @@ test('a new process reads the record another process wrote, with its latest chan
     harness: 'codex',
     handback: true,
     mode: 'auto',
-    sessionStored: true,
     report: 'done',
     handedBack: true,
   })
