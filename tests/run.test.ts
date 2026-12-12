@@ -357,7 +357,7 @@ test('a spawn keeps its harness in the store, and parallel spawns keep each othe
   await Promise.all([spawn('one'), spawn('two')])
   expect(store.record('a1')).toMatchObject({ harness: 'pi', handback: false })
   expect(store.record('a2')).toMatchObject({ harness: 'pi', handback: false })
-  expect([...(store.held.get('agent-ids') as string[])].sort()).toEqual(['a1', 'a2'])
+  expect(store.held.has('agent-ids')).toBe(false)
 })
 
 test("a step from an agent the old process spawned is still via's, not passed to Claude", async ($, on) => {

@@ -11,7 +11,6 @@ type TestDollar = Parameters<TestBody>[0]
 
 function stored(on: TestOn, records: Record<string, Seeded>) {
   const store = agentStore(on, records)
-  store.held.set('agent-ids', Object.keys(records))
   const seeds = Object.entries(records)
   on('agent.list', () => ({
     value: seeds.flatMap(([id, seed], index) =>
@@ -132,7 +131,6 @@ test('a running pi agent is listed as running, and is not offered for opening un
   const spawns: Spawn[] = []
   const store = hang(on, spawns)
   store.seed('a1', { harness: 'pi', cwd: '/w', description: 'long job' })
-  store.held.set('agent-ids', ['a1'])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
   await clock.settle()
@@ -171,7 +169,7 @@ test("forget, once the person says yes, has the relay delete the OpenCode sessio
     },
   ])
   expect(store.held.get('agent:o1')).toEqual({ forgotten: true })
-  expect(store.held.get('agent-ids')).toEqual(['c1'])
+  expect(store.held.has('agent-ids')).toBe(false)
   expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
 })
 
@@ -414,11 +412,10 @@ test(
 
 test("list shows this session's via agents and none the store alone holds", async ($, on) => {
   mock.env(on, ENV)
-  const store = agentStore(on, {
+  agentStore(on, {
     x9: { harness: 'codex', session: 'xs-1', cwd: '/w', description: 'old' },
     c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
   })
-  store.held.set('agent-ids', ['x9'])
   on('agent.list', () => ({
     value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
   }))
@@ -428,11 +425,10 @@ test("list shows this session's via agents and none the store alone holds", asyn
 
 test('the folder in the open command is the folder via recorded, falling back to Claude Code', async ($, on) => {
   mock.env(on, ENV)
-  const store = agentStore(on, {
+  agentStore(on, {
     c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
     c2: { harness: 'codex', session: 'cs-2', description: 'other' },
   })
-  store.held.set('agent-ids', ['c1', 'c2'])
   on('agent.list', () => ({
     value: [
       agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/wt/a', startTime: 1, taskStatus: 'completed' }),

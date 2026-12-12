@@ -22,16 +22,27 @@ function memory() {
   return { held, $: $ as unknown as Engine, logged }
 }
 
-test('the store keeps the newest 50 agents, oldest dropped first', async () => {
+test('the store keeps the newest 50 agents by its own keys, with no index', async () => {
   const { held, $ } = memory()
   const w: Records = { records: new Map() }
   for (let i = 0; i < 51; i += 1) void createRecord(w, $, `a${i}`, { harness: 'pi', handback: false, mode: 'default' })
   await w.writing
-  const ids = held.get('agent-ids') as string[]
-  expect(ids).toHaveLength(50)
-  expect(ids[0]).toBe('a1')
+  const agentKeys = [...held.keys()].filter((key) => key.startsWith('agent:'))
+  expect(held.has('agent-ids')).toBe(false)
+  expect(agentKeys).toHaveLength(50)
   expect(held.has('agent:a0')).toBe(false)
   expect(held.has('agent:a50')).toBe(true)
+})
+
+test('an agent created again moves to the newest place, so the next spawn does not evict it', async () => {
+  const { held, $ } = memory()
+  const w: Records = { records: new Map() }
+  for (let i = 0; i < 50; i += 1) void createRecord(w, $, `a${i}`, { harness: 'pi', handback: false, mode: 'default' })
+  void createRecord(w, $, 'a0', { harness: 'pi', handback: false, mode: 'default' })
+  void createRecord(w, $, 'a50', { harness: 'pi', handback: false, mode: 'default' })
+  await w.writing
+  expect(held.has('agent:a0')).toBe(true)
+  expect(held.has('agent:a1')).toBe(false)
 })
 
 test('a new process reads the record another process wrote, with its latest changes', async () => {
@@ -85,22 +96,25 @@ test('a long answer is stored by its end, so the store cannot fill; memory keeps
   expect(w.records.get('a1')?.report).toBe(answer)
 })
 
-test("0.8's roster is removed from the store", async () => {
+test('the first write removes the keys older versions kept', async () => {
   const { held, $ } = memory()
   held.set('agents', { a0: { harness: 'pi', handback: false } })
+  held.set('agent-ids', ['a0'])
+  held.set('forgotten-ids', ['a0'])
   const w: Records = { records: new Map() }
   await createRecord(w, $, 'a1', { harness: 'pi', handback: false, mode: 'default' })
   expect(held.has('agents')).toBe(false)
+  expect(held.has('agent-ids')).toBe(false)
+  expect(held.has('forgotten-ids')).toBe(false)
 })
 
-test('forgetting an agent leaves a forgotten mark under its key, and no forgotten-ids list', async () => {
+test('forgetting an agent leaves a forgotten mark under its key, and no index or forgotten-ids list', async () => {
   const { held, $ } = memory()
   const w: Records = { records: new Map([['a1', { harness: 'pi', handback: false, mode: 'default' }]]) }
   held.set('agent:a1', { harness: 'pi', handback: false, mode: 'default' })
-  held.set('agent-ids', ['a1'])
   await forgetRecord(w, $, 'a1')
   expect(w.records.has('a1')).toBe(false)
   expect(held.get('agent:a1')).toEqual({ forgotten: true })
-  expect(held.get('agent-ids')).toEqual([])
+  expect(held.has('agent-ids')).toBe(false)
   expect(held.has('forgotten-ids')).toBe(false)
 })

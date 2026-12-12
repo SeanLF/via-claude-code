@@ -271,6 +271,7 @@ export function agentStore(on: TestOn, records: Record<string, Partial<AgentReco
     held.delete(e.key)
     return { value: undefined }
   })
+  on('store.keys', () => ({ value: [...held.keys()] }))
   return {
     record: (id: string) => held.get(`agent:${id}`) as AgentRecord | undefined,
     seed: (id: string, record: Partial<AgentRecord>) => {

@@ -25,7 +25,6 @@ export type Records = {
   cleared?: true
 }
 
-const INDEX = 'agent-ids'
 const KEPT = 50
 const REPORT_KEPT = 16_000
 const keyOf = (agentId: string) => `agent:${agentId}`
@@ -96,12 +95,13 @@ export function createRecord(world: Records, $: Store, agentId: string, record: 
     if (!world.cleared) {
       world.cleared = true
       await $.store.delete('agents').catch(() => undefined)
+      await $.store.delete('agent-ids').catch(() => undefined)
+      await $.store.delete('forgotten-ids').catch(() => undefined)
     }
-    const listed = await $.store.get(INDEX)
-    const ids = [...(Array.isArray(listed) ? listed.filter((id): id is string => typeof id === 'string' && id !== agentId) : []), agentId]
-    for (const old of ids.splice(0, Math.max(0, ids.length - KEPT))) await $.store.delete(keyOf(old)).catch(() => undefined)
+    await $.store.delete(keyOf(agentId)).catch(() => undefined)
     await $.store.set(keyOf(agentId), stored(record))
-    await $.store.set(INDEX, ids)
+    const kept = (await $.store.keys()).filter((key) => key.startsWith('agent:'))
+    for (const old of kept.splice(0, Math.max(0, kept.length - KEPT))) await $.store.delete(old).catch(() => undefined)
   })
 }
 
@@ -129,12 +129,6 @@ export async function freshRecord(world: Records, $: Store, agentId: string): Pr
 export function forgetRecord(world: Records, $: Store, agentId: string): Promise<void> {
   world.records.delete(agentId)
   const done = (world.writing ?? Promise.resolve()).then(async () => {
-    const listed = await $.store.get(INDEX)
-    if (Array.isArray(listed))
-      await $.store.set(
-        INDEX,
-        listed.filter((id) => id !== agentId),
-      )
     await $.store.set(keyOf(agentId), { forgotten: true })
   })
   world.writing = done.catch(() => undefined)
