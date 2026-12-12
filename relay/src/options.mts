@@ -1,3 +1,4 @@
+import { env } from './env.mts'
 import type { Shell } from './relay.mts'
 
 type Fail = Shell['fail']
@@ -19,7 +20,7 @@ export const isReserved = (id: string, category: unknown): boolean => !TUNING.in
 
 export const envObject = (name: 'RELAY_CONFIG' | 'RELAY_OPTIONS', fail: Fail): Record<string, unknown> => {
   try {
-    return JSON.parse(process.env[name] || '{}') as Record<string, unknown>
+    return JSON.parse(env[name] || '{}') as Record<string, unknown>
   } catch {
     return fail(`${name} is not a JSON object`)
   }

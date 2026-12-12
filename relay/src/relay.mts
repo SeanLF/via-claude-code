@@ -4,16 +4,16 @@ import { dirname } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import type * as v2 from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type * as v1 from '@agentclientprotocol/sdk/unstable'
-import type { AskOption, InboxLine, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
+import type { AskOption, InboxLine, Policy, QuestionReply, RelayLine, RelayQuestion } from '../../hooks/harness/core/wire-relay.ts'
 import { connectV1 } from './client-v1.mts'
 import { connectV2 } from './client-v2.mts'
 import { descendants, flushStdout, warnClose, warnSurvivor } from './ending.mts'
+import { env } from './env.mts'
 import { attached } from './images.mts'
 import { inboxLine } from './inbox-line.mts'
 import { type Saver, savedUpdate } from './saved.mts'
 import { toolCallMemory } from './tool-calls.mts'
 
-type Policy = 'allow' | 'deny' | 'ask'
 type Answer = (optionId: string | null) => void
 export type AskedCall = {
   readonly sessionId?: string
@@ -51,7 +51,7 @@ export type Shell = {
 }
 export type Driver = (shell: Shell) => Promise<{ readonly stopReason: string | null; readonly failed?: boolean }>
 
-const tracePath = process.env.RELAY_TRACE
+const tracePath = env.RELAY_TRACE
 if (tracePath) {
   try {
     mkdirSync(dirname(tracePath), { recursive: true, mode: 0o700 })
@@ -98,11 +98,11 @@ const reason = (error: unknown) => {
 const dash = process.argv.indexOf('--')
 const [bin, ...args] = dash < 0 ? [] : process.argv.slice(dash + 1)
 if (bin === undefined) fail('usage: relay.mjs -- <agent command...>')
-const policy = (process.env.RELAY_POLICY ?? 'deny') as Policy
+const policy = (env.RELAY_POLICY ?? 'deny') as Policy
 if (!['allow', 'deny', 'ask'].includes(policy)) fail(`RELAY_POLICY must be allow, deny or ask, not ${policy}`)
 const cwd = process.cwd()
 
-const forget = process.env.RELAY_DELETE
+const forget = env.RELAY_DELETE
 const prompt = await new Promise<string>((resolve) => {
   if (forget) return resolve('')
   let text = ''
@@ -157,7 +157,7 @@ const asked = new Map<string, Answer>()
 let asks = 0
 const questions = new Map<string, (answer: QuestionReply) => void>()
 const CANCEL: QuestionReply = { action: 'cancel' }
-const files = process.env.RELAY_FILES
+const files = env.RELAY_FILES
 const saver: Saver = { files, run: RUN, reason, count: 0 }
 const closeQuestion = (id: string) => {
   const answerIt = questions.get(id)
@@ -231,7 +231,7 @@ const drainInbox = (inbox: string, handlers: Inbox, cursor: Cursor): void => {
 
 const listen = (handlers: Inbox) => {
   const cursor: Cursor = { offset: 0, lines: 0 }
-  const inbox = process.env.RELAY_INBOX
+  const inbox = env.RELAY_INBOX
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref()
 }
 
@@ -244,7 +244,7 @@ const dialogOf = (toolCallId: string | undefined, raw: { message?: unknown; meth
 
 const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<Picked> => {
   if (policy === 'allow') return choose(options, 'allow_once')
-  if (policy === 'deny' || !process.env.RELAY_INBOX) return choose(options, 'reject_once')
+  if (policy === 'deny' || !env.RELAY_INBOX) return choose(options, 'reject_once')
   const id = `${RUN}-${++asks}`
   const known = call.sessionId === undefined ? undefined : toolCalls.known(call.sessionId, call.toolCallId)
   const raw = (call.rawInput ?? known?.rawInput) as { command?: unknown; message?: unknown; method?: unknown } | undefined
@@ -267,7 +267,7 @@ const ask = (call: AskedCall, options: readonly AskOption[]): Picked | Promise<P
 }
 
 const elicit = (request: Elicitation, signal: AbortSignal): QuestionReply | Promise<QuestionReply> => {
-  if (!process.env.RELAY_INBOX) return CANCEL
+  if (!env.RELAY_INBOX) return CANCEL
   if (request.mode === 'url' && !web(request.url)) return CANCEL
   const id = `${RUN}-q${++asks}`
   out({ relay: 'question', id, ...question(request) })
@@ -278,7 +278,7 @@ const elicit = (request: Elicitation, signal: AbortSignal): QuestionReply | Prom
   })
 }
 
-const result = await (process.env.RELAY_ACP === '2' ? connectV2 : connectV1)({
+const result = await (env.RELAY_ACP === '2' ? connectV2 : connectV1)({
   input: Readable.toWeb(agent.stdout) as ReadableStream<Uint8Array>,
   output: Writable.toWeb(agent.stdin) as WritableStream<Uint8Array>,
   prompt,

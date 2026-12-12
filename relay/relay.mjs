@@ -10827,12 +10827,15 @@ var flushStdout = async () => {
   await new Promise((resolve) => process.stdout.write("", resolve));
 };
 
+// relay/src/env.mts
+var env = process.env;
+
 // relay/src/options.mts
 var TUNING = ["model_config", "speed"];
 var isReserved = (id, category) => !TUNING.includes(String(category)) || id === "mode" || id === "model";
 var envObject = (name, fail2) => {
   try {
-    return JSON.parse(process.env[name] || "{}");
+    return JSON.parse(env[name] || "{}");
   } catch {
     return fail2(`${name} is not a JSON object`);
   }
@@ -11218,7 +11221,7 @@ var configure = async (link, tuning, session) => {
   const { modeId, options, extra } = tuning;
   if (modeId) await applyMode(link, modeId);
   const tuned = { configOptions: session.opened.configOptions ?? [] };
-  const model = process.env.RELAY_MODEL;
+  const model = env.RELAY_MODEL;
   if (model) await sendOption(link, tuned, { configId: "model", value: model, forModel: "" });
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.id === "model"));
   await tune(surfaceOf(link, tuned, { forModel, first: session.first }), options, extra);
@@ -11226,7 +11229,7 @@ var configure = async (link, tuning, session) => {
   return tuned.configOptions;
 };
 var readTuning = (shell) => {
-  const modeId = process.env.RELAY_AGENT_MODE;
+  const modeId = env.RELAY_AGENT_MODE;
   const extra = envObject("RELAY_CONFIG", shell.fail);
   const options = envObject("RELAY_OPTIONS", shell.fail);
   return { modeId, options, extra };
@@ -11263,7 +11266,7 @@ var steerByPrompt = async (chat, text) => {
   }
 };
 var steer = (chat, text) => {
-  const done = (process.env.RELAY_STEER === "steering" ? steerByExtension(chat, text) : steerByPrompt(chat, text)).finally(
+  const done = (env.RELAY_STEER === "steering" ? steerByExtension(chat, text) : steerByPrompt(chat, text)).finally(
     () => chat.steering.delete(done)
   );
   chat.steering.add(done);
@@ -11271,7 +11274,7 @@ var steer = (chat, text) => {
 var listenForInbox = (chat) => {
   chat.run.shell.listen({
     steer: (text) => {
-      if (chat.run.turn.busy && chat.interrupt === void 0 && process.env.RELAY_STEER) steer(chat, text);
+      if (chat.run.turn.busy && chat.interrupt === void 0 && env.RELAY_STEER) steer(chat, text);
       else chat.queue.push(text);
     },
     interrupt: (text) => {
@@ -11322,7 +11325,7 @@ var converse = async (chat) => {
 var announce = async (link, resume, session) => {
   const { ctx, shell, sessionId } = link;
   shell.out({ relay: "session", sessionId, cwd: shell.cwd });
-  const title = process.env.RELAY_TITLE?.trim();
+  const title = env.RELAY_TITLE?.trim();
   const offered = session.init.agentCapabilities?.sessionCapabilities;
   if (!resume && title && offered?.title) await ctx.request(methods.agent.session.setTitle, { sessionId, title }).catch(() => {
   });
@@ -11353,7 +11356,7 @@ var drive = async (run) => {
     await forgetV1(run, init);
     return void 0;
   }
-  const resume = process.env.RELAY_SESSION;
+  const resume = env.RELAY_SESSION;
   const opened = await openSession(
     shell,
     resume,
@@ -15419,7 +15422,7 @@ var configure2 = async (link, tuning, opened) => {
   const { modeId, options, extra } = tuning;
   const tuned = { configOptions: opened.configOptions ?? [] };
   if (modeId) await applyMode2(link, tuned, modeId);
-  const model = process.env.RELAY_MODEL;
+  const model = env.RELAY_MODEL;
   if (model) await sendOption2(link, tuned, { configId: "model", value: model, forModel: "" }, { type: "id", value: model });
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.configId === "model"));
   await tune(surfaceOf2(link, tuned, forModel), options, extra);
@@ -15427,7 +15430,7 @@ var configure2 = async (link, tuning, opened) => {
   return tuned.configOptions;
 };
 var readTuning2 = (shell) => {
-  const modeId = process.env.RELAY_AGENT_MODE;
+  const modeId = env.RELAY_AGENT_MODE;
   const extra = envObject("RELAY_CONFIG", shell.fail);
   const options = envObject("RELAY_OPTIONS", shell.fail);
   return { modeId, options, extra };
@@ -15632,7 +15635,7 @@ var asked = (request) => {
 var announce2 = async (link, resume, session) => {
   const { ctx, shell, id } = link;
   shell.out({ relay: "session", sessionId: id, cwd: shell.cwd });
-  const title = process.env.RELAY_TITLE?.trim();
+  const title = env.RELAY_TITLE?.trim();
   if (!resume && title && session.offered?.title)
     await ctx.request(methods2.agent.session.setTitle, { sessionId: id, title }).catch(() => {
     });
@@ -15664,7 +15667,7 @@ var drive2 = async (ctx, shell, st) => {
     await forgetV2(ctx, shell, offered);
     return void 0;
   }
-  const resume = process.env.RELAY_SESSION;
+  const resume = env.RELAY_SESSION;
   st.sessionId = resume;
   const opened = await openSession(
     shell,
@@ -15852,7 +15855,7 @@ ${toolCallId}`;
 };
 
 // relay/src/relay.mts
-var tracePath = process.env.RELAY_TRACE;
+var tracePath = env.RELAY_TRACE;
 if (tracePath) {
   try {
     mkdirSync2(dirname(tracePath), { recursive: true, mode: 448 });
@@ -15897,10 +15900,10 @@ var reason = (error2) => {
 var dash = process.argv.indexOf("--");
 var [bin, ...args] = dash < 0 ? [] : process.argv.slice(dash + 1);
 if (bin === void 0) fail("usage: relay.mjs -- <agent command...>");
-var policy = process.env.RELAY_POLICY ?? "deny";
+var policy = env.RELAY_POLICY ?? "deny";
 if (!["allow", "deny", "ask"].includes(policy)) fail(`RELAY_POLICY must be allow, deny or ask, not ${policy}`);
 var cwd = process.cwd();
-var forget = process.env.RELAY_DELETE;
+var forget = env.RELAY_DELETE;
 var prompt = await new Promise((resolve) => {
   if (forget) return resolve("");
   let text = "";
@@ -15955,7 +15958,7 @@ var asked2 = /* @__PURE__ */ new Map();
 var asks = 0;
 var questions = /* @__PURE__ */ new Map();
 var CANCEL = { action: "cancel" };
-var files = process.env.RELAY_FILES;
+var files = env.RELAY_FILES;
 var saver = { files, run: RUN, reason, count: 0 };
 var closeQuestion = (id) => {
   const answerIt = questions.get(id);
@@ -16024,7 +16027,7 @@ var drainInbox = (inbox, handlers, cursor) => {
 };
 var listen = (handlers) => {
   const cursor = { offset: 0, lines: 0 };
-  const inbox = process.env.RELAY_INBOX;
+  const inbox = env.RELAY_INBOX;
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref();
 };
 var dialogOf = (toolCallId, raw) => {
@@ -16035,7 +16038,7 @@ var dialogOf = (toolCallId, raw) => {
 };
 var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
-  if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
+  if (policy === "deny" || !env.RELAY_INBOX) return choose(options, "reject_once");
   const id = `${RUN}-${++asks}`;
   const known = call.sessionId === void 0 ? void 0 : toolCalls.known(call.sessionId, call.toolCallId);
   const raw = call.rawInput ?? known?.rawInput;
@@ -16053,7 +16056,7 @@ var ask = (call, options) => {
   );
 };
 var elicit = (request, signal) => {
-  if (!process.env.RELAY_INBOX) return CANCEL;
+  if (!env.RELAY_INBOX) return CANCEL;
   if (request.mode === "url" && !web(request.url)) return CANCEL;
   const id = `${RUN}-q${++asks}`;
   out({ relay: "question", id, ...question(request) });
@@ -16063,7 +16066,7 @@ var elicit = (request, signal) => {
     else signal.addEventListener("abort", () => closeQuestion(id), { once: true });
   });
 };
-var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
+var result = await (env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   input: Readable.toWeb(agent.stdout),
   output: Writable.toWeb(agent.stdin),
   prompt,

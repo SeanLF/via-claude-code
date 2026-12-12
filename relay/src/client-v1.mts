@@ -1,5 +1,6 @@
 import * as acp from '@agentclientprotocol/sdk/unstable'
 import { closeOutcome } from './ending.mts'
+import { env } from './env.mts'
 import {
   checkSelect,
   currentModel,
@@ -109,7 +110,7 @@ const configure = async (link: Link, tuning: Tuning, session: { opened: Opened; 
   const { modeId, options, extra } = tuning
   if (modeId) await applyMode(link, modeId)
   const tuned: Tuned = { configOptions: session.opened.configOptions ?? [] }
-  const model = process.env.RELAY_MODEL
+  const model = env.RELAY_MODEL
   if (model) await sendOption(link, tuned, { configId: 'model', value: model, forModel: '' })
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.id === 'model'))
   await tune(surfaceOf(link, tuned, { forModel, first: session.first }), options, extra)
@@ -118,7 +119,7 @@ const configure = async (link: Link, tuning: Tuning, session: { opened: Opened; 
 }
 
 const readTuning = (shell: Shell): Tuning => {
-  const modeId = process.env.RELAY_AGENT_MODE
+  const modeId = env.RELAY_AGENT_MODE
   const extra = envObject('RELAY_CONFIG', shell.fail)
   const options = envObject('RELAY_OPTIONS', shell.fail)
   return { modeId, options, extra }
@@ -164,8 +165,8 @@ const steerByPrompt = async (chat: Chat, text: string): Promise<void> => {
 }
 
 const steer = (chat: Chat, text: string): void => {
-  const done: Promise<void> = (process.env.RELAY_STEER === 'steering' ? steerByExtension(chat, text) : steerByPrompt(chat, text)).finally(
-    () => chat.steering.delete(done),
+  const done: Promise<void> = (env.RELAY_STEER === 'steering' ? steerByExtension(chat, text) : steerByPrompt(chat, text)).finally(() =>
+    chat.steering.delete(done),
   )
   chat.steering.add(done)
 }
@@ -173,7 +174,7 @@ const steer = (chat: Chat, text: string): void => {
 const listenForInbox = (chat: Chat): void => {
   chat.run.shell.listen({
     steer: (text) => {
-      if (chat.run.turn.busy && chat.interrupt === undefined && process.env.RELAY_STEER) steer(chat, text)
+      if (chat.run.turn.busy && chat.interrupt === undefined && env.RELAY_STEER) steer(chat, text)
       else chat.queue.push(text)
     },
     interrupt: (text) => {
@@ -237,7 +238,7 @@ const announce = async (
 ) => {
   const { ctx, shell, sessionId } = link
   shell.out({ relay: 'session', sessionId, cwd: shell.cwd })
-  const title = process.env.RELAY_TITLE?.trim()
+  const title = env.RELAY_TITLE?.trim()
   const offered = session.init.agentCapabilities?.sessionCapabilities as { title?: unknown } | undefined
   if (!resume && title && offered?.title) await ctx.request(acp.methods.agent.session.setTitle, { sessionId, title }).catch(() => {})
   const model = currentModel(session.configOptions.find((o) => o.id === 'model'))
@@ -267,7 +268,7 @@ const drive = async (run: Run): Promise<acp.PromptResponse | undefined> => {
     await forgetV1(run, init)
     return undefined
   }
-  const resume = process.env.RELAY_SESSION
+  const resume = env.RELAY_SESSION
   const opened = await openSession(
     shell,
     resume,

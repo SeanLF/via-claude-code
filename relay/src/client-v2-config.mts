@@ -1,5 +1,6 @@
 import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import type { Link } from './client-v2-state.mts'
+import { env } from './env.mts'
 import { checkSelect, envObject, isReserved, modelSuffix, noOption, refusedOption, type Surface, tune, type Wanted } from './options.mts'
 import type { Shell } from './relay.mts'
 
@@ -64,7 +65,7 @@ export const configure = async (
   const { modeId, options, extra } = tuning
   const tuned: Tuned = { configOptions: opened.configOptions ?? [] }
   if (modeId) await applyMode(link, tuned, modeId)
-  const model = process.env.RELAY_MODEL
+  const model = env.RELAY_MODEL
   if (model) await sendOption(link, tuned, { configId: 'model', value: model, forModel: '' }, { type: 'id', value: model })
   const forModel = modelSuffix(tuned.configOptions.find((o) => o.configId === 'model'))
   await tune(surfaceOf(link, tuned, forModel), options, extra)
@@ -73,7 +74,7 @@ export const configure = async (
 }
 
 export const readTuning = (shell: Shell): Tuning => {
-  const modeId = process.env.RELAY_AGENT_MODE
+  const modeId = env.RELAY_AGENT_MODE
   const extra = envObject('RELAY_CONFIG', shell.fail)
   const options = envObject('RELAY_OPTIONS', shell.fail)
   return { modeId, options, extra }

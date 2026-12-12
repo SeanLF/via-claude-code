@@ -1,6 +1,7 @@
 import type { EngineInterface, ProcessSpawnRequest, TurnStepChunk } from 'claude-code'
 import type { Choice } from '../../types'
 import type { Adapter, Mode } from '../harness/adapter'
+import type { RelayEnv } from '../harness/core/wire-relay'
 import { nearestModels } from '../harness/prompt'
 import { closeChildren, route } from '../nested/core/children'
 import type { Inbox } from '../questions/steer'
@@ -41,12 +42,15 @@ async function relayed(
   if (request.argv[1] !== `${$.plugin.root}/relay/relay.mjs`) return request
   const title = world.records.get(agentId)?.description
   const data = (await $.env.get('VIA_TRACE')) === '1' ? await dataDir($) : undefined
+  const extra = {
+    ...(title ? { RELAY_TITLE: title } : {}),
+    ...(data ? { RELAY_TRACE: `${data}/traces/${agentId}-${await $.clock.now()}.jsonl` } : {}),
+  } satisfies RelayEnv
   return {
     ...request,
     env: {
       ...request.env,
-      ...(title ? { RELAY_TITLE: title } : {}),
-      ...(data ? { RELAY_TRACE: `${data}/traces/${agentId}-${await $.clock.now()}.jsonl` } : {}),
+      ...extra,
     },
   }
 }

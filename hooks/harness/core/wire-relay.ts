@@ -1,3 +1,21 @@
+export type Policy = 'allow' | 'deny' | 'ask'
+
+export type RelayEnv = {
+  readonly RELAY_POLICY?: Policy
+  readonly RELAY_ACP?: '2'
+  readonly RELAY_INBOX?: string
+  readonly RELAY_STEER?: 'steering' | 'prompt'
+  readonly RELAY_FILES?: string
+  readonly RELAY_SESSION?: string
+  readonly RELAY_MODEL?: string
+  readonly RELAY_AGENT_MODE?: string
+  readonly RELAY_CONFIG?: string
+  readonly RELAY_OPTIONS?: string
+  readonly RELAY_DELETE?: string
+  readonly RELAY_TITLE?: string
+  readonly RELAY_TRACE?: string
+}
+
 export type AskOptionRead = 'optionId' | 'name' | 'kind'
 
 export type AskOption = { readonly [F in AskOptionRead]: string }

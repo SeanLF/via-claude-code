@@ -1,7 +1,8 @@
 import type { ProcessSpawnRequest } from 'claude-code'
 import type { Mode } from './core/norm'
+import type { Policy, RelayEnv } from './core/wire-relay'
 
-export type Policy = 'allow' | 'deny' | 'ask'
+export type { Policy }
 
 const relayArgv = (root: string, agent: readonly string[]) => ['node', `${root}/relay/relay.mjs`, '--', ...agent]
 
@@ -16,7 +17,7 @@ function relayEnv(config: {
   policy: Policy
   config?: Record<string, string>
   options?: Readonly<Record<string, string>>
-}) {
+}): RelayEnv {
   return {
     RELAY_POLICY: config.policy,
     ...(config.acp === 2 ? { RELAY_ACP: '2' } : {}),
@@ -75,7 +76,10 @@ export function acpForget(
   spec: AcpSpec,
   config: { root: string; session: string; command?: readonly string[] },
 ): { argv: readonly string[]; env: Record<string, string> } {
-  return { argv: relayArgv(config.root, config.command ?? spec.command), env: { RELAY_DELETE: config.session, ...(spec.env ?? {}) } }
+  return {
+    argv: relayArgv(config.root, config.command ?? spec.command),
+    env: { ...({ RELAY_DELETE: config.session } satisfies RelayEnv), ...(spec.env ?? {}) },
+  }
 }
 
 export function acpStart(spec: AcpSpec, run: AcpRun): ProcessSpawnRequest {

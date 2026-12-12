@@ -4,6 +4,7 @@ import { configure, readTuning } from './client-v2-config.mts'
 import { cancelling, type Link, newState, onUpdate, type State, watchedStream } from './client-v2-state.mts'
 import { checkSettled, listenForInbox, send } from './client-v2-turns.mts'
 import { closeOutcome } from './ending.mts'
+import { env } from './env.mts'
 import { currentModel } from './options.mts'
 import type { AskedCall, Driver, Shell } from './relay.mts'
 import { forgetSession, openSession, pause } from './session.mts'
@@ -36,7 +37,7 @@ const announce = async (
 ) => {
   const { ctx, shell, id } = link
   shell.out({ relay: 'session', sessionId: id, cwd: shell.cwd })
-  const title = process.env.RELAY_TITLE?.trim()
+  const title = env.RELAY_TITLE?.trim()
   if (!resume && title && session.offered?.title)
     await ctx.request(acp.methods.agent.session.setTitle, { sessionId: id, title }).catch(() => {})
   const model = currentModel(session.configOptions.find((o) => o.configId === 'model'))
@@ -70,7 +71,7 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
     await forgetV2(ctx, shell, offered)
     return undefined
   }
-  const resume = process.env.RELAY_SESSION
+  const resume = env.RELAY_SESSION
   st.sessionId = resume
   const opened = await openSession(
     shell,
