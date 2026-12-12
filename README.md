@@ -2,7 +2,7 @@
 
 # via
 
-Keep Claude Code as the lead and hand the work to Codex, Gemini (Antigravity), OpenCode, Muse or pi, as native Claude Code subagents on your own login. Their steps cost no Claude tokens, and only their answer comes back into Claude's context. You can follow up or steer them like any other subagent.
+Keep Claude Code as the lead and send each piece of work to the harness, model and effort that fits it: Codex, Gemini (Antigravity), OpenCode, Muse or pi, as native Claude Code subagents on your own login, in your Claude Code permission mode. Only their answer comes back into Claude's context. You can follow up or steer them like any other subagent.
 
 I wanted to keep Claude Code as my main tool but use my other subscriptions instead of paying for more Claude tokens. I was tired of Claude running `codex` from Bash with no way to see what it was doing. Everything else I found either swapped Claude's model or read another terminal's screen, which wastes tokens. ACP turned out to be the right way to talk to the other CLIs, so via makes them real Claude Code subagents.
 
@@ -91,7 +91,7 @@ Claude has one tool for `via`'s 50 most recent agents, across sessions and proje
 
 ## Harnesses
 
-Each loads its own user config and instructions files (agy reads your global `AGENTS.md`).
+Each loads its own user config and instructions files (agy reads your global `AGENTS.md`). A harness writes files with its own tools, so Claude Code's rewind doesn't undo its edits: use git for those.
 
 - `codex`: an interrupted command keeps running until the run ends. A subagent's task shows as its nested agent's prompt only with Codex's v1 subagent tools. Codex lets the model pick, and gpt-6-luna picks the v2 tools. These [send no task text](https://github.com/openai/codex/issues/61750), so the nested agent gets its title instead.
 - `agy`: commands run in Antigravity's sandbox, away from credentials such as `~/.kube`, except in bypass mode; its own file edits, and commands that write outside the project, are not held back by it. A command that runs past 10 seconds goes to the background, and agy waits for it before it answers; if it ends its turn first, the answer names the command. The Agent tool's `effort` parameter sets its thought level.

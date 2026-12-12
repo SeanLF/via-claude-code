@@ -10,7 +10,7 @@
     {
       "name": "via",
       "source": "./",
-      "description": "Claude Code leads; Codex, Gemini (Antigravity), OpenCode and pi do the work as native subagents on your own login, saving Claude's tokens and context.",
+      "description": "Claude Code leads; Codex, Gemini (Antigravity), OpenCode, Muse and pi do the work as native subagents on your own login, each on the model and effort you pick.",
       "category": "development",
       "keywords": [
         "codex",
