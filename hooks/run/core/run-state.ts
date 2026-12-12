@@ -10,6 +10,7 @@ export type RunState = {
   latest: string | undefined
   answeredBy: string
   readonly notices: string[]
+  cut?: true
   error: string
   lost: boolean
   steered: number
@@ -63,7 +64,9 @@ type EventOf<K extends Norm['k']> = K extends 'text' | 'thinking' | 'tool' ? Spo
 type Handler<K extends Norm['k']> = (state: RunState, ports: RunPorts, event: EventOf<K>) => Out
 type Handlers = { [K in Norm['k']]: Handler<K> }
 
-const onMessage: Handler<'message'> = (state) => {
+const onMessage: Handler<'message'> = (state, ports) => {
+  if (state.cut) state.notices.push(`${ports.name} was interrupted: what it said before is in its view, not here.`)
+  state.cut = undefined
   state.writer.message()
   return []
 }
@@ -92,6 +95,7 @@ const onSteered: Handler<'steered'> = (state) => {
 
 const onInterrupted: Handler<'interrupted'> = (state, ports) => {
   ports.interrupted()
+  if (state.writer.report.trim() !== '') state.cut = true
   return closeOpen(state, 'interrupted')
 }
 

@@ -62,6 +62,7 @@ const CAPTURED = [
   }),
   { relay: 'done', stopReason: 'end_turn' },
 ]
+const CUT = 'codex was interrupted: what it said before is in its view, not here.'
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
 const PIN = '9.4.2'
 const LOCK = JSON.stringify({ packages: { 'node_modules/@agentclientprotocol/codex-acp': { version: PIN } } })
@@ -253,12 +254,12 @@ test('a codex agent runs codex-acp behind the relay, with its prompt on stdin', 
   })
 })
 
-test('only the last message is the answer, signed with the model the session runs on, and usage is its context', async ($, on) => {
+test('only the last message is the answer, a line says text was cut off by the interrupt, and usage is its context', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { chunks, result } = await runTurn($)
-  expect(result.answer).toBe('REDIRECTED\n\n— answered by codex, gpt-6.1-sol')
+  expect(result.answer).toBe(`REDIRECTED\n\n${CUT}\n\n— answered by codex, gpt-6.1-sol`)
   expect(result.usage).toEqual({
     model: 'gpt-6.1-sol',
     input_tokens: 22219,
@@ -286,7 +287,7 @@ test('a warning codex sends as a notice follows the answer, apart from it, never
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await runTurn($)
   expect(result.answer).toBe(
-    'REDIRECTED\n\nWarning: This session was recorded with model `gpt-6-luna` but is resuming with `gpt-6.1-sol`.\n\n— answered by codex, gpt-6.1-sol',
+    `REDIRECTED\n\nWarning: This session was recorded with model \`gpt-6-luna\` but is resuming with \`gpt-6.1-sol\`.\n${CUT}\n\n— answered by codex, gpt-6.1-sol`,
   )
 })
 
@@ -309,6 +310,16 @@ const stopped = (e: (typeof CAPTURED)[number], stopReason: string) =>
   'update' in e ? { ...e, update: { ...e.update, stopReason } } : { ...e, stopReason }
 const stoppedWith = (stopReason: string) => CAPTURED.map((e, i) => (i >= CAPTURED.length - 2 ? stopped(e, stopReason) : e))
 
+test('an interrupt whose next turn says nothing keeps the text before it as the answer, and says so', async ($, on) => {
+  const silent = CAPTURED.filter((e) => !JSON.stringify(e).includes('"messageId":"msg_b"'))
+  arrange(on, [], { stdout: lines(silent) })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const { result } = await runTurn($)
+  expect(result.answer).toBe(
+    'I’ll wait 33 seconds.\n\ncodex was interrupted: the answer above is what it said before.\n\n— answered by codex, gpt-6.1-sol',
+  )
+})
+
 const STOPPED: Record<string, string> = {
   refusal: "codex did not finish: it refused this request, and its next turn won't include this message.",
   max_tokens: 'codex did not finish: its reply reached the output token limit.',
@@ -319,7 +330,7 @@ for (const [stopReason, said] of Object.entries(STOPPED))
     arrange(on, [], { stdout: lines(stoppedWith(stopReason)) })
     await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
     const { chunks, result } = await runTurn($)
-    expect(result.answer).toBe(`REDIRECTED\n\n${said}`)
+    expect(result.answer).toBe(`REDIRECTED\n\n${CUT}\n\n${said}`)
     expect(result.usage).toBeNull()
     expect(chunks.some((c) => c.kind === 'text' && c.text.includes('answered by'))).toBe(false)
   })
@@ -330,7 +341,7 @@ test('a refused prompt that a later prompt answers is signed: the last prompt is
   })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await runTurn($)
-  expect(result.answer).toBe('REDIRECTED\n\n— answered by codex, gpt-6.1-sol')
+  expect(result.answer).toBe(`REDIRECTED\n\n${CUT}\n\n— answered by codex, gpt-6.1-sol`)
 })
 
 test('an interrupt the relay already ran is neither rerun nor named as undelivered', async ($, on) => {
@@ -359,7 +370,7 @@ test('an interrupt the relay already ran is neither rerun nor named as undeliver
   sent()
   const { result, calls } = await pending
   expect(spawns).toHaveLength(1)
-  expect(result.answer).toBe('REDIRECTED\n\n— answered by codex, gpt-6.1-sol')
+  expect(result.answer).toBe(`REDIRECTED\n\n${CUT}\n\n— answered by codex, gpt-6.1-sol`)
   expect(result.answer).not.toContain('Not delivered')
   expect(calls).toEqual([{ result: 'interrupted', isError: true }])
 })
@@ -371,7 +382,7 @@ test('what the session says while it reopens after an interrupt is not part of t
   arrange(on, spawns, { stdout: lines(reopened) })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { chunks, result } = await runTurn($)
-  expect(result.answer).toBe('REDIRECTED\n\n— answered by codex, gpt-6.1-sol')
+  expect(result.answer).toBe(`REDIRECTED\n\n${CUT}\n\n— answered by codex, gpt-6.1-sol`)
   expect(chunks.some((c) => c.kind === 'text' && c.text.includes('Warning'))).toBe(false)
 })
 

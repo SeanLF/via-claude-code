@@ -169,6 +169,7 @@ async function* conclude(host: EngineHost, loop: Loop): AsyncGenerator<Chunk, Ru
       next: [...host.steersLeft(state.steered), interrupt].join('\n\n'),
     }
   }
+  if (state.cut) state.notices.push(`${host.name} was interrupted: the answer above is what it said before.`)
   const done = finish({
     name: host.name,
     notices: state.notices,
