@@ -16,6 +16,7 @@ export type World = Steps<Handed> &
     defaultModel: string
     latest: ReadonlySet<string>
     timeoutMinutes: number
+    raiseContextWindow: boolean
     turns: Map<string, Turn>
     starting: string[]
     others: Set<string>

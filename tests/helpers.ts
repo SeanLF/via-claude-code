@@ -229,6 +229,7 @@ export function testWorld(given: Partial<World> = {}): World {
     defaultModel: '',
     latest: new Set(),
     timeoutMinutes: 30,
+    raiseContextWindow: false,
     turns: new Map(),
     starting: [],
     records: new Map(),

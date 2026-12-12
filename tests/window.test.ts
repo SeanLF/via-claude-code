@@ -19,14 +19,24 @@ function walk(): Model[] {
   return order
 }
 
-type Engine = { env: () => string | undefined; model: () => string; settle: () => void; writes: (string | undefined)[] }
+type Engine = {
+  env: () => string | undefined
+  model: () => string
+  settle: () => void
+  reads: string[]
+  writes: (string | undefined)[]
+}
 
 function engine(on: On, person: string | undefined, unreadable: boolean, stale: boolean, first: Model): Engine {
   let env = person
   let model: string = first
   let measured: string = first
   const writes: (string | undefined)[] = []
-  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS' ? env : undefined }))
+  const reads: string[] = []
+  on('env.get', (_, e) => {
+    if (e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS') reads.push(e.name)
+    return { value: e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS' ? env : undefined }
+  })
   on('env.set', (_, e) => {
     if (e.name === 'CLAUDE_CODE_MAX_CONTEXT_TOKENS') {
       writes.push(e.value)
@@ -52,6 +62,7 @@ function engine(on: On, person: string | undefined, unreadable: boolean, stale: 
     settle: () => {
       measured = model
     },
+    reads,
     writes,
   }
 }
@@ -83,21 +94,51 @@ for (const person of [undefined, '300000']) {
       for (const first of MODELS) {
         const who = person === undefined ? 'no window of the person' : "the person's window"
         const usage = `${unreadable ? ', its window unreadable' : ''}${stale ? ', its window read late on a switch' : ''}`
-        test(`from ${first}, with ${who}${usage}, through every model switch and the turn after it: the main window never moves, and harness agents get the raised window whenever that leaves it alone`, async ($, on) => {
-          const e = engine(on, person, unreadable, stale, first)
-          await $.session.start({ cwd: '/', surface: null, isInteractive: false })
-          holds(e, person, unreadable)
-          let turn = 0
-          for (const to of walk()) {
-            await $.classic.PostModelSwitch({ ...SWITCH, from_model: e.model(), to_model: to })
-            if (!stale) holds(e, person, unreadable)
-            e.settle()
-            turn += 1
-            await $.turn.start({ turnId: `t${turn}`, text: 'go' })
+        test(
+          `from ${first}, with ${who}${usage}, through every model switch and the turn after it: the main window never moves, and harness agents get the raised window whenever that leaves it alone`,
+          { options: { raiseContextWindow: true } },
+          async ($, on) => {
+            const e = engine(on, person, unreadable, stale, first)
+            await $.session.start({ cwd: '/', surface: null, isInteractive: false })
             holds(e, person, unreadable)
-          }
-        })
+            let turn = 0
+            for (const to of walk()) {
+              await $.classic.PostModelSwitch({ ...SWITCH, from_model: e.model(), to_model: to })
+              if (!stale) holds(e, person, unreadable)
+              e.settle()
+              turn += 1
+              await $.turn.start({ turnId: `t${turn}`, text: 'go' })
+              holds(e, person, unreadable)
+            }
+          },
+        )
       }
     }
   }
 }
+
+async function offSession($: Parameters<TestBody>[0], on: On, initial: string | undefined) {
+  const e = engine(on, initial, false, false, 'claude-opus-5-5')
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const atStart = { reads: [...e.reads], writes: [...e.writes], env: e.env() }
+  await $.classic.PostModelSwitch({ ...SWITCH, from_model: e.model(), to_model: 'gpt-6.1-sol' })
+  await $.classic.PostModelSwitch({ ...SWITCH, from_model: e.model(), to_model: 'claude-opus-5-5' })
+  await $.turn.start({ turnId: 't1', text: 'go' })
+  return { e, atStart }
+}
+
+const ONE = ['CLAUDE_CODE_MAX_CONTEXT_TOKENS']
+const READ = [...ONE, ...ONE, ...ONE, ...ONE]
+for (const initial of [undefined, '300000']) {
+  test(`with raiseContextWindow off and CLAUDE_CODE_MAX_CONTEXT_TOKENS ${initial ?? 'unset'}, via reads it at session start, on each model switch and on each turn start, and never writes it, through a switch to a non-Claude model and back and a turn start`, async ($, on) => {
+    const { e, atStart } = await offSession($, on, initial)
+    expect(atStart).toEqual({ reads: ONE, writes: [], env: initial })
+    expect({ reads: e.reads, writes: e.writes, env: e.env() }).toEqual({ reads: READ, writes: [], env: initial })
+  })
+}
+
+test("with raiseContextWindow off, via's own leftover raise of 1000000000 is cleared once at session start, and later checks on a model switch or a turn start write nothing", async ($, on) => {
+  const { e, atStart } = await offSession($, on, RAISED)
+  expect(atStart).toEqual({ reads: ONE, writes: [undefined], env: undefined })
+  expect({ reads: e.reads, writes: e.writes, env: e.env() }).toEqual({ reads: READ, writes: [undefined], env: undefined })
+})

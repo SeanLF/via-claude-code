@@ -57,6 +57,12 @@
         "latest"
       ],
       "default": "pinned"
+    },
+    "raiseContextWindow": {
+      "type": "boolean",
+      "title": "Raise the context window for harness models",
+      "description": "Off (default): Claude Code sizes a harness model as it sizes any model it doesn't know, 1M tokens (200k with CLAUDE_CODE_DISABLE_1M_CONTEXT=1), and stops a via agent there. On: while the main model is a Claude model, via raises CLAUDE_CODE_MAX_CONTEXT_TOKENS for the session, which also resizes every other unknown model in it.",
+      "default": false
     }
   },
   "mcpServers": {

@@ -34,6 +34,10 @@ export async function sizeWindow($: Pick<EngineInterface, 'env' | 'session'>, ma
   if (window === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
 }
 
+export async function clearRaised($: Pick<EngineInterface, 'env'>): Promise<void> {
+  if ((await $.env.get('CLAUDE_CODE_MAX_CONTEXT_TOKENS')) === RAISED) await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS', undefined)
+}
+
 async function onPath($: Pick<EngineInterface, 'env' | 'fs'>, bin: string): Promise<boolean> {
   const path = (await $.env.get('PATH')) ?? ''
   const dirs = path.split(path.includes(';') ? ';' : ':').filter(Boolean)
@@ -73,10 +77,12 @@ export function onStarting(on: On, world: World): void {
   on('session.start', async ($, event, next) => {
     const started = await next(event)
     world.interactive = event.isInteractive
-    await $.session
-      .model()
-      .then((main) => sizeWindow($, main))
-      .catch(() => undefined)
+    if (world.raiseContextWindow)
+      await $.session
+        .model()
+        .then((main) => sizeWindow($, main))
+        .catch(() => undefined)
+    else await clearRaised($).catch(() => undefined)
     await $.tool
       .register({ ...AGENTS_SPEC, isDeferred: true })
       .catch((error: unknown) => $.ui.log(`via could not add its agents tool: ${String(error)}`))
@@ -125,7 +131,7 @@ export function onLifecycle(on: On, world: World): void {
 
   on('classic.PostModelSwitch', async ($, event, next) => {
     const done = await next(event)
-    await sizeWindow($, event.to_model).catch(() => undefined)
+    await (world.raiseContextWindow ? sizeWindow($, event.to_model) : clearRaised($)).catch(() => undefined)
     return done
   })
 

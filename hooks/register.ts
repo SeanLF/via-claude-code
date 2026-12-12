@@ -5,7 +5,7 @@ import { HARNESSES } from './harness/harnesses'
 import { isModel, promptOf } from './harness/prompt'
 import { woken } from './nested/core/children'
 import { steer, typed } from './questions/steer'
-import { onChecks, onLifecycle, onRender, onStarting, onTools, onTurnStep, sizeWindow } from './register-handlers'
+import { clearRaised, onChecks, onLifecycle, onRender, onStarting, onTools, onTurnStep, sizeWindow } from './register-handlers'
 import { CHILD_CALL } from './run/core/steps'
 import type { World } from './world'
 
@@ -170,10 +170,12 @@ function onAppend(on: On, world: World): void {
 function onTurnStart(on: On, world: World): void {
   on('turn.start', async ($, event, next) => {
     if (event.agentId === undefined) {
-      await $.session
-        .model()
-        .then((main) => sizeWindow($, main))
-        .catch(() => undefined)
+      if (world.raiseContextWindow)
+        await $.session
+          .model()
+          .then((main) => sizeWindow($, main))
+          .catch(() => undefined)
+      else await clearRaised($).catch(() => undefined)
     } else {
       const rest = woken(event.text, world.nested)
       if (rest === '') {
@@ -194,6 +196,7 @@ export const register: Register = (on, options) => {
     defaultModel: typeof options.defaultModel === 'string' ? options.defaultModel.trim() : '',
     latest: new Set(options.codexAcp === 'latest' ? ['codex'] : []),
     timeoutMinutes: typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : 30,
+    raiseContextWindow: options.raiseContextWindow === true,
     turns: new Map(),
     starting: [],
     records: new Map(),
