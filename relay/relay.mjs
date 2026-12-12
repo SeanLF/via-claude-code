@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync as mkdirSync2, readFileSync as re
 import { dirname } from "node:path";
 import { Readable, Writable } from "node:stream";
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
 var CANCEL_REQUEST_METHOD = "$/cancel_request";
 function treatSessionNotFoundAsSuccess(method, response, success) {
   if (method !== "session/close" && method !== "session/delete") {
@@ -962,7 +962,7 @@ function protocolErrorResponse(error2) {
   };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
 var DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 var MessageTooLargeError = class extends Error {
   maxMessageBytes;
@@ -1021,7 +1021,7 @@ var MessageBuffer = class {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
 var newline = 10;
 var carriageReturn = 13;
 var LineBuffer = class {
@@ -1108,7 +1108,7 @@ function stripCarriageReturn(line) {
   return line[line.byteLength - 1] === carriageReturn ? line.subarray(0, -1) : line;
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
 function failureAfterQueued() {
   let waiting;
   return {
@@ -1238,7 +1238,7 @@ function ndJsonStream(output, input, options = {}) {
   return { readable, writable };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
 var AGENT_METHODS = {
   initialize: "initialize",
   authenticate: "authenticate",
@@ -1263,7 +1263,8 @@ var AGENT_METHODS = {
   session_resume: "session/resume",
   session_close: "session/close",
   logout: "logout",
-  auth_status: "auth/status"
+  auth_status: "auth/status",
+  quota_status: "quota/status"
 };
 var CLIENT_METHODS = {
   session_request_permission: "session/request_permission",
@@ -1278,7 +1279,8 @@ var CLIENT_METHODS = {
   mcp_message: "mcp/message",
   elicitation_create: "elicitation/create",
   elicitation_complete: "elicitation/complete",
-  auth_status_update: "auth/status_update"
+  auth_status_update: "auth/status_update",
+  quota_status_update: "quota/status_update"
 };
 var PROTOCOL_METHODS = {
   cancel_request: "$/cancel_request"
@@ -7677,8 +7679,22 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
 var skippedItem = /* @__PURE__ */ Symbol("skippedItem");
+function parseNested(schema, value, context) {
+  const result2 = schema["~standard"].validate(value);
+  if (result2 instanceof Promise) {
+    result2.catch(() => {
+    });
+    return schema.parse(value);
+  }
+  if (!result2.issues)
+    return result2.value;
+  for (const issue2 of result2.issues) {
+    context.addIssue({ ...issue2, input: value });
+  }
+  return NEVER;
+}
 function defaultOnError(schema, fallback) {
   return schema.catch(fallback);
 }
@@ -7713,17 +7729,39 @@ function excludeKnownTags(schema, key, knownTags) {
     }
   });
 }
+function literalTag(option, key) {
+  if (option instanceof ZodIntersection) {
+    return literalTag(option.def.left, key) ?? literalTag(option.def.right, key);
+  }
+  if (option instanceof ZodObject) {
+    const field = option.shape[key];
+    if (field instanceof ZodLiteral)
+      return field.value;
+  }
+  return void 0;
+}
+function selectOptionsByTag(schema, key) {
+  if (!(schema instanceof ZodUnion))
+    return () => schema;
+  const { options } = schema;
+  const tags = options.map((option) => literalTag(option, key));
+  const optionsFor = (tag) => union(options.filter((_, index) => tags[index] === void 0 || tags[index] === tag));
+  const byTag = /* @__PURE__ */ new Map();
+  for (const tag of tags) {
+    if (tag !== void 0)
+      byTag.set(tag, optionsFor(tag));
+  }
+  const untagged = optionsFor(void 0);
+  return (tag) => tag === void 0 ? schema : byTag.get(tag) ?? untagged;
+}
 function preserveCustomPayload(schema, key, knownTags) {
+  const selectOptions2 = selectOptionsByTag(schema, key);
   return unknown().transform((value, context) => {
-    const result2 = schema.safeParse(value);
-    if (!result2.success) {
-      for (const issue2 of result2.error.issues) {
-        context.addIssue({ ...issue2, input: value });
-      }
-      return NEVER;
-    }
-    const output = result2.data;
     const tag = stringTag(value, key);
+    const parsed = parseNested(selectOptions2(tag), value, context);
+    if (parsed === NEVER)
+      return NEVER;
+    const output = parsed;
     if (tag !== void 0 && !knownTags.includes(tag)) {
       const raw = value;
       for (const [property, rawValue] of Object.entries(raw)) {
@@ -7778,14 +7816,7 @@ function forbidKeys(schema, keys) {
         return NEVER;
       }
     }
-    const result2 = schema.safeParse(value);
-    if (!result2.success) {
-      for (const issue2 of result2.error.issues) {
-        context.addIssue({ ...issue2, input: value });
-      }
-      return NEVER;
-    }
-    return result2.data;
+    return parseNested(schema, value, context);
   });
 }
 function untaggedFallback(schema, key, rule) {
@@ -7802,14 +7833,7 @@ function untaggedFallback(schema, key, rule) {
         return NEVER;
       }
     }
-    const result2 = schema.safeParse(value);
-    if (!result2.success) {
-      for (const issue2 of result2.error.issues) {
-        context.addIssue({ ...issue2, input: value });
-      }
-      return NEVER;
-    }
-    return result2.data;
+    return parseNested(schema, value, context);
   });
 }
 function requireCompanionKey(schema, key, companion) {
@@ -7848,18 +7872,11 @@ function exactlyOneByRequiredKeys(options, requiredKeys) {
       });
       return NEVER;
     }
-    const result2 = options[candidates[0]].safeParse(value);
-    if (!result2.success) {
-      for (const issue2 of result2.error.issues) {
-        context.addIssue({ ...issue2, input: value });
-      }
-      return NEVER;
-    }
-    return result2.data;
+    return parseNested(options[candidates[0]], value, context);
   });
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
 var zRequestId = union([wideInt(), string2()]).nullable();
 var zSessionId = string2();
 var zWriteTextFileRequest = object({
@@ -8321,6 +8338,9 @@ var zAgentAuthCapabilities = object({
 var zProvidersCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zQuotaCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zAgentCapabilities = object({
   loadSession: defaultOnError(boolean2().optional().default(false), () => false),
   promptCapabilities: defaultOnError(zPromptCapabilities.optional().default({
@@ -8344,6 +8364,7 @@ var zAgentCapabilities = object({
   sessionCapabilities: defaultOnError(zSessionCapabilities.optional().default({}), () => ({})),
   auth: defaultOnError(zAgentAuthCapabilities.optional().default({}), () => ({})),
   providers: defaultOnError(zProvidersCapabilities.nullish(), () => void 0),
+  quota: defaultOnError(zQuotaCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthMethodId = string2();
@@ -8464,6 +8485,45 @@ var zAuthAccount = object({
 var zAuthStatusResponse = object({
   state: zAuthState,
   accounts: defaultOnError(vecSkipError(zAuthAccount).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaPoolId = string2();
+var zQuotaPoolState = union([
+  literal("available"),
+  literal("exhausted"),
+  literal("unavailable"),
+  string2()
+]);
+var zQuotaMeterId = string2();
+var zQuotaMeterStatus = union([
+  literal("ok"),
+  literal("warning"),
+  literal("exceeded"),
+  string2()
+]);
+var zQuotaMeter = object({
+  meterId: zQuotaMeterId,
+  label: defaultOnError(string2().nullish(), () => void 0),
+  usedPercent: defaultOnError(number2().nullish(), () => void 0),
+  used: defaultOnError(number2().nullish(), () => void 0),
+  limit: defaultOnError(number2().nullish(), () => void 0),
+  remaining: defaultOnError(number2().nullish(), () => void 0),
+  unit: defaultOnError(string2().nullish(), () => void 0),
+  window: defaultOnError(string2().nullish(), () => void 0),
+  resetsAt: defaultOnError(iso_exports.datetime({ offset: true }).nullish(), () => void 0),
+  status: defaultOnError(zQuotaMeterStatus.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaPool = object({
+  poolId: zQuotaPoolId,
+  label: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  state: defaultOnError(zQuotaPoolState.nullish(), () => void 0),
+  meters: requiredDefaultOnError(vecSkipError(zQuotaMeter), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaStatusResponse = object({
+  pools: requiredDefaultOnError(vecSkipError(zQuotaPool), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionModeId = string2();
@@ -8630,6 +8690,7 @@ var zErrorCode = union([
   literal(-32800),
   literal(-32e3),
   literal(-32002),
+  literal(-32003),
   int().min(-2147483648, {
     error: "Invalid value: Expected int32 to be >= -2147483648"
   }).max(2147483647, {
@@ -8652,6 +8713,7 @@ var zAgentResponse = union([
       zDisableProviderResponse,
       zLogoutResponse,
       zAuthStatusResponse,
+      zQuotaStatusResponse,
       zNewSessionResponse,
       zLoadSessionResponse,
       zListSessionsResponse,
@@ -9074,6 +9136,10 @@ var zAuthStatusUpdateNotification = object({
   accounts: defaultOnError(vecSkipError(zAuthAccount).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zQuotaStatusUpdateNotification = object({
+  pools: requiredDefaultOnError(vecSkipError(zQuotaPool), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zExtNotification = unknown();
 var zAgentNotification = object({
   method: string2(),
@@ -9081,6 +9147,7 @@ var zAgentNotification = object({
     zSessionNotification,
     zCompleteElicitationNotification,
     zAuthStatusUpdateNotification,
+    zQuotaStatusUpdateNotification,
     zExtNotification
   ]).nullish()
 });
@@ -9189,6 +9256,9 @@ var zLogoutRequest = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthStatusRequest = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaStatusRequest = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zHttpHeader = object({
@@ -9367,6 +9437,7 @@ var zClientRequest = object({
     zDisableProviderRequest,
     zLogoutRequest,
     zAuthStatusRequest,
+    zQuotaStatusRequest,
     zNewSessionRequest,
     zLoadSessionRequest,
     zListSessionsRequest,
@@ -9557,7 +9628,7 @@ var zProxyNotification = object({
   params: zProxySuccessorNotification.nullish()
 });
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
 function parseParams(parser, params) {
   if (!parser) {
     return params;
@@ -9566,6 +9637,24 @@ function parseParams(parser, params) {
     return parser(params);
   }
   return parser.parse(params);
+}
+function sharedParamsParser(parser) {
+  const results = /* @__PURE__ */ new WeakMap();
+  return {
+    /** Parses the params and shares the result with `parse`. */
+    parseAndShare(params) {
+      const result2 = parser.parse(params);
+      results.set(params, result2);
+      return result2;
+    },
+    /**
+     * Returns the result shared for the params, or parses them when there is
+     * none.
+     */
+    parse(params) {
+      return results.get(params) ?? parser.parse(params);
+    }
+  };
 }
 function registerAppRequest(builder, spec, context, handler, serializeResponse, lifecycle) {
   const handle = async (params, responder, cx, method) => {
@@ -9607,10 +9696,10 @@ function registerAppNotification(builder, spec, context, handler) {
   }
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
 var connectionContextOf = /* @__PURE__ */ Symbol("connectionContextOf");
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
 var initializedConnections = /* @__PURE__ */ new WeakSet();
 function agentInitializationGate(enabled) {
   return {
@@ -10118,7 +10207,8 @@ var agentRequestSpecs = {
   unstable_setProvider: requestSpec(AGENT_METHODS.providers_set, zSetProviderRequest, emptyObjectResponse),
   unstable_disableProvider: requestSpec(AGENT_METHODS.providers_disable, zDisableProviderRequest, emptyObjectResponse),
   logout: requestSpec(AGENT_METHODS.logout, zLogoutRequest, emptyObjectResponse),
-  unstable_authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest, (response) => zAuthStatusResponse.parse(response)),
+  authStatus: requestSpec(AGENT_METHODS.auth_status, zAuthStatusRequest, (response) => zAuthStatusResponse.parse(response)),
+  unstable_quotaStatus: requestSpec(AGENT_METHODS.quota_status, zQuotaStatusRequest, (response) => zQuotaStatusResponse.parse(response)),
   prompt: requestSpec(AGENT_METHODS.session_prompt, zPromptRequest)
 };
 var agentNotificationSpecs = {
@@ -10137,10 +10227,12 @@ var clientRequestSpecs = {
   createElicitation: requestSpec(CLIENT_METHODS.elicitation_create, zCreateElicitationRequest),
   unstable_messageMcp: requestSpec(CLIENT_METHODS.mcp_message, zMessageMcpRequest)
 };
+var sessionUpdateParser = sharedParamsParser(zSessionNotification);
 var clientNotificationSpecs = {
-  sessionUpdate: notificationSpec(CLIENT_METHODS.session_update, zSessionNotification),
+  sessionUpdate: notificationSpec(CLIENT_METHODS.session_update, sessionUpdateParser),
   completeElicitation: notificationSpec(CLIENT_METHODS.elicitation_complete, zCompleteElicitationNotification),
-  unstable_authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification)
+  authStatusUpdate: notificationSpec(CLIENT_METHODS.auth_status_update, zAuthStatusUpdateNotification),
+  unstable_quotaStatusUpdate: notificationSpec(CLIENT_METHODS.quota_status_update, zQuotaStatusUpdateNotification)
 };
 var agentRequestSpecsByMethod = specsByMethod(agentRequestSpecs);
 var agentNotificationSpecsByMethod = specsByMethod(agentNotificationSpecs);
@@ -10186,7 +10278,7 @@ var SessionUpdateRouter = class {
     if (message.kind !== "notification" || message.method !== CLIENT_METHODS.session_update) {
       return Handled.no(message);
     }
-    const notification = zSessionNotification.parse(message.params);
+    const notification = sessionUpdateParser.parseAndShare(message.params);
     const update = {
       kind: "session_update",
       notification,
@@ -10570,7 +10662,7 @@ var TerminalHandle = class _TerminalHandle {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
 var methods = {
   agent: {
     initialize: AGENT_METHODS.initialize,
@@ -10578,6 +10670,9 @@ var methods = {
     logout: AGENT_METHODS.logout,
     auth: {
       status: AGENT_METHODS.auth_status
+    },
+    quota: {
+      status: AGENT_METHODS.quota_status
     },
     providers: {
       list: AGENT_METHODS.providers_list,
@@ -10631,6 +10726,9 @@ var methods = {
     },
     auth: {
       statusUpdate: CLIENT_METHODS.auth_status_update
+    },
+    quota: {
+      statusUpdate: CLIENT_METHODS.quota_status_update
     }
   },
   protocol: {
@@ -10638,7 +10736,7 @@ var methods = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
 function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
@@ -11310,7 +11408,7 @@ var connectV1 = async (shell) => {
 // relay/src/client-v2.mts
 import { readFileSync } from "node:fs";
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/index.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/index.js
 var AGENT_METHODS2 = {
   initialize: "initialize",
   auth_login: "auth/login",
@@ -11335,7 +11433,8 @@ var AGENT_METHODS2 = {
   tool_call_cancel: "tool_call/cancel",
   terminal_cancel: "terminal/cancel",
   auth_logout: "auth/logout",
-  auth_status: "auth/status"
+  auth_status: "auth/status",
+  quota_status: "quota/status"
 };
 var CLIENT_METHODS2 = {
   session_request_permission: "session/request_permission",
@@ -11343,14 +11442,15 @@ var CLIENT_METHODS2 = {
   mcp_message: "mcp/message",
   elicitation_create: "elicitation/create",
   elicitation_complete: "elicitation/complete",
-  auth_status_update: "auth/status_update"
+  auth_status_update: "auth/status_update",
+  quota_status_update: "quota/status_update"
 };
 var PROTOCOL_METHODS2 = {
   cancel_request: "$/cancel_request"
 };
 var PROTOCOL_VERSION2 = 2;
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/zod.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/zod.gen.js
 var zRequestId2 = union([wideInt(), string2()]);
 var zSessionId2 = string2();
 var zToolCallId2 = string2();
@@ -11884,10 +11984,14 @@ var zAgentAuthCapabilities2 = object({
 var zProvidersCapabilities2 = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zQuotaCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zAgentCapabilities2 = object({
   session: defaultOnError(zSessionCapabilities2.nullish(), () => void 0),
   auth: defaultOnError(zAgentAuthCapabilities2.nullish(), () => void 0),
   providers: defaultOnError(zProvidersCapabilities2.nullish(), () => void 0),
+  quota: defaultOnError(zQuotaCapabilities2.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthMethodId2 = string2();
@@ -11986,6 +12090,45 @@ var zAuthAccount2 = object({
 var zAuthStatusResponse2 = object({
   state: zAuthState2,
   accounts: defaultOnError(vecSkipError(zAuthAccount2).optional(), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaPoolId2 = string2();
+var zQuotaPoolState2 = union([
+  literal("available"),
+  literal("exhausted"),
+  literal("unavailable"),
+  string2()
+]);
+var zQuotaMeterId2 = string2();
+var zQuotaMeterStatus2 = union([
+  literal("ok"),
+  literal("warning"),
+  literal("exceeded"),
+  string2()
+]);
+var zQuotaMeter2 = object({
+  meterId: zQuotaMeterId2,
+  label: defaultOnError(string2().nullish(), () => void 0),
+  usedPercent: defaultOnError(number2().nullish(), () => void 0),
+  used: defaultOnError(number2().nullish(), () => void 0),
+  limit: defaultOnError(number2().nullish(), () => void 0),
+  remaining: defaultOnError(number2().nullish(), () => void 0),
+  unit: defaultOnError(string2().nullish(), () => void 0),
+  window: defaultOnError(string2().nullish(), () => void 0),
+  resetsAt: defaultOnError(iso_exports.datetime({ offset: true }).nullish(), () => void 0),
+  status: defaultOnError(zQuotaMeterStatus2.nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaPool2 = object({
+  poolId: zQuotaPoolId2,
+  label: defaultOnError(string2().nullish(), () => void 0),
+  description: defaultOnError(string2().nullish(), () => void 0),
+  state: defaultOnError(zQuotaPoolState2.nullish(), () => void 0),
+  meters: requiredDefaultOnError(vecSkipError(zQuotaMeter2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaStatusResponse2 = object({
+  pools: requiredDefaultOnError(vecSkipError(zQuotaPool2), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionConfigId2 = string2();
@@ -12157,6 +12300,7 @@ var zErrorCode2 = union([
   literal(-32e3),
   literal(-32002),
   literal(-32022),
+  literal(-32003),
   int().min(-2147483648, {
     error: "Invalid value: Expected int32 to be >= -2147483648"
   }).max(2147483647, {
@@ -12172,11 +12316,13 @@ var zSessionNotFoundErrorData = object({
   sessionId: zSessionId2,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zErrorData = union([
-  zUnsupportedProtocolVersionErrorData,
-  zSessionNotFoundErrorData,
-  unknown()
-]);
+var zQuotaExceededErrorData = object({
+  poolId: defaultOnError(zQuotaPoolId2.nullish(), () => void 0),
+  meterId: defaultOnError(zQuotaMeterId2.nullish(), () => void 0),
+  resetsAt: defaultOnError(iso_exports.datetime({ offset: true }).nullish(), () => void 0),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zErrorData = unknown();
 var zError2 = object({
   code: zErrorCode2,
   message: string2(),
@@ -12313,6 +12459,7 @@ var zAgentResponse2 = union([
       zDisableProviderResponse2,
       zLogoutAuthResponse,
       zAuthStatusResponse2,
+      zQuotaStatusResponse2,
       zNewSessionResponse2,
       zListSessionsResponse2,
       zDeleteSessionResponse2,
@@ -12768,6 +12915,10 @@ var zAuthStatusUpdateNotification2 = object({
   accounts: defaultOnError(vecSkipError(zAuthAccount2).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zQuotaStatusUpdateNotification2 = object({
+  pools: requiredDefaultOnError(vecSkipError(zQuotaPool2), () => []),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zExtNotification2 = unknown();
 var zAgentNotification2 = object({
   method: string2(),
@@ -12775,6 +12926,7 @@ var zAgentNotification2 = object({
     zUpdateSessionNotification,
     zCompleteElicitationNotification2,
     zAuthStatusUpdateNotification2,
+    zQuotaStatusUpdateNotification2,
     zExtNotification2
   ]).nullish()
 });
@@ -12857,6 +13009,9 @@ var zLogoutAuthRequest = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zAuthStatusRequest2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zQuotaStatusRequest2 = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zHttpHeader2 = object({
@@ -13051,6 +13206,7 @@ var zClientRequest2 = object({
     zDisableProviderRequest2,
     zLogoutAuthRequest,
     zAuthStatusRequest2,
+    zQuotaStatusRequest2,
     zNewSessionRequest2,
     zListSessionsRequest2,
     zDeleteSessionRequest2,
@@ -13091,14 +13247,7 @@ var zRequestPermissionResponse2 = object({
   outcome: zRequestPermissionOutcome2,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
-var zElicitationContentValue2 = union([
-  string2(),
-  wideInt(),
-  number2(),
-  boolean2(),
-  array(string2()),
-  unknown()
-]);
+var zElicitationContentValue2 = unknown();
 var zElicitationAcceptAction2 = object({
   content: record(string2(), zElicitationContentValue2).nullish()
 });
@@ -13208,7 +13357,7 @@ var zProxyNotification2 = object({
   params: zProxySuccessorNotification2.nullish()
 });
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/guards.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/guards.gen.js
 function tagOf(value, key) {
   return typeof value === "object" && value !== null ? value[key] : void 0;
 }
@@ -13682,7 +13831,7 @@ var SessionUpdate = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/bindings.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/bindings.js
 function emptyObjectResponse2(response) {
   return response ?? {};
 }
@@ -14751,7 +14900,8 @@ var agentRequestSpecs2 = {
   cancelToolCall: requestSpec2(AGENT_METHODS2.tool_call_cancel, zCancelToolCallRequest, zCancelToolCallResponse, emptyObjectResponse2),
   cancelTerminal: requestSpec2(AGENT_METHODS2.terminal_cancel, zCancelTerminalRequest, zCancelTerminalResponse, emptyObjectResponse2),
   logoutAuth: requestSpec2(AGENT_METHODS2.auth_logout, zLogoutAuthRequest, zLogoutAuthResponse, emptyObjectResponse2),
-  unstable_authStatus: requestSpec2(AGENT_METHODS2.auth_status, zAuthStatusRequest2, zAuthStatusResponse2)
+  authStatus: requestSpec2(AGENT_METHODS2.auth_status, zAuthStatusRequest2, zAuthStatusResponse2),
+  unstable_quotaStatus: requestSpec2(AGENT_METHODS2.quota_status, zQuotaStatusRequest2, zQuotaStatusResponse2)
 };
 var agentNotificationSpecs2 = {
   cancelSession: notificationSpec2(AGENT_METHODS2.session_cancel, zCancelSessionNotification),
@@ -14762,10 +14912,12 @@ var clientRequestSpecs2 = {
   unstable_messageMcp: requestSpec2(CLIENT_METHODS2.mcp_message, zMessageMcpRequest2, zMessageMcpResponse2),
   createElicitation: requestSpec2(CLIENT_METHODS2.elicitation_create, received2(zCreateElicitationRequest2), received2(zCreateElicitationResponse2))
 };
+var sessionUpdateParser2 = sharedParamsParser(received2(zUpdateSessionNotification));
 var clientNotificationSpecs2 = {
-  sessionUpdate: notificationSpec2(CLIENT_METHODS2.session_update, received2(zUpdateSessionNotification)),
+  sessionUpdate: notificationSpec2(CLIENT_METHODS2.session_update, sessionUpdateParser2),
   completeElicitation: notificationSpec2(CLIENT_METHODS2.elicitation_complete, zCompleteElicitationNotification2),
-  unstable_authStatusUpdate: notificationSpec2(CLIENT_METHODS2.auth_status_update, zAuthStatusUpdateNotification2)
+  authStatusUpdate: notificationSpec2(CLIENT_METHODS2.auth_status_update, zAuthStatusUpdateNotification2),
+  unstable_quotaStatusUpdate: notificationSpec2(CLIENT_METHODS2.quota_status_update, zQuotaStatusUpdateNotification2)
 };
 var agentRequestSpecsByMethod2 = specsByMethod2(agentRequestSpecs2);
 var agentNotificationSpecsByMethod2 = specsByMethod2(agentNotificationSpecs2);
@@ -14811,7 +14963,7 @@ var SessionUpdateRouter2 = class {
     if (message.kind !== "notification" || message.method !== CLIENT_METHODS2.session_update) {
       return Handled.no(message);
     }
-    const notification = received2(zUpdateSessionNotification).parse(message.params);
+    const notification = sessionUpdateParser2.parseAndShare(message.params);
     const { update } = notification;
     const isIdle = SessionUpdate.isStateUpdate(update) && StateUpdate.isIdle(update);
     const activeSessions = this.activeSessions.get(notification.sessionId);
@@ -15156,7 +15308,7 @@ var ClientApp2 = class {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/methods.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/methods.js
 var methods2 = {
   agent: {
     initialize: AGENT_METHODS2.initialize,
@@ -15164,6 +15316,9 @@ var methods2 = {
       login: AGENT_METHODS2.auth_login,
       logout: AGENT_METHODS2.auth_logout,
       status: AGENT_METHODS2.auth_status
+    },
+    quota: {
+      status: AGENT_METHODS2.quota_status
     },
     providers: {
       list: AGENT_METHODS2.providers_list,
@@ -15210,6 +15365,9 @@ var methods2 = {
     },
     auth: {
       statusUpdate: CLIENT_METHODS2.auth_status_update
+    },
+    quota: {
+      statusUpdate: CLIENT_METHODS2.quota_status_update
     }
   },
   protocol: {
@@ -15217,7 +15375,7 @@ var methods2 = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.12.1_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/acp.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/acp.js
 function ndJsonStream3(output, input, options) {
   return ndJsonStream(output, input, options);
 }
