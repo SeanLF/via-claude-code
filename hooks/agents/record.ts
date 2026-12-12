@@ -27,8 +27,6 @@ export type Records = {
 
 const INDEX = 'agent-ids'
 const KEPT = 50
-const FORGOTTEN = 'forgotten-ids'
-const FORGOTTEN_KEPT = 200
 const REPORT_KEPT = 16_000
 const keyOf = (agentId: string) => `agent:${agentId}`
 type Store = Pick<EngineInterface, 'store' | 'ui'>
@@ -62,14 +60,14 @@ export async function recordOf(world: Records, $: Store, agentId: string): Promi
 }
 
 export async function forgottenElsewhere(world: Records, $: Store, agentId: string): Promise<boolean> {
-  let forgotten: unknown
+  let held: unknown
   try {
-    forgotten = await $.store.get(FORGOTTEN)
+    held = await $.store.get(keyOf(agentId))
   } catch (error: unknown) {
     unsaved(world, $, error)
     return false
   }
-  return Array.isArray(forgotten) && forgotten.includes(agentId)
+  return typeof held === 'object' && held !== null && (held as { forgotten?: unknown }).forgotten === true
 }
 
 function persist(world: Records, $: Store, write: () => Promise<void>): Promise<void> {
@@ -137,14 +135,7 @@ export function forgetRecord(world: Records, $: Store, agentId: string): Promise
         INDEX,
         listed.filter((id) => id !== agentId),
       )
-    try {
-      const forgotten = await $.store.get(FORGOTTEN)
-      const forgottenIds = [...(Array.isArray(forgotten) ? forgotten.filter((id): id is string => typeof id === 'string') : []), agentId]
-      await $.store.set(FORGOTTEN, forgottenIds.slice(-FORGOTTEN_KEPT))
-    } catch (error: unknown) {
-      unsaved(world, $, error)
-    }
-    await $.store.delete(keyOf(agentId))
+    await $.store.set(keyOf(agentId), { forgotten: true })
   })
   world.writing = done.catch(() => undefined)
   return done

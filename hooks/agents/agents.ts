@@ -284,11 +284,10 @@ async function forget($: Engine, world: World, agentId: string, subject: Subject
   return finishForget($, forgetting, deleted)
 }
 
-async function subjectOf($: Engine, world: World, agentId: string, action: 'open' | 'forget'): Promise<Subject | Outcome> {
+async function subjectOf($: Engine, world: World, agentId: string): Promise<Subject | Outcome> {
   const entry = (await ours($, world)).find((candidate) => candidate.id === agentId)
   const record = entry !== undefined ? entry.record : await freshRecord(world, $, agentId)
-  if (record?.forgotten === true || (await forgottenElsewhere(world, $, agentId)))
-    return action === 'forget' ? { result: `${agentId} was already forgotten.` } : failed(`via has no record of agent ${agentId}.`)
+  if (record?.forgotten === true || (await forgottenElsewhere(world, $, agentId))) return { result: `${agentId} was already forgotten.` }
   if (record === undefined && entry === undefined) return failed(`via has no record of agent ${agentId}.`)
   return {
     harness: record?.harness ?? entry?.harness ?? '',
@@ -305,7 +304,7 @@ export async function agentsCall($: Engine, world: World, input: { action?: unkn
   if (input.action !== 'open' && input.action !== 'forget') return failed('action must be list, open or forget.')
   const agentId = typeof input.agent === 'string' ? input.agent.trim() : ''
   if (!agentId) return failed(`${input.action} needs an agent: an id from list.`)
-  const subject = await subjectOf($, world, agentId, input.action)
+  const subject = await subjectOf($, world, agentId)
   if ('result' in subject) return subject
   if (input.action === 'forget') return forget($, world, agentId, subject)
   const open = await opening($, {

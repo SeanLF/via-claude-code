@@ -32,14 +32,6 @@ function stored(on: TestOn, records: Record<string, Seeded>) {
   return store
 }
 
-function forgottenIds(on: TestOn, held: Map<string, unknown>) {
-  on('store.get', { key: 'forgotten-ids' }, () => ({ value: held.get('forgotten-ids') }))
-  on('store.set', { key: 'forgotten-ids' }, (_, event) => {
-    held.set(event.key, event.value)
-    return { value: undefined }
-  })
-}
-
 function processes(on: TestOn, answer: (argv: string[]) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: '' })) {
   const ran: Ran[] = []
   on('process.run', (_, e) => {
@@ -178,7 +170,7 @@ test("forget, once the person says yes, has the relay delete the OpenCode sessio
       stdin: '',
     },
   ])
-  expect(store.record('o1')).toBeUndefined()
+  expect(store.held.get('agent:o1')).toEqual({ forgotten: true })
   expect(store.held.get('agent-ids')).toEqual(['c1'])
   expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
 })
@@ -507,7 +499,6 @@ test('a rebuilt record has no session to offer, guess or forget', async ($, on) 
 test('forget of a via agent with no record is refused, with no dialog and nothing forgotten', async ($, on) => {
   mock.env(on, ENV)
   const store = agentStore(on)
-  forgottenIds(on, store.held)
   on('agent.list', () => ({
     value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
   }))
@@ -519,7 +510,7 @@ test('forget of a via agent with no record is refused, with no dialog and nothin
   })
   expect(asked).toEqual([])
   expect(ran).toEqual([])
-  expect(store.held.get('forgotten-ids')).toBeUndefined()
+  expect(store.held.has('agent:c1')).toBe(false)
 })
 
 test('an empty list says an earlier agent can still be opened or forgotten by id', async ($, on) => {
@@ -532,13 +523,12 @@ test('an empty list says an earlier agent can still be opened or forgotten by id
   )
 })
 
-test('a forgotten agent drops out of the list, and forgetting it again says it was already forgotten', async ($, on) => {
+test('a forgotten agent Claude Code still lists is not listed, and open says it was forgotten', async ($, on) => {
   mock.env(on, ENV)
-  const store = agentStore(on, {
+  agentStore(on, {
     o1: { harness: 'opencode', session: 'ses_1', cwd: '/w', description: 'review' },
     c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
   })
-  forgottenIds(on, store.held)
   on('agent.list', () => ({
     value: [
       agentInfo({ id: 'o1', description: 'review', type: 'via:opencode', cwd: '/w', startTime: 2, taskStatus: 'completed' }),
@@ -555,6 +545,7 @@ test('a forgotten agent drops out of the list, and forgetting it again says it w
     "Forgot o1: opencode session ses_1 deleted, and via's record removed.",
   )
   expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
+  expect(await call($, { action: 'open', agent: 'o1' })).toEqual({ text: 'o1 was already forgotten.', isError: false })
   expect(await call($, { action: 'forget', agent: 'o1' })).toEqual({ text: 'o1 was already forgotten.', isError: false })
   expect(asked).toHaveLength(1)
   expect(ran.filter((r) => r.argv[1]?.endsWith('relay.mjs'))).toHaveLength(1)
