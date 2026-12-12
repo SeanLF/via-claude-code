@@ -73,9 +73,9 @@ A message to a running Codex, OpenCode, agy, muse or pi agent reaches it at its 
 
 ### Your agents
 
-Claude has one tool for `via`'s 50 most recent agents, across sessions and projects: ask "which via agents do I have?", "open that codex run in a pane" or "forget the old opencode agents".
+Claude has one tool for this session's `via` agents: ask "which via agents do I have?", "open that codex run in a pane" or "forget that opencode agent".
 
-- **list:** each agent's harness, title, whether it's running (in any Claude Code session), and the command that opens its session in the harness's own UI.
+- **list:** the agents Claude Code lists now, meaning the running ones and those that just ended: each one's harness, title, whether it's running, and the command that opens its session in the harness's own UI. An earlier agent drops off the list but still opens and forgets by its id, which Claude keeps from its Agent call.
 - **open:** that command alone, run from the folder the agent worked in; Claude runs it, in a pane if it can. `codex resume <id>` works even while the agent runs. OpenCode (`opencode -s <id>`), agy (`agy --conversation <id>`), muse (`muse resume <id>`) and pi (`pi --session <id>`) only between runs; OpenCode also only while its background service runs, since opening would start one (see OpenCode below).
 - **forget:** deletes the harness session and `via`'s record, once you say yes in Claude Code's dialog, and never while it runs; the agent can't be resumed after. Codex deletes a forgotten session for good, archive included. agy, muse and pi offer `via` no way to delete a session, so their agents stay; pi's `/resume` picker deletes its own.
 
