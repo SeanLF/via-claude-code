@@ -22,12 +22,13 @@ function choiceMaps(ask: Ask, denyId: string | null) {
 
 export function permissionOf(ask: Ask) {
   const allow = ask.options.filter((option) => option.kind === 'allow_once')
+  const always = ask.options.filter((option) => option.kind === 'allow_always')
   const deny = ask.options.find((option) => option.kind === 'reject_once') ?? ask.options.find((option) => option.kind === 'reject_always')
   const denyId = deny?.optionId ?? null
   if (ask.dialog === 'select') return { ...choiceMaps(ask, denyId), denyId }
   const choices = new Map<string, string | null>()
-  for (const option of [...allow.slice(0, 1), ...(deny ? [deny] : [])]) offerChoice(choices, option)
-  if (choices.size < 2) choices.set('Deny', denyId)
+  for (const option of [...allow.slice(0, 1), ...always.slice(0, 2), ...(deny ? [deny] : [])]) offerChoice(choices, option)
+  if (choices.size < 2 || !deny) choices.set('Deny', denyId)
   return { choices, denyId, typed: new Map<string, string>() }
 }
 

@@ -467,7 +467,7 @@ test('a pi select of six shows three choices and Deny, and a typed fifth name pi
   expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-3', optionId: 'choice-4' }))
 })
 
-test("a codex-style ask still shows its first allow and its deny in today's words", async () => {
+test('a codex-style ask shows its first allow, its always-allow and its deny', async () => {
   const asked = await answeredAsk(
     {
       id: '7-k1-1',
@@ -483,8 +483,71 @@ test("a codex-style ask still shows its first allow and its deny in today's word
     'codex',
     'Yes',
   )
-  expect(asked.shown).toEqual([{ question: 'codex wants to run `rm -rf build`. Allow it?', labels: ['Yes', 'No'] }])
+  expect(asked.shown).toEqual([{ question: 'codex wants to run `rm -rf build`. Allow it?', labels: ['Yes', 'Always', 'No'] }])
   expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-1', optionId: 'approved' }))
+})
+
+test("a harness's always-allow options are offered between its allow and its deny, and the pick goes back by its option id", async () => {
+  const asked = await answeredAsk(
+    {
+      id: '7-k1-4',
+      title: 'Run command',
+      kind: 'execute',
+      command: 'git status',
+      options: [
+        { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'approved-for-session', name: 'Always', kind: 'allow_always' },
+        { optionId: 'approved-cmd', name: 'Always for git', kind: 'allow_always' },
+        { optionId: 'abort', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'codex',
+    'Always for git',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['Yes', 'Always', 'Always for git', 'No'])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-4', optionId: 'approved-cmd' }))
+})
+
+test('a codex-style ask with three always-allow options shows only the first two of them', async () => {
+  const asked = await answeredAsk(
+    {
+      id: '7-k1-5',
+      title: 'Run command',
+      kind: 'execute',
+      command: 'git status',
+      options: [
+        { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'approved-for-session', name: 'Always', kind: 'allow_always' },
+        { optionId: 'approved-cmd', name: 'Always for git', kind: 'allow_always' },
+        { optionId: 'approved-forever', name: 'Always for everything', kind: 'allow_always' },
+        { optionId: 'abort', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'codex',
+    'Always for git',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['Yes', 'Always', 'Always for git', 'No'])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-5', optionId: 'approved-cmd' }))
+})
+
+test('an ask with an always-allow but no deny option still offers Deny, and picking it allows nothing', async () => {
+  const asked = await answeredAsk(
+    {
+      id: '7-k1-6',
+      title: 'Run command',
+      kind: 'execute',
+      command: 'make',
+      options: [
+        { optionId: 'once', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+      ],
+    },
+    'opencode',
+    'Deny',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['Allow', 'Always allow', 'Deny'])
+  expect(asked.writes.at(-1)?.text).not.toContain('"optionId":"once"')
+  expect(asked.writes.at(-1)?.text).not.toContain('"optionId":"always"')
 })
 
 test("another harness's ask keeps today's words, even with several allows or a dialog kind only pi gives", async () => {
