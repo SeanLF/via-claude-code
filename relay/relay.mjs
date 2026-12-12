@@ -10643,6 +10643,92 @@ function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
 
+// relay/src/ending.mts
+import { spawnSync } from "node:child_process";
+var notice = (print, sessionId, title) => {
+  if (sessionId === void 0 || title === void 0) return;
+  print({ sessionId, update: { sessionUpdate: "notice", severity: "warning", title } });
+};
+var closeOutcome = async (sendClose) => {
+  if (sendClose === void 0) return "unoffered";
+  try {
+    await sendClose();
+    return "closed";
+  } catch {
+    return "failed";
+  }
+};
+var warnClose = (print, sessionId, closed, timedOut) => {
+  const title = timedOut || closed === "timeout" ? "The harness took more than 2 s to close its session, so processes it started may still be running." : closed === "failed" ? "The harness didn't close its session, so processes it started may still be running." : void 0;
+  notice(print, sessionId, title);
+};
+var alive = (pid) => {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var descendants = (pid) => {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  if (ps.status !== 0) return [];
+  const children = /* @__PURE__ */ new Map();
+  for (const line of ps.stdout.split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    const child = Number(parts[0]);
+    const parent = Number(parts[1]);
+    if (!Number.isInteger(child) || !Number.isInteger(parent)) continue;
+    children.set(parent, [...children.get(parent) ?? [], child]);
+  }
+  const found = [];
+  const seen = /* @__PURE__ */ new Set([pid]);
+  const queue = [pid];
+  for (const parent of queue) {
+    for (const child of children.get(parent) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      found.push(child);
+      queue.push(child);
+    }
+  }
+  return found;
+};
+var surviving = (pids) => {
+  if (pids.length === 0) return [];
+  const ps = spawnSync("ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { encoding: "utf8" });
+  const still = [];
+  for (const line of (ps.stdout ?? "").split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    const pid = Number(parts[0]);
+    const stat = parts[1] ?? "";
+    if (!Number.isInteger(pid) || stat === "" || stat.includes("Z") || stat.includes("E")) continue;
+    still.push(pid);
+  }
+  return still.sort((a, b) => a - b);
+};
+var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var warnSurvivor = async (print, sessionId, pid, listed) => {
+  if (pid === void 0 || sessionId === void 0) return;
+  let pids = [];
+  let group = false;
+  for (let waited = 0; ; waited += 50) {
+    pids = surviving(listed);
+    group = alive(pid);
+    if (!group && pids.length === 0) return;
+    if (waited >= 1e3) break;
+    await wait(50);
+  }
+  notice(
+    print,
+    sessionId,
+    pids.length > 0 ? `A process the harness started was still running 1 s after the run ended (pid ${pids.join(", ")}).` : group ? `A process the harness started was still running 1 s after the run ended (process group ${pid}).` : void 0
+  );
+};
+var flushStdout = async () => {
+  await new Promise((resolve) => process.stdout.write("", resolve));
+};
+
 // relay/src/options.mts
 var TUNING = ["model_config", "speed"];
 var isReserved = (id, category) => !TUNING.includes(String(category)) || id === "mode" || id === "model";
@@ -10710,6 +10796,7 @@ var dropBanner = (banners, notification) => {
 };
 var JSON_RPC_INTERNAL_ERROR = -32603;
 var SESSION_NOT_FOUND = -32002;
+var AUTH_REQUIRED = -32e3;
 var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var codeOf = (error2) => error2?.code;
 var rpcCode = (error2) => {
@@ -10743,7 +10830,11 @@ var lostSession = (shell, error2) => {
   shell.out({ relay: "session_lost", message });
   return process.exit(1);
 };
-var openSession = async (shell, resume, resumeIt, create) => resume ? await resumeIt(resume).catch((error2) => lostSession(shell, error2)) : await create();
+var openSession = async (shell, resume, resumeIt, create) => resume ? await resumeIt(resume).catch((error2) => signedOut(error2) ? notSignedIn(shell, error2) : lostSession(shell, error2)) : await create().catch(
+  (error2) => signedOut(error2) ? notSignedIn(shell, error2) : shell.fail(`could not start a session: ${shell.reason(error2)}`)
+);
+var signedOut = (error2) => codeOf(error2) === AUTH_REQUIRED && /auth/i.test(String(error2?.message ?? ""));
+var notSignedIn = (shell, error2) => shell.fail(`the agent is not signed in (${shell.reason(error2)}): sign in with the harness's own CLI, then try again.`);
 
 // relay/src/v1.mts
 var MESSAGE_NAME = {
@@ -11151,9 +11242,9 @@ var forgetV1 = (run, init) => {
   );
 };
 var settle2 = async (chat) => {
-  await Promise.race([chat.closing.run(), pause(2e3)]);
-  chat.closing.run = async () => {
-  };
+  const outcome = chat.closing.run();
+  const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
+  chat.closing.run = () => winner === "timeout" ? Promise.resolve("timeout") : outcome;
   return chat.last;
 };
 var drive = async (run) => {
@@ -11180,13 +11271,9 @@ var drive = async (run) => {
   });
   const caps = init.agentCapabilities?.sessionCapabilities;
   const closing = {
-    run: caps?.close ? async () => {
-      await ctx.request(methods.agent.session.close, { sessionId }).catch(() => {
-      });
-    } : async () => {
-    }
+    run: () => closeOutcome(caps?.close ? () => ctx.request(methods.agent.session.close, { sessionId }) : void 0)
   };
-  shell.onClose(() => closing.run());
+  shell.onClose(() => closing.run(), sessionId);
   const link = { ctx, shell, sessionId };
   const tuning = readTuning(shell);
   const configOptions = await configure(link, tuning, { opened, first: true });
@@ -15435,13 +15522,9 @@ var drive2 = async (ctx, shell, st) => {
     await pause(500);
   });
   const closing = {
-    run: offered ? async () => {
-      await ctx.request(methods2.agent.session.close, { sessionId: id }).catch(() => {
-      });
-    } : async () => {
-    }
+    run: () => closeOutcome(offered ? () => ctx.request(methods2.agent.session.close, { sessionId: id }) : void 0)
   };
-  shell.onClose(() => closing.run());
+  shell.onClose(() => closing.run(), id);
   const link = { ctx, shell, st, id };
   const configOptions = await configure2(link, readTuning2(shell), opened);
   await announce2(link, resume, { offered, configOptions });
@@ -15453,9 +15536,9 @@ var drive2 = async (ctx, shell, st) => {
   send(link, shell.prompt);
   listenForInbox2(link);
   const last = await finished;
-  await Promise.race([closing.run(), pause(2e3)]);
-  closing.run = async () => {
-  };
+  const outcome = closing.run();
+  const winner = await Promise.race([outcome, pause(2e3).then(() => "timeout")]);
+  closing.run = () => winner === "timeout" ? Promise.resolve("timeout") : outcome;
   return last;
 };
 var connectV2 = async (shell) => {
@@ -15673,18 +15756,33 @@ agentPid = agent.pid;
 agent.on("error", (error2) => fail(`could not start ${bin}: ${error2.message}`));
 var cancel = async () => {
 };
-var close = async () => {
-};
-var stop = async (code) => {
+var close = async () => "unoffered";
+var closeSessionId;
+var stop = async (code, warn = false) => {
+  let closed;
+  let timedOut = false;
   const ended = async () => {
     await cancel();
-    await close();
+    closed = await close();
   };
-  await Promise.race([ended(), new Promise((resolve) => setTimeout(resolve, 2e3))]);
+  await Promise.race([
+    ended(),
+    new Promise(
+      (resolve) => setTimeout(() => {
+        timedOut = true;
+        resolve(void 0);
+      }, 2e3)
+    )
+  ]);
+  if (warn) warnClose(out, closeSessionId, closed, timedOut);
+  if (warn) agent.removeAllListeners("exit");
+  const listed = warn && agent.pid !== void 0 ? descendants(agent.pid) : [];
   try {
     if (agent.pid !== void 0) process.kill(-agent.pid, "SIGTERM");
   } catch {
   }
+  if (warn) await warnSurvivor(out, closeSessionId, agent.pid, listed);
+  if (warn) await flushStdout();
   process.exit(code);
 };
 process.on("SIGTERM", () => void stop(0));
@@ -15771,6 +15869,12 @@ var listen = (handlers) => {
   const inbox = process.env.RELAY_INBOX;
   if (inbox) setInterval(() => drainInbox(inbox, handlers, cursor), 300).unref();
 };
+var dialogOf = (toolCallId, raw) => {
+  if (!toolCallId?.startsWith("pi-ui-") || raw?.method !== "confirm" && raw?.method !== "select") return {};
+  const said = typeof raw.message === "string" ? Array.from(raw.message) : [];
+  const message = said.length > 500 ? `${said.slice(0, 500).join("")}\u2026` : said.join("");
+  return { dialog: raw.method, ...message ? { message } : {} };
+};
 var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
   if (policy === "deny" || !process.env.RELAY_INBOX) return choose(options, "reject_once");
@@ -15783,6 +15887,7 @@ var ask = (call, options) => {
     title: call.title || known?.title || call.fallbackTitle || "",
     kind: call.kind || known?.kind || "other",
     ...typeof raw?.command === "string" ? { command: raw.command } : Array.isArray(raw?.command) ? { command: raw.command.join(" ") } : {},
+    ...dialogOf(call.toolCallId, raw),
     options: options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind }))
   });
   return new Promise(
@@ -15820,11 +15925,12 @@ var result = await (process.env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   onCancel: (next) => {
     cancel = next;
   },
-  onClose: (next) => {
+  onClose: (next, sessionId) => {
     close = next;
+    closeSessionId = sessionId;
   }
 });
 out({ relay: "done", stopReason: result.stopReason });
 cancel = async () => {
 };
-await stop(result.failed ? 1 : 0);
+await stop(result.failed ? 1 : 0, true);

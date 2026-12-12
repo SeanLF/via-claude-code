@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.13.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.12.0...via-v0.13.0) (2026-12-10)
+
+
+### Changes that you must make
+
+* Remove `thinking:` lines from your prompts, and lines such as `pi-thinking:`. via now refuses them. To set the thinking level, use the `effort` parameter of the Agent tool: `low`, `medium`, `high`, `xhigh` or `max`. If the model does not have that level, via stops before the run and shows the levels that the model has. pi's `off` and `minimal` levels are not available. Muse has no thinking levels, so via refuses an `effort` for Muse. ([#122](https://github.com/SeanLF/via-claude-code/issues/122))
+* In a repository that you did not write, use `tools: read`. Plan mode no longer stops the repository's own `.codex` or `.opencode` config from loading. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* pi now needs npm, as Codex does. via uses npm to install pi-acp. ([#11](https://github.com/SeanLF/via-claude-code/issues/11))
+
+
+### New
+
+* **Muse:** a new agent, `via:muse`, does the work with the Muse CLI. ([8d680de](https://github.com/SeanLF/via-claude-code/commit/8d680de407a783ad5a0e0de535f3d426ac8e881f))
+* **pi:** pi now connects through pi-acp, the same as the other agents. via installs pi-acp for you. ([#11](https://github.com/SeanLF/via-claude-code/issues/11))
+
+
+### Changes
+
+* **Plan mode:** Codex, OpenCode and Antigravity now use their own plan mode. Before, via made them read-only, and it did not run Antigravity. pi and Muse have no plan mode, so they stay read-only. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* **Auto mode:** Codex now uses its own auto review mode. A reviewer approves the actions that it thinks are safe, network access included, so Codex asks you less. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* **OpenCode:** `tools: read` now runs in a project that has an `.opencode` folder. Before, via refused it. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+
+
+### Fixes
+
+* A via agent can write files from its first step. Before, the first step was sometimes read-only. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A follow-up message uses your current permission mode from its first step. Before, its first step used the old mode, for example bypass after you changed to plan. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A continued turn does not repeat the original task. ([#123](https://github.com/SeanLF/via-claude-code/issues/123))
+* A question from a running agent shows immediately. A second question in the same call also shows. ([#113](https://github.com/SeanLF/via-claude-code/issues/113))
+* A pi dialog shows its message and all its choices. ([#110](https://github.com/SeanLF/via-claude-code/issues/110))
+* A tool call that runs for more than 15 minutes continues in the next step. ([#78](https://github.com/SeanLF/via-claude-code/issues/78))
+* When you interrupt an agent, via also stops the commands that it left running, if the agent allows this. ([#95](https://github.com/SeanLF/via-claude-code/issues/95))
+* via warns you when an agent can leave processes that continue to run. ([#95](https://github.com/SeanLF/via-claude-code/issues/95), [#112](https://github.com/SeanLF/via-claude-code/issues/112))
+* If via cannot read an agent's output, it tells you what failed and why. ([#95](https://github.com/SeanLF/via-claude-code/issues/95))
+* If you forget an agent in one session, it stays forgotten in all sessions. ([#76](https://github.com/SeanLF/via-claude-code/issues/76))
+* A config option that the agent does not have shows a warning. ([#68](https://github.com/SeanLF/via-claude-code/issues/68))
+* Two sessions can install codex-acp at the same time. ([#79](https://github.com/SeanLF/via-claude-code/issues/79))
+* The agent description tells you that `via-help` is a prompt to send, not a command. ([#86](https://github.com/SeanLF/via-claude-code/issues/86))
+
+
+### Known problem
+
+* **pi:** a model that is not in pi's built-in list can fail with "Model not found" when pi has just started. This is a pi problem, and it is not fixed: [earendil-works/pi#12995](https://github.com/earendil-works/pi/issues/12995). If it occurs, start the agent again.
+
+
 ## [0.12.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.11.0...via-v0.12.0) (2026-11-30)
 
 

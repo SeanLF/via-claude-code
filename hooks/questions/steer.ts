@@ -4,9 +4,9 @@ import type { InboxLine } from '../harness/core/wire-relay'
 import { dropHanded, jobRunning, owe, questionClosed, type Send } from '../run/core/steps'
 import { dataDir } from '../shared/data'
 import { isRecord } from '../shared/json'
-import { unhidden } from '../shared/text'
 import type { World } from '../world'
 import { type Asked, handoffText, planOf, readReply, type Shown, wholeQuestions } from './core/questions'
+import { permissionOf, permissionText } from './permission'
 import { CANCEL, fromPerson, type Hand, type Outcome, type Reply, replyOf, saidOf } from './person'
 
 export type Inbox = { name: string; path: string; files: string; lines: string[]; interrupt?: string }
@@ -112,37 +112,19 @@ export function typed(content: readonly unknown[]): string {
   )
 }
 
-const VERB: Record<string, string> = { execute: 'run', edit: 'edit', delete: 'delete', move: 'move', fetch: 'fetch', read: 'read' }
-const shown = (text: string) => unhidden(text.replace(/\r?\n/g, ' ⏎ ')).trim()
-
-function permissionOf(ask: Ask) {
-  const allow = ask.options.filter((o) => o.kind === 'allow_once')
-  const deny = ask.options.find((o) => o.kind === 'reject_once') ?? ask.options.find((o) => o.kind === 'reject_always')
-  const denyId = deny?.optionId ?? null
-  const choices = new Map<string, string | null>()
-  for (const option of [...allow.slice(0, 1), ...(deny ? [deny] : [])]) {
-    const label = shown(option.name) || option.kind
-    if (!choices.has(label)) choices.set(label, option.optionId)
-  }
-  if (choices.size < 2) choices.set('Deny', denyId)
-  return { choices, denyId }
-}
-
-function permissionText(ask: Ask, harness: string): string {
-  const what = shown(ask.command ?? ask.title) || 'a tool'
-  return `${harness} wants to ${VERB[ask.kind] ?? 'use'} ${ask.command ? `\`${what}\`` : what}. Allow it?`
-}
-
 type Asker = { inboxes: Map<string, Inbox>; agentId: string; inbox: Inbox | undefined; ask: Ask; harness: string }
 
 export async function answerAsk($: Pick<EngineInterface, 'ui' | 'fs'>, asker: Asker): Promise<void> {
-  const { inboxes, agentId, inbox, ask, harness } = asker
+  const { inboxes, agentId, inbox, harness } = asker
   if (inbox === undefined) return
-  const { choices, denyId } = permissionOf(ask)
+  const { dialog: _dialog, message: _message, ...plain } = asker.ask
+  const ask = harness === 'pi' ? asker.ask : plain
+  const { choices, denyId, typed } = permissionOf(ask)
   const question = permissionText(ask, harness)
   void $.ui.notify(`${harness} needs your answer`).catch(() => {})
   const picked = await $.ui.ask(question, [...choices.keys()]).catch(() => undefined)
-  const optionId = picked !== undefined && choices.has(picked) ? (choices.get(picked) ?? null) : denyId
+  const named = picked === undefined ? undefined : typed.get(picked.trim().toLowerCase())
+  const optionId = picked !== undefined && choices.has(picked) ? (choices.get(picked) ?? null) : (named ?? denyId)
   await answered($, { inboxes, agentId, inbox, line: { answer: ask.id, optionId } })
 }
 

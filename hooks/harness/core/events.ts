@@ -167,6 +167,8 @@ export function ask(event: Extract<Heard, { relay: 'ask' }>): Ask | undefined {
     title: typeof event.title === 'string' ? event.title : '',
     kind: typeof event.kind === 'string' ? event.kind : 'other',
     ...(typeof event.command === 'string' ? { command: event.command } : {}),
+    ...(typeof event.message === 'string' ? { message: event.message } : {}),
+    ...(event.dialog === 'confirm' || event.dialog === 'select' ? { dialog: event.dialog } : {}),
     options,
   }
 }

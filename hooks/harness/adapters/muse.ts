@@ -19,8 +19,7 @@ export const MUSE: AcpSpec = {
 export const muse = {
   name: 'muse',
   bin: 'muse',
-  about:
-    "Muse CLI agent: Meta's Muse models on your own Muse login, own tools in Muse's sandbox (none in bypass mode; read-only with tools: read).",
+  about: "Muse CLI agent: Meta's Muse models on the user's Muse login, with its own tools in Muse's sandbox.",
   catalogue: {
     argv: ['muse', 'exec', '--list-models'],
     ids: (stdout: string) =>
@@ -41,7 +40,7 @@ export const muse = {
     },
   },
   readOnly: 'enforced',
-  tools: ['read', 'write'],
+  tools: ['read'],
   thinking: [],
   steer: true,
   defaultModel: false,

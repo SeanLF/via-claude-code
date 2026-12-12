@@ -3,6 +3,7 @@ import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
 import { configure, readTuning } from './client-v2-config.mts'
 import { cancelling, type Link, newState, onUpdate, type State, watchedStream } from './client-v2-state.mts'
 import { checkSettled, listenForInbox, send } from './client-v2-turns.mts'
+import { closeOutcome } from './ending.mts'
 import { currentModel } from './options.mts'
 import type { AskedCall, Driver, Shell } from './relay.mts'
 import { forgetSession, openSession, pause } from './session.mts'
@@ -85,13 +86,9 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
     await pause(500)
   })
   const closing = {
-    run: offered
-      ? async () => {
-          await ctx.request(acp.methods.agent.session.close, { sessionId: id }).catch(() => {})
-        }
-      : async () => {},
+    run: () => closeOutcome(offered ? () => ctx.request(acp.methods.agent.session.close, { sessionId: id }) : undefined),
   }
-  shell.onClose(() => closing.run())
+  shell.onClose(() => closing.run(), id)
 
   const link: Link = { ctx, shell, st, id }
   const configOptions = await configure(link, readTuning(shell), opened as { configOptions?: acp.SessionConfigOption[] })
@@ -105,8 +102,9 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
   send(link, shell.prompt)
   listenForInbox(link)
   const last = await finished
-  await Promise.race([closing.run(), pause(2000)])
-  closing.run = async () => {}
+  const outcome = closing.run()
+  const winner = await Promise.race([outcome, pause(2000).then(() => 'timeout' as const)])
+  closing.run = () => (winner === 'timeout' ? Promise.resolve('timeout') : outcome)
   return last
 }
 

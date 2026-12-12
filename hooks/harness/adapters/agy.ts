@@ -8,6 +8,7 @@ export const AGY: AcpSpec = {
   steer: 'prompt',
   modes: {
     readOnly: { policy: 'deny' },
+    plan: { agentMode: 'plan', policy: 'deny' },
     bypassPermissions: { policy: 'allow', command: ['agy', 'acp'] },
     dontAsk: { policy: 'deny' },
     default: { policy: 'ask' },
@@ -24,9 +25,10 @@ export const agy = {
   name: 'agy',
   bin: 'agy',
   about:
-    'Antigravity CLI agent: Gemini, Claude and GPT-OSS models through a Google account, own tools (edits files, runs commands in its sandbox, none in bypass mode; no read-only mode).',
+    'Antigravity CLI agent: Gemini, Claude and GPT-OSS models through a Google account, with its own tools: it edits files and runs commands in its sandbox. It has no read-only mode.',
   catalogue: { argv: ['agy', 'models'], ids: (stdout: string) => stdout.split('\n').map((line) => line.split('\t')[0]?.trim() ?? '') },
   readOnly: 'none',
+  plan: 'native',
   thinking: 'offered',
   steer: true,
   defaultModel: false,

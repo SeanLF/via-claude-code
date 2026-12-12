@@ -1,3 +1,4 @@
+import type { AgentInfo } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { opencode, opencodeRun } from '../../hooks/harness/adapters/opencode'
 import { relayEvents } from '../../hooks/harness/core/relay-events'
@@ -42,18 +43,19 @@ const CAPTURED = [
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
-const AGENT = agentInfo({ id: 'a1', description: 'x', type: 'via:opencode' })
 
 function arrange(
   on: TestOn,
   spawns: Spawn[],
   out: { stdout?: string; stderr?: string; code?: number } = { stdout: lines(CAPTURED) },
-  o: { mode?: string; writes?: Write[] } = {},
+  o: { mode?: string; writes?: Write[]; effort?: AgentInfo['effort'] } = {},
 ) {
   mock.clock(on)
   mock.env(on, { HOME: '/home/u' })
   pluginData(on)
-  on('agent.list', () => ({ value: [AGENT] }))
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'a1', description: 'x', type: 'via:opencode', ...(o.effort === undefined ? {} : { effort: o.effort }) })],
+  }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e, next) => next(e))
   on('session.messages', () => ({ value: [] }))
@@ -113,13 +115,13 @@ test("outside read-only via injects no agent: opencode runs with the person's ow
   expect(spawns[0]?.env?.RELAY_STEER).toBe('prompt')
 })
 
-test("only read-only injects an agent; otherwise the permission mode decides how opencode's own questions are answered", () => {
+test("only tools: read injects an agent; otherwise the permission mode decides how opencode's own questions are answered", () => {
   expect(opencodeRun({}, 'default', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'acceptEdits', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'auto', 'a1')).toEqual({ policy: 'ask' })
   expect(opencodeRun({}, 'bypassPermissions', 'a1')).toEqual({ policy: 'allow' })
   expect(opencodeRun({}, 'dontAsk', 'a1')).toEqual({ policy: 'deny' })
-  expect(opencodeRun({}, 'plan', 'a1')).toEqual({ agent: 'via-read-a1', policy: 'deny' })
+  expect(opencodeRun({}, 'plan', 'a1')).toEqual({ policy: 'deny' })
   expect(opencodeRun({ tools: 'read' }, 'bypassPermissions', 'a1')).toEqual({ agent: 'via-read-a1', policy: 'deny' })
 })
 
@@ -153,10 +155,10 @@ test("a bypass-mode run injects nothing, so the person's own opencode setup appl
   expect(spawns[0]?.env?.RELAY_POLICY).toBe('allow')
 })
 
-test("a thinking line becomes opencode's effort config option", async ($, on) => {
+test("an AgentInfo effort 'high' becomes opencode's effort config option", async ($, on) => {
   const spawns: Spawn[] = []
-  arrange(on, spawns)
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'thinking: high\ngo' })
+  arrange(on, spawns, undefined, { effort: 'high' })
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   await runTurn($)
   expect(JSON.parse(spawns[0]?.env?.RELAY_CONFIG ?? '{}')).toEqual({ effort: 'high' })
 })
@@ -243,25 +245,25 @@ function tree(on: TestOn, at: (cwd: string) => { path: string; holds: string[] }
 }
 const parent = (path: string) => path.replace(/\/[^/]+$/, '') || '/'
 
-test('tools: read is refused under a .opencode folder, which opencode runs code from on every run', async ($, on) => {
+test("tools: read runs opencode's read agent under a .opencode folder too, as opencode itself loads that folder unasked", async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns)
   tree(on, (cwd) => ({ path: `${parent(cwd)}/.opencode`, holds: ['agents', 'opencode.json'] }))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('opencode cannot run read-only here')
-  expect(result.answer).toContain('/.opencode)')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', OPENCODE_DISABLE_PROJECT_CONFIG: '1' })
 })
 
-test('plan mode is refused under a .opencode folder too', async ($, on) => {
+test('plan mode runs opencode in its own plan mode, even under a .opencode folder', async ($, on) => {
   const spawns: Spawn[] = []
   arrange(on, spawns, undefined, { mode: 'plan' })
   tree(on, (cwd) => ({ path: `${parent(cwd)}/.opencode`, holds: ['plugins'] }))
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'look around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('opencode cannot run read-only here')
+  await runTurn($)
+  expect(spawns).toHaveLength(1)
+  expect(spawns[0]?.env).toMatchObject({ RELAY_POLICY: 'deny', RELAY_CONFIG: JSON.stringify({ mode: 'plan' }) })
+  expect(spawns[0]?.env?.OPENCODE_CONFIG_CONTENT).toBeUndefined()
 })
 
 test('~/.opencode as the installer and opencode leave it (bin, .gitignore) does not void read-only', async ($, on) => {
@@ -271,19 +273,6 @@ test('~/.opencode as the installer and opencode leave it (bin, .gitignore) does 
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
   await runTurn($)
   expect(spawns[0]?.env?.RELAY_CONFIG).toBe(JSON.stringify({ mode: 'via-read-a1' }))
-})
-
-test('a walk that cannot finish, as when a hook withholds realPath, refuses read-only rather than assuming it is safe', async ($, on) => {
-  const spawns: Spawn[] = []
-  arrange(on, spawns)
-  on('fs.stat', (_, e) => {
-    if (e.path.endsWith('/.opencode')) throw new Error('ENOENT')
-    return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
-  })
-  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook around' })
-  const { result } = await runTurn($)
-  expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('could not all be checked for .opencode')
 })
 
 test("opencode's command ends the step with a call to via's tool, which the next tool.call answers with its output", async ($, on) => {

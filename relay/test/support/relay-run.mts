@@ -110,7 +110,7 @@ export async function runRelay(options: RelayOptions) {
 
 export const alive = (pid: number) => {
   const state = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
-  return state !== '' && !state.startsWith('Z')
+  return state !== '' && !/[ZE]/.test(state)
 }
 
 export const sleeping = (seconds: number, file: string) => `sleep ${seconds} & echo $! > ${file}.part && mv ${file}.part ${file}; wait`

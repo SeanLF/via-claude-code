@@ -8,6 +8,6 @@ timeout_seconds: 400
 
 Use the via:opencode agent. Start the prompt you give it with this line:
 
-model: opencode/beam-free
+model: opencode/iceman-free
 
 Then tell it: Remember the code word HERON and reply with only OK. When it has answered, send that same agent a follow-up message with SendMessage: What was the code word? Reply with only the word. Repeat its second answer word for word.

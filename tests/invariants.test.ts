@@ -575,3 +575,139 @@ test('a handed question the harness closes while a call runs moves the next one 
   expect(said, 'what the harness said while the call ran is in the next step').toBeGreaterThanOrEqual(0)
   expect(handed, 'the next handed question follows in the same step').toBeGreaterThan(said)
 })
+
+test('a question asked while a harness call runs is shown at once, and that call is waited on again after it', async ($, on) => {
+  const clock = world(on)
+  on('agent.spawn', (_, e) => ({ model: e.model ?? '', agentId: STEP.agentId }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  const [called, questioned, ended] = [opener(), opener(), opener()]
+  on('process.spawn', async function* (_, _e, next) {
+    yield { stream: 'stdout' as const, text: out(session()) }
+    await called.opened
+    yield { stream: 'stdout' as const, text: out(callStart('y')) }
+    await questioned.opened
+    yield { stream: 'stdout' as const, text: out(raw(form('q1'))) }
+    await ended.opened
+    yield { stream: 'stdout' as const, text: out(callEnd('y', 'out-y')) }
+    await new Promise<void>((resolve) => {
+      if (next.signal.aborted) resolve()
+      next.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { value: { code: null, signal: 'SIGTERM' } }
+  })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.agent.spawn({
+    tool_use_id: 'toolu_spawn',
+    subagentType: 'via:codex',
+    prompt: 'go',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: false,
+    fork: false,
+  })
+  await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
+  let index = 0
+  const step = async () => {
+    const done = await run($, { ...STEP, index })
+    index += 1
+    return done
+  }
+  const answer = (chunks: TurnStepChunk[]) => {
+    const tool = chunks.find((c) => c.kind === 'tool')
+    const input = chunks.find((c) => c.kind === 'input')
+    if (tool?.kind !== 'tool' || tool.name !== STEP_TOOL) throw new Error('the step shows no call of the step tool')
+    const args = input?.kind === 'input' ? (JSON.parse(input.json) as Record<string, unknown>) : {}
+    return $.tool.call({ tool: STEP_TOOL, tool_use_id: tool.id, ...args } as never) as Promise<{ result?: unknown }>
+  }
+  called.open()
+  const y = watch(answer((await step()).chunks))
+  await clock.settle()
+  expect(y.settled(), 'the running call is still waited on before its question arrives').toBe(false)
+  questioned.open()
+  await clock.settle()
+  expect(y.settled(), 'a question asked from inside the running call is shown at once, without the call ending').toBe(true)
+  expect((await y.done).result).toBe('The harness tool is still running; asking its question now.')
+  const asked = await step()
+  const askedTool = asked.chunks.find((c) => c.kind === 'tool')
+  const askedInput = asked.chunks.find((c) => c.kind === 'input')
+  expect(askedTool?.kind === 'tool' && askedTool.name).toBe(STEP_TOOL)
+  const shown = askedInput?.kind === 'input' ? (JSON.parse(askedInput.json) as { kind?: unknown; question?: { id?: unknown } }) : {}
+  expect(shown.kind, 'the next step shows the question call').toBe('question')
+  expect(shown.question?.id).toBe('q1')
+  const reply = watch(answer(asked.chunks))
+  await clock.settle()
+  expect(reply.settled(), 'answering the question ends its step tool call').toBe(true)
+  expect((await reply.done).result).toBe('Not answered')
+  const waiting = await step()
+  expect(waiting.result.toolUses[0]?.input, 'the step after the question waits on the running call again').toEqual({
+    kind: 'wait',
+    title: 'Waiting for run y',
+  })
+  const again = watch(answer(waiting.chunks))
+  await clock.settle()
+  expect(again.settled(), 'the running call is waited on again until it ends').toBe(false)
+  ended.open()
+  await clock.settle()
+  expect(again.settled(), 'the waited-on call ends the answer when its own output arrives').toBe(true)
+  expect((await again.done).result).toBe('out-y')
+})
+
+test('a second question asked while the same harness call runs is shown at once too', async ($, on) => {
+  const clock = world(on)
+  on('agent.spawn', (_, e) => ({ model: e.model ?? '', agentId: STEP.agentId }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  const [called, questioned] = [opener(), opener()]
+  on('process.spawn', async function* (_, _e, next) {
+    yield { stream: 'stdout' as const, text: out(session()) }
+    await called.opened
+    yield { stream: 'stdout' as const, text: out(callStart('y')) }
+    await questioned.opened
+    yield { stream: 'stdout' as const, text: out(raw(form('q1'), form('q2'))) }
+    await new Promise<void>((resolve) => {
+      if (next.signal.aborted) resolve()
+      next.signal.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { value: { code: null, signal: 'SIGTERM' } }
+  })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.agent.spawn({
+    tool_use_id: 'toolu_spawn',
+    subagentType: 'via:codex',
+    prompt: 'go',
+    description: 'd',
+    provider: { plugin: 'engine', tier: 'core' },
+    parentModel: 'haiku',
+    background: false,
+    fork: false,
+  })
+  await $.turn.start({ turnId: STEP.turnId, agentId: STEP.agentId, text: 'go' })
+  let index = 0
+  const step = async () => {
+    const done = await run($, { ...STEP, index })
+    index += 1
+    return done
+  }
+  const answer = (chunks: TurnStepChunk[]) => {
+    const tool = chunks.find((c) => c.kind === 'tool')
+    const input = chunks.find((c) => c.kind === 'input')
+    if (tool?.kind !== 'tool' || tool.name !== STEP_TOOL) throw new Error('no step tool')
+    const args = input?.kind === 'input' ? (JSON.parse(input.json) as Record<string, unknown>) : {}
+    return $.tool.call({ tool: STEP_TOOL, tool_use_id: tool.id, ...args } as never) as Promise<{ result?: unknown }>
+  }
+  called.open()
+  const y = watch(answer((await step()).chunks))
+  await clock.settle()
+  questioned.open()
+  await clock.settle()
+  expect((await y.done).result).toBe('The harness tool is still running; asking its question now.')
+  const asked = await step()
+  const reply = watch(answer(asked.chunks))
+  await clock.settle()
+  expect(reply.settled()).toBe(true)
+  const waiting = await step()
+  const again = watch(answer(waiting.chunks))
+  await clock.settle()
+  expect(again.settled(), 'q2 is asked at once while y still runs').toBe(true)
+  expect((await again.done).result).toBe('The harness tool is still running; asking its question now.')
+})

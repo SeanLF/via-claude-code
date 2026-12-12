@@ -12,11 +12,12 @@ export const CODEX: AcpSpec = {
   acp: 2,
   modes: {
     readOnly: { agentMode: 'read-only', policy: 'deny' },
+    plan: { agentMode: 'read-only', policy: 'deny', config: { collaboration_mode: 'plan' } },
     bypassPermissions: { agentMode: 'agent-full-access', policy: 'allow' },
     dontAsk: { agentMode: 'workspace-write', policy: 'deny' },
     default: { agentMode: 'workspace-write', policy: 'ask' },
     acceptEdits: { agentMode: 'workspace-write', policy: 'ask' },
-    auto: { agentMode: 'workspace-write', policy: 'ask' },
+    auto: { agentMode: 'agent', policy: 'ask' },
   },
   thinking: 'reasoning_effort',
 }
@@ -28,7 +29,7 @@ export function codexMode(choice: Choice, mode: Mode): AcpMode {
 export const codex = {
   name: 'codex',
   bin: 'codex',
-  about: "Codex CLI agent: OpenAI's models, own tools in Codex's sandbox (none in bypass mode); asks you before going past it.",
+  about: "Codex CLI agent: OpenAI's models, with Codex's own tools in its sandbox; it asks before going past the sandbox.",
   catalogue: {
     argv: ['codex', 'debug', 'models'],
     ids: (stdout: string) => {
@@ -44,7 +45,8 @@ export const codex = {
     },
   },
   readOnly: 'enforced',
-  tools: ['read', 'write'],
+  plan: 'native',
+  tools: ['read'],
   thinking: 'offered',
   options: true,
   steer: true,
@@ -79,7 +81,7 @@ export const codex = {
     },
   },
   start: ({ choice, prompt, session, root, inbox, files, guard, mode, installed }) => {
-    const readOnly = codexMode(choice, mode).agentMode === 'read-only'
+    const readOnly = choice.tools === 'read'
     if (readOnly && guard === undefined) throw new Error('codex cannot prove read-only without its MCP guard')
     if (installed === undefined) throw new Error('codex-acp is not installed')
     return acpStart(CODEX, {

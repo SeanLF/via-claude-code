@@ -1,4 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk/unstable'
+import { closeOutcome } from './ending.mts'
 import {
   checkSelect,
   currentModel,
@@ -11,7 +12,7 @@ import {
   tune,
   type Wanted,
 } from './options.mts'
-import type { Driver, Shell } from './relay.mts'
+import type { Closed, Driver, Shell } from './relay.mts'
 import { type Banners, dropBanner, forgetSession, noteBanner, openSession, pause, rpcCode } from './session.mts'
 import { type Translator, translator } from './v1.mts'
 
@@ -39,7 +40,7 @@ type Chat = {
   readonly reopens: boolean
   readonly queue: string[]
   readonly steering: Set<Promise<void>>
-  readonly closing: { run: () => Promise<void> }
+  readonly closing: { run: () => Promise<Closed> }
   interrupt: string | undefined
   last: acp.PromptResponse | undefined
   extensionSteers: Promise<void>
@@ -252,8 +253,9 @@ const forgetV1 = (run: Run, init: acp.InitializeResponse): Promise<void> => {
 }
 
 const settle = async (chat: Chat): Promise<acp.PromptResponse | undefined> => {
-  await Promise.race([chat.closing.run(), pause(2000)])
-  chat.closing.run = async () => {}
+  const outcome = chat.closing.run()
+  const winner = await Promise.race([outcome, pause(2000).then(() => 'timeout' as const)])
+  chat.closing.run = () => (winner === 'timeout' ? Promise.resolve('timeout') : outcome)
   return chat.last
 }
 
@@ -281,13 +283,9 @@ const drive = async (run: Run): Promise<acp.PromptResponse | undefined> => {
   })
   const caps = init.agentCapabilities?.sessionCapabilities
   const closing = {
-    run: caps?.close
-      ? async () => {
-          await ctx.request(acp.methods.agent.session.close, { sessionId }).catch(() => {})
-        }
-      : async () => {},
+    run: () => closeOutcome(caps?.close ? () => ctx.request(acp.methods.agent.session.close, { sessionId }) : undefined),
   }
-  shell.onClose(() => closing.run())
+  shell.onClose(() => closing.run(), sessionId)
 
   const link: Link = { ctx, shell, sessionId }
   const tuning = readTuning(shell)

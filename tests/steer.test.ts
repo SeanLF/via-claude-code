@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { type Asking, type Pending, showQuestions } from '../hooks/questions/steer'
+import type { Ask } from '../hooks/harness/adapter'
+import { type Asking, answerAsk, type Inbox, type Pending, showQuestions } from '../hooks/questions/steer'
 
 import {
   agentInfo,
@@ -318,6 +319,188 @@ test('an interrupt that lands after pi finished keeps the answer and names the i
   expect(result.answer).toContain('all done')
   expect(result.answer).toContain('Not delivered before pi finished')
   expect(result.answer).toContain('too late')
+})
+
+async function answeredAsk(ask: Ask, harness: string, answer: string) {
+  const inbox: Inbox = { name: harness, path: `${DATA}/inbox/${harness}-a1.jsonl`, files: `${DATA}/files/${harness}-a1`, lines: [] }
+  const inboxes = new Map([['a1', inbox]])
+  const shown: { question: string; labels: string[] }[] = []
+  const writes: Write[] = []
+  const dollar = {
+    ui: {
+      notify: async () => undefined,
+      ask: async (question: string, labels: readonly string[]) => {
+        shown.push({ question, labels: [...labels] })
+        return answer
+      },
+    },
+    fs: {
+      write: async (path: string, text: string) => {
+        writes.push({ path, text })
+        return undefined
+      },
+    },
+  } as never
+  await answerAsk(dollar, { inboxes, agentId: 'a1', inbox, ask, harness })
+  return { shown, writes }
+}
+
+test('a pi confirm with a message asks with that message under its title', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-1',
+      title: 'Delete the staging database',
+      kind: 'other',
+      dialog: 'confirm',
+      message: 'It removes every staging table.\nThis cannot be undone.',
+      options: [
+        { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'no', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'Yes',
+  )
+  expect(asked.shown).toEqual([
+    {
+      question: 'pi asks: Delete the staging database?\n\nIt removes every staging table. ⏎ This cannot be undone.',
+      labels: ['Yes', 'No'],
+    },
+  ])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-1', optionId: 'yes' }))
+})
+
+test('a pi select shows every choice by name and the second choice picked goes back', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-2',
+      title: 'Choose an environment',
+      kind: 'other',
+      dialog: 'select',
+      options: [
+        { optionId: 'choice-0', name: 'staging', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'prod', kind: 'allow_once' },
+        { optionId: 'choice-2', name: 'dev', kind: 'allow_once' },
+      ],
+    },
+    'pi',
+    'prod',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['staging', 'prod', 'dev'])
+  expect(asked.shown[0]?.question).toBe('pi asks: Choose an environment?')
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-2', optionId: 'choice-1' }))
+})
+
+test('a pi select whose choices read as refusals still shows every choice, each sending its own id', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-4',
+      title: 'Next step:',
+      kind: 'other',
+      dialog: 'select',
+      options: [
+        { optionId: 'choice-0', name: 'Continue', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'Cancel', kind: 'reject_once' },
+        { optionId: 'choice-2', name: 'Abort', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'Abort',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['Continue', 'Cancel', 'Abort'])
+  expect(asked.shown[0]?.question).toBe('pi asks: Next step?')
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-4', optionId: 'choice-2' }))
+})
+
+test('a pi confirm with no message still reads as its question, and a one-choice select too', async () => {
+  const confirm = await answeredAsk(
+    {
+      id: 'pi-5',
+      title: 'Overwrite config.json?',
+      kind: 'other',
+      dialog: 'confirm',
+      options: [
+        { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'no', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'pi',
+    'No',
+  )
+  expect(confirm.shown).toEqual([{ question: 'pi asks: Overwrite config.json?', labels: ['Yes', 'No'] }])
+  expect(confirm.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-5', optionId: 'no' }))
+  const single = await answeredAsk(
+    {
+      id: 'pi-6',
+      title: 'Pick a target',
+      kind: 'other',
+      dialog: 'select',
+      options: [{ optionId: 'choice-0', name: 'staging', kind: 'allow_once' }],
+    },
+    'pi',
+    'staging',
+  )
+  expect(single.shown[0]?.question).toBe('pi asks: Pick a target?')
+  expect(single.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-6', optionId: 'choice-0' }))
+})
+
+test('a pi select of six shows three choices and Deny, and a typed fifth name picks that choice', async () => {
+  const asked = await answeredAsk(
+    {
+      id: 'pi-3',
+      title: 'Choose an environment',
+      kind: 'other',
+      dialog: 'select',
+      options: [
+        { optionId: 'choice-0', name: 'alpha', kind: 'allow_once' },
+        { optionId: 'choice-1', name: 'beta', kind: 'allow_once' },
+        { optionId: 'choice-2', name: 'gamma', kind: 'allow_once' },
+        { optionId: 'choice-3', name: 'delta', kind: 'allow_once' },
+        { optionId: 'choice-4', name: 'epsilon', kind: 'allow_once' },
+        { optionId: 'choice-5', name: 'zeta', kind: 'allow_once' },
+      ],
+    },
+    'pi',
+    '  EPSILON  ',
+  )
+  expect(asked.shown[0]?.labels).toEqual(['alpha', 'beta', 'gamma', 'Deny'])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: 'pi-3', optionId: 'choice-4' }))
+})
+
+test("a codex-style ask still shows its first allow and its deny in today's words", async () => {
+  const asked = await answeredAsk(
+    {
+      id: '7-k1-1',
+      title: 'Run command',
+      kind: 'execute',
+      command: 'rm -rf build',
+      options: [
+        { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+        { optionId: 'approved-for-session', name: 'Always', kind: 'allow_always' },
+        { optionId: 'abort', name: 'No', kind: 'reject_once' },
+      ],
+    },
+    'codex',
+    'Yes',
+  )
+  expect(asked.shown).toEqual([{ question: 'codex wants to run `rm -rf build`. Allow it?', labels: ['Yes', 'No'] }])
+  expect(asked.writes.at(-1)?.text).toContain(JSON.stringify({ answer: '7-k1-1', optionId: 'approved' }))
+})
+
+test("another harness's ask keeps today's words, even with several allows or a dialog kind only pi gives", async () => {
+  const options = [
+    { optionId: 'approved', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'approved-cmd', name: 'Yes for this command', kind: 'allow_once' },
+    { optionId: 'abort', name: 'No', kind: 'reject_once' },
+  ]
+  const several = await answeredAsk({ id: '7-k1-2', title: 'Run command', kind: 'execute', command: 'make', options }, 'codex', 'No')
+  expect(several.shown).toEqual([{ question: 'codex wants to run `make`. Allow it?', labels: ['Yes', 'No'] }])
+  const claimed = await answeredAsk(
+    { id: '7-k1-3', title: 'Run command', kind: 'execute', command: 'make', dialog: 'select', message: 'Pick Yes.', options },
+    'codex',
+    'No',
+  )
+  expect(claimed.shown).toEqual([{ question: 'codex wants to run `make`. Allow it?', labels: ['Yes', 'No'] }])
 })
 
 test('a dialog whose question the harness closed is answered at once with no answers, though the person never answered', async () => {

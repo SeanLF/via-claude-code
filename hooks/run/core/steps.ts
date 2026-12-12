@@ -249,19 +249,19 @@ function afterClock(call: Call, since: Clock, at: Clock): Answer | undefined {
   return { result: `The harness tool is still running after ${CALL_HOLD_MS / 60_000} minutes; waiting on in the next step.` }
 }
 
-function showSpawn(call: Call, from: number): { from: number; answer?: Answer } {
-  let at = from
-  for (; at < call.job.log.length; at += 1) {
-    const item = call.job.log[at]
-    if (item?.kind === 'call-end' && item.id === call.ref.id) break
-    if (item?.kind === 'spawn') {
+function showAside(call: Call, from: number): { from: number; answer?: Answer } {
+  for (let at = from; at < call.job.log.length; at += 1) {
+    const item = call.job.reading.taken.has(at) ? undefined : call.job.log[at]
+    if (item?.kind === 'call-end' && item.id === call.ref.id) return { from: at }
+    if (item?.kind === 'spawn' || (item?.kind === 'call-start' && item.input.question)) {
+      const prefix = 'The harness tool is still running; '
       call.job.reading = take(call.job.reading, at)
       owe(call.job, item, call.waiting)
       call.w.calls.delete(call.toolUseId)
-      return { from: at, answer: { result: 'The harness tool is still running; showing its subagent now.' } }
+      return { from: at, answer: { result: prefix + (item.kind === 'spawn' ? 'showing its subagent now.' : 'asking its question now.') } }
     }
   }
-  return { from: at }
+  return { from: call.job.log.length }
 }
 
 function callOf(world: Steps, toolUseId: string | undefined): Call | undefined {
@@ -295,21 +295,21 @@ async function holdCall(
   started: Promise<Clock>,
 ): Promise<Answer> {
   const { job, ref } = call
-  let from = job.log.length
+  let from = job.reading.cursor
   let waited = false
   for (;;) {
     const done = endOf(job.log, ref.id)
     if (done !== undefined) return callDone(call, done)
     if (over(job)) return { result: endedBefore(job) }
+    const seen = showAside(call, from)
+    if (seen.answer !== undefined) return seen.answer
+    from = seen.from
     const held = waited ? afterClock(call, await started, await read()) : undefined
     if (held !== undefined) return held
     const arrived = await pulled(job, () => wait(ref.agentId, job.turnId))
     waited = true
     const lost = unarrived(job, arrived)
     if (lost !== undefined) return lost
-    const seen = showSpawn(call, from)
-    if (seen.answer !== undefined) return seen.answer
-    from = seen.from
   }
 }
 

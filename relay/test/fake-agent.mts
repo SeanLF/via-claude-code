@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk/unstable'
@@ -30,7 +31,7 @@ await acp
   .agent()
   .onRequest(acp.methods.agent.initialize, (ctx) => {
     offered = ctx.params.clientCapabilities
-    const closing = process.env.FAKE_CLOSE === 'resume' ? { close: {}, resume: {} } : process.env.FAKE_CLOSE === '1' ? { close: {} } : {}
+    const closing = process.env.FAKE_CLOSE === 'resume' ? { close: {}, resume: {} } : process.env.FAKE_CLOSE ? { close: {} } : {}
     const titled = process.env.FAKE_TITLE ? { ...closing, title: {} } : closing
     const forgets = process.env.FAKE_DELETE
     const sessionCapabilities = !forgets
@@ -88,8 +89,10 @@ await acp
     log(`title ${ctx.params.title}`)
     return { title: ctx.params.title }
   })
-  .onRequest(acp.methods.agent.session.close, () => {
+  .onRequest(acp.methods.agent.session.close, async () => {
     log('close')
+    if (process.env.FAKE_CLOSE === 'fail') throw acp.RequestError.internalError({ details: 'could not close the session' })
+    if (process.env.FAKE_CLOSE === 'never') await new Promise<never>(() => {})
     return {}
   })
   .onRequest(acp.methods.agent.session.resume, () => {
@@ -101,6 +104,18 @@ await acp
     if (process.env.FAKE_HANG !== 'stubborn') release?.()
   })
   .onRequest(acp.methods.agent.session.prompt, async (ctx) => {
+    if (process.env.FAKE_LEFTOVER === '1' || process.env.FAKE_LEFTOVER === 'session') {
+      const leftover = spawn('sh', ['-c', 'trap "" TERM; exec sleep 30'], {
+        stdio: 'ignore',
+        ...(process.env.FAKE_LEFTOVER === 'session' ? { detached: true } : {}),
+      })
+      if (process.env.FAKE_LEFTOVER === 'session') leftover.unref()
+      log(`leftover ${leftover.pid}`)
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        const ps = spawnSync('ps', ['-o', 'comm=', '-p', String(leftover.pid)], { encoding: 'utf8' })
+        if (ps.status !== 0 || ps.stdout.trim() === 'sleep') break
+      }
+    }
     if (process.env.FAKE_HANG) log('prompt')
     if (process.env.FAKE_HANG && (process.env.FAKE_HANG !== 'once' || prompts++ === 0)) {
       await ctx.client.notify(acp.methods.client.session.update, {
@@ -225,7 +240,20 @@ await acp
         toolCall:
           process.env.FAKE_ASK_ID_ONLY === '1' || process.env.FAKE_ASK_DONE === '1' || process.env.FAKE_ASK_OTHER_SESSION === '1'
             ? { toolCallId: 'ask-1', status: 'pending' }
-            : { toolCallId: 'ask-1', title: 'rm -rf build', kind: 'execute', status: 'pending' },
+            : {
+                toolCallId: process.env.FAKE_ASK_CALL_ID ?? 'ask-1',
+                title: 'rm -rf build',
+                kind: 'execute',
+                status: 'pending',
+                ...(process.env.FAKE_ASK_MESSAGE
+                  ? {
+                      rawInput: {
+                        ...(process.env.FAKE_ASK_NO_METHOD === '1' ? {} : { method: 'confirm' }),
+                        message: process.env.FAKE_ASK_MESSAGE,
+                      },
+                    }
+                  : {}),
+              },
         options: [
           { optionId: 'allow_once', name: 'Allow', kind: 'allow_once' },
           { optionId: 'reject_once', name: 'Deny', kind: 'reject_once' },

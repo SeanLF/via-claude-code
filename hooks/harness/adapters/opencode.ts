@@ -23,6 +23,7 @@ export const OPENCODE: AcpSpec = {
   steer: 'prompt',
   modes: {
     readOnly: { policy: 'deny' },
+    plan: { policy: 'deny', config: { mode: 'plan' } },
     bypassPermissions: { policy: 'allow' },
     dontAsk: { policy: 'deny' },
     default: { policy: 'ask' },
@@ -34,27 +35,23 @@ export const OPENCODE: AcpSpec = {
 
 export function opencodeRun(choice: Choice, mode: Mode, agentId: string): { agent?: string; policy: Policy } {
   const { policy } = acpMode(OPENCODE, choice.tools === 'read', mode)
-  return choice.tools === 'read' || mode === 'plan' ? { agent: `via-read-${agentId}`, policy } : { policy }
+  return choice.tools === 'read' ? { agent: `via-read-${agentId}`, policy } : { policy }
 }
 
 export const opencode = {
   name: 'opencode',
   bin: 'opencode',
-  about: "OpenCode CLI agent: any provider's model, including OpenCode's free ones, own tools (edits files).",
+  about: "OpenCode CLI agent: any provider's model, including OpenCode's free ones, with its own tools (it edits files).",
   catalogue: { argv: ['opencode', 'models'], ids: (stdout: string) => stdout.split('\n').map((line) => line.trim()) },
   readOnly: 'enforced',
-  tools: ['read', 'write'],
+  plan: 'native',
+  tools: ['read'],
   thinking: 'offered',
   options: true,
   steer: true,
   defaultModel: false,
   models: 'opencode models lists them.',
   relay: {},
-  unsafeReadOnly: {
-    folder: '.opencode',
-    harmless: ['bin', '.gitignore'],
-    why: 'opencode loads plugins, tools and config from .opencode on every run, before any permission applies',
-  },
   start: ({ choice, prompt, session, root, inbox, files, mode, agentId }) => {
     const run = opencodeRun(choice, mode, agentId)
     const injected: Record<string, string> = run.agent

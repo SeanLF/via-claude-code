@@ -178,6 +178,32 @@ test("pi-acp's terminal output appends its updates, and a rolled window replaces
   expect(rolledCalled.output.length).toBeLessThanOrEqual(2001)
 })
 
+test('an ask line passes its message and dialog kind through to the ask, and a message that is no string is ignored', () => {
+  const parse = relayEvents('pi')
+  const options = [
+    { optionId: 'yes', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'no', name: 'No', kind: 'reject_once' },
+  ]
+  expect(
+    parse(
+      JSON.stringify({
+        relay: 'ask',
+        id: 'a1',
+        title: 'Delete it?',
+        kind: 'other',
+        message: 'It removes staging.',
+        dialog: 'confirm',
+        options,
+      }),
+    ),
+  ).toEqual([
+    { k: 'ask', ask: { id: 'a1', title: 'Delete it?', kind: 'other', message: 'It removes staging.', dialog: 'confirm', options } },
+  ])
+  expect(parse(JSON.stringify({ relay: 'ask', id: 'a2', title: 'Delete it?', kind: 'other', message: 42, options }))).toEqual([
+    { k: 'ask', ask: { id: 'a2', title: 'Delete it?', kind: 'other', options } },
+  ])
+})
+
 test('a delta call whose text says exited with code 0 still shows its real exit code 2', () => {
   const parse = relayEvents()
   parse(JSON.stringify({ relay: 'steered' }))

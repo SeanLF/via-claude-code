@@ -70,10 +70,10 @@ export function unwrapped(text: string): string {
 
 const STEP = 'mcp__plugin_via_step__step'
 
-function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: string; thinking?: string } {
+function choiceOf(world: World, adapter: Adapter, prompt: string): { model?: string } {
   const asked = promptOf(unwrapped(prompt), adapter)
   const fallback = adapter.defaultModel && isModel(world.defaultModel) ? world.defaultModel : undefined
-  return { model: asked.model ?? fallback, thinking: asked.thinking }
+  return { model: asked.model ?? fallback }
 }
 
 function handsBack(event: { permissionMode?: string; isTeammate?: boolean; workflow?: unknown; fork?: boolean }): boolean {
@@ -112,7 +112,6 @@ async function spawnedChild({ world, e, next }: Spawn, $: Host, adapter: Adapter
 }
 
 async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId: string): Promise<void> {
-  world.seeds.set(agentId, e.prompt)
   if (e.background) world.background.add(agentId)
   else world.background.delete(agentId)
   const terms = { harness: adapter.name, handback: handsBack(e), mode: e.permissionMode ?? 'default' }
@@ -123,10 +122,16 @@ async function keepSpawn({ world, e }: Spawn, $: Host, adapter: Adapter, agentId
   else await createRecord(world, $, agentId, { ...terms, description: e.description, cwd })
 }
 
+async function resumeIn({ world, e }: Spawn, $: Host): Promise<void> {
+  if (e.resume === undefined) return
+  const resumed = await recordOf(world, $, e.resume.agentId)
+  if (resumed) world.records.set(e.resume.agentId, { ...resumed, mode: e.permissionMode ?? 'default' })
+}
 async function spawnedOwn(spawn: Spawn, $: Host, adapter: Adapter | undefined): Promise<AgentSpawnResult> {
   const { world, e, next } = spawn
   const choice = adapter && !e.resume ? choiceOf(world, adapter, e.prompt) : undefined
-  const shown = choice && !e.workflow ? [choice.model, choice.thinking].filter(Boolean).join(' · ') : ''
+  const shown = choice && !e.workflow ? [choice.model].filter(Boolean).join(' · ') : ''
+  if (adapter) await resumeIn(spawn, $)
   const started = await next(
     adapter && choice ? { ...e, model: choice.model ?? adapter.name, ...(shown ? { description: `${e.description} · ${shown}` } : {}) } : e,
   )
@@ -139,7 +144,14 @@ async function spawned(spawn: Spawn, $: Host): Promise<AgentSpawnResult> {
   const [plugin, name = ''] = (e.subagentType ?? '').split(':')
   const adapter = plugin === $.plugin.name ? world.adapters.get(name) : undefined
   const key = adapter && e.tool_use_id.startsWith(CHILD_CALL) ? world.spawns.get(e.tool_use_id) : undefined
-  return adapter && key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter)
+  if (adapter === undefined) return spawnedOwn(spawn, $, adapter)
+  const mode = e.permissionMode ?? 'default'
+  world.starting.push(mode)
+  try {
+    return await (key !== undefined ? spawnedChild(spawn, $, adapter, key) : spawnedOwn(spawn, $, adapter))
+  } finally {
+    world.starting.splice(world.starting.indexOf(mode), 1)
+  }
 }
 
 function onAppend(on: On, world: World): void {
@@ -168,8 +180,7 @@ function onTurnStart(on: On, world: World): void {
         world.turns.set(event.turnId, { prompt: '', wake: true })
         return next(event)
       }
-      const prompt = unwrapped(rest ?? event.text) || world.seeds.get(event.agentId)
-      world.seeds.delete(event.agentId)
+      const prompt = unwrapped(rest ?? event.text)
       if (prompt) world.turns.set(event.turnId, { prompt })
     }
     return next(event)
@@ -184,7 +195,7 @@ export const register: Register = (on, options) => {
     latest: new Set(options.codexAcp === 'latest' ? ['codex'] : []),
     timeoutMinutes: typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : 30,
     turns: new Map(),
-    seeds: new Map(),
+    starting: [],
     records: new Map(),
     installs: new Map(),
     others: new Set(),

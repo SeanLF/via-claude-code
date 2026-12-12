@@ -70,7 +70,7 @@ test('a store that refuses leaves the record in memory, and the step goes on', a
   expect(await recordOf(w, $, 'a1')).toMatchObject({ harness: 'pi' })
   expect(await recordOf(w, $, 'a2')).toBeUndefined()
   expect(logged).toHaveLength(1)
-  expect(logged[0]).toContain('runs read-only, without its last answer')
+  expect(logged[0]).toContain("runs in its harness's own default mode, without its last answer")
 })
 
 test('a long answer is stored by its end, so the store cannot fill; memory keeps it whole', async () => {
