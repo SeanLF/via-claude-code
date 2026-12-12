@@ -2,17 +2,17 @@ import type { EngineInterface } from 'claude-code'
 import type { Adapter } from '../harness/adapter'
 import { relayReady } from '../harness/install'
 import type { World } from '../world'
-import { type AgentRecord, forgetRecord, freshRecord, listRecords } from './record'
+import { type AgentRecord, forgetRecord, forgottenElsewhere, freshRecord } from './record'
 
-type Engine = Pick<EngineInterface, 'store' | 'ui' | 'process' | 'env' | 'fs' | 'plugin' | 'clock'>
+type Engine = Pick<EngineInterface, 'store' | 'ui' | 'process' | 'env' | 'fs' | 'plugin' | 'agent' | 'clock'>
 
 export const AGENTS_TOOL = 'agents'
 
 export const AGENTS_SPEC = {
   name: AGENTS_TOOL,
   description: [
-    "via's recent agents (Codex, OpenCode, agy, pi and muse runs from Agent calls with a via: type), newest first.",
-    "- list: each agent: harness, title, whether it is running (here or in another Claude Code session), and the shell command that opens its session in the harness's own UI (or why it cannot be opened now).",
+    "This session's via agents (Codex, OpenCode, agy, pi and muse runs from Agent calls with a via: type), newest first. For an agent of an older session, use the harness's own resume or delete.",
+    "- list: the running and recent agents in this session, each agent: harness, title, whether it is running, and the shell command that opens its session in the harness's own UI (or why it cannot be opened now). An earlier agent is opened or forgotten by its id.",
     '- open (agent): that command alone. Run it in a terminal pane for the person to watch or take over; via opens nothing.',
     "- forget (agent): deletes the agent's harness session and via's record of it, once the person says yes in a dialog. The agent can no longer be resumed.",
   ].join('\n'),
@@ -29,12 +29,52 @@ export const AGENTS_SPEC = {
 
 const quote = (word: string) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
-const sessionOf = (adapter: Adapter, agentId: string, record: AgentRecord) =>
-  record.session || (record.sessionStored ? undefined : adapter.sessionOf?.(agentId))
+const sessionOf = (adapter: Adapter, agentId: string, record: AgentRecord | undefined) =>
+  record ? record.session || (!record.rebuilt && !record.sessionStored ? adapter.sessionOf?.(agentId) : undefined) : undefined
 
-async function running($: Engine, world: World, agentId: string, record: AgentRecord): Promise<boolean> {
-  if (world.jobs.has(agentId)) return true
-  return record.runningUntil !== undefined && (await $.clock.now()) < record.runningUntil
+async function markedRunning($: Engine, record: AgentRecord | undefined): Promise<boolean> {
+  return record !== undefined && record.runningUntil !== undefined && (await $.clock.now()) < record.runningUntil
+}
+
+type Subject = {
+  harness: string
+  nested: boolean
+  title: string
+  cwd?: string
+  running: boolean
+  record: AgentRecord | undefined
+}
+
+type OursEntry = Subject & { id: string; startTime: number }
+
+async function ours($: Engine, world: World): Promise<OursEntry[]> {
+  type Provisional = OursEntry & { parentId?: string }
+  const provisional: Provisional[] = []
+  for (const info of await $.agent.list()) {
+    const record = await freshRecord(world, $, info.id)
+    if (record?.forgotten === true || (await forgottenElsewhere(world, $, info.id))) continue
+    const [plugin, name = ''] = info.type.split(':')
+    const harness = plugin === $.plugin.name && world.adapters.has(name) ? name : record?.harness
+    if (harness === undefined) continue
+    provisional.push({
+      id: info.id,
+      harness,
+      nested: record?.nested === true,
+      title: info.description,
+      cwd: record?.cwd ?? info.cwd,
+      running: live(info.taskStatus) || (await markedRunning($, record)),
+      record,
+      startTime: info.startTime,
+      parentId: info.parentId,
+    })
+  }
+  const viaIds = new Set(provisional.map((entry) => entry.id))
+  return provisional
+    .map(({ parentId, ...entry }) => ({
+      ...entry,
+      nested: entry.record !== undefined ? entry.nested : parentId !== undefined && parentId !== entry.id && viaIds.has(parentId),
+    }))
+    .sort((a, b) => b.startTime - a.startTime)
 }
 
 type Opening = { command: string; note?: string } | { why: string }
@@ -43,7 +83,16 @@ type Services = Map<string, Promise<boolean>>
 
 type Reopen = NonNullable<Adapter['reopen']>
 type Service = NonNullable<Reopen['service']>
-type OpeningArgs = { w: World; agentId: string; record: AgentRecord; services?: Services }
+type OpeningArgs = {
+  w: World
+  agentId: string
+  harness: string
+  nested: boolean
+  cwd?: string
+  running: boolean
+  record: AgentRecord | undefined
+  services?: Services
+}
 
 async function checkService($: Engine, service: Service): Promise<boolean> {
   const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
@@ -56,15 +105,14 @@ async function serviceUp($: Engine, services: Services, name: string, service: S
   return (await services.get(name)) ?? false
 }
 
-function commandOf(record: AgentRecord, reopen: Reopen, session: string): Opening {
+const live = (status: string | undefined) => status === 'running' || status === 'pending' || status === 'paused'
+function commandOf(cwd: string | undefined, reopen: Reopen, session: string): Opening {
   const argv = reopen.argv(session).map(quote).join(' ')
   return {
-    command: record.cwd ? `cd ${quote(record.cwd)} && ${argv}` : argv,
-    ...(reopen.note || !record.cwd
+    command: cwd ? `cd ${quote(cwd)} && ${argv}` : argv,
+    ...(reopen.note || !cwd
       ? {
-          note: [reopen.note, record.cwd ? '' : 'Run it in the folder the agent worked in: via did not record it.']
-            .filter(Boolean)
-            .join(' '),
+          note: [reopen.note, cwd ? '' : 'Run it in the folder the agent worked in: via did not record it.'].filter(Boolean).join(' '),
         }
       : {}),
   }
@@ -73,35 +121,46 @@ function commandOf(record: AgentRecord, reopen: Reopen, session: string): Openin
 async function opening($: Engine, args: OpeningArgs): Promise<Opening> {
   const { w, agentId, record } = args
   const services = args.services ?? new Map<string, Promise<boolean>>()
-  const adapter = w.adapters.get(record.harness)
-  if (adapter === undefined) return { why: `via no longer drives ${record.harness}.` }
-  if (record.nested) return { why: `a subagent of a ${adapter.name} run: open its parent instead.` }
+  const adapter = w.adapters.get(args.harness)
+  if (adapter === undefined) return { why: `via no longer drives ${args.harness}.` }
+  if (args.nested) return { why: `a subagent of a ${adapter.name} run: open its parent instead.` }
   const session = sessionOf(adapter, agentId, record)
   if (!session) return { why: `it has no ${adapter.name} session yet.` }
   const reopen = adapter.reopen
   if (reopen === undefined) return { why: `${adapter.name} has no way to open a session in its own UI.` }
-  if (!reopen.midRun && (await running($, w, agentId, record)))
+  if (!reopen.midRun && (w.jobs.has(agentId) || args.running))
     return { why: `it is running: open it once its run ends, as a second ${adapter.name} on a session that is being written is unsafe.` }
   const service = reopen.service
   if (service && !(await serviceUp($, services, adapter.name, service))) return { why: service.why }
-  return commandOf(record, reopen, session)
+  return commandOf(args.cwd, reopen, session)
 }
 
 async function list($: Engine, world: World): Promise<string> {
   const agents = []
   const services: Services = new Map()
-  for (const [agentId, record] of await listRecords(world, $)) {
-    if (record.nested) continue
-    const open = await opening($, { w: world, agentId, record, services })
+  for (const entry of await ours($, world)) {
+    if (entry.nested) continue
+    const open = await opening($, {
+      w: world,
+      agentId: entry.id,
+      harness: entry.harness,
+      nested: entry.nested,
+      cwd: entry.cwd,
+      running: entry.running,
+      record: entry.record,
+      services,
+    })
     agents.push({
-      agent: agentId,
-      harness: record.harness,
-      title: record.description ?? '',
-      running: await running($, world, agentId, record),
+      agent: entry.id,
+      harness: entry.harness,
+      title: entry.title,
+      running: world.jobs.has(entry.id) || entry.running,
       ...open,
     })
   }
-  return agents.length === 0 ? 'via has no agents on record.' : JSON.stringify(agents, null, 1)
+  return agents.length === 0
+    ? "via has no running or recent agents in this session. open and forget still take an earlier agent's id."
+    : JSON.stringify(agents, null, 1)
 }
 
 type Outcome = { result: string; isError?: true }
@@ -110,7 +169,8 @@ const failed = (result: string): Outcome => ({ result, isError: true })
 type Forgetting = {
   w: World
   agentId: string
-  record: AgentRecord
+  record: AgentRecord | undefined
+  title: string
   adapter: Adapter
   session: string | undefined
   busy: string
@@ -120,7 +180,7 @@ type RelayLine = { relay?: unknown; how?: unknown; message?: unknown }
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
 function questionOf(forgetting: Forgetting): string {
-  const title = forgetting.record.description ? `"${forgetting.record.description}" ` : ''
+  const title = forgetting.title ? `"${forgetting.title}" ` : ''
   const what = forgetting.session
     ? `its ${forgetting.adapter.name} session (${forgetting.session}) and via's record of it`
     : "via's record of it (it has no harness session)"
@@ -133,8 +193,9 @@ async function askForget($: Engine, forgetting: Forgetting): Promise<Outcome | u
   if (answer === undefined) return failed(`Not forgotten: nobody answered the question (a -p run, or the dialog was dismissed).`)
   if (answer !== FORGET) return { result: `Not forgotten: the person chose "${answer}".` }
   const now = await freshRecord(forgetting.w, $, forgetting.agentId)
-  if (now === undefined) return { result: `${forgetting.agentId} was already forgotten.` }
-  if (await running($, forgetting.w, forgetting.agentId, now)) return failed(forgetting.busy)
+  if (forgetting.record !== undefined && now === undefined) return { result: `${forgetting.agentId} was already forgotten.` }
+  const taskRunning = live((await $.agent.list()).find((agent) => agent.id === forgetting.agentId)?.taskStatus)
+  if (forgetting.w.jobs.has(forgetting.agentId) || taskRunning || (await markedRunning($, now))) return failed(forgetting.busy)
   if (sessionOf(forgetting.adapter, forgetting.agentId, now) !== forgetting.session)
     return failed(`Not forgotten: ${forgetting.agentId}'s session changed while you were asked. Ask again.`)
   return undefined
@@ -202,18 +263,20 @@ async function finishForget($: Engine, forgetting: Forgetting, how: string): Pro
   return { result: `Forgot ${forgetting.agentId}: ${harness}, and via's record removed.` }
 }
 
-async function forget($: Engine, world: World, agentId: string, record: AgentRecord): Promise<Outcome> {
-  const adapter = world.adapters.get(record.harness)
-  if (adapter === undefined) return failed(`via no longer drives ${record.harness}, so it cannot delete this agent's session.`)
-  if (record.nested) return failed(`${agentId} is a subagent of a ${adapter.name} run: its session is part of its parent's.`)
+async function forget($: Engine, world: World, agentId: string, subject: Subject): Promise<Outcome> {
+  const adapter = world.adapters.get(subject.harness)
+  if (adapter === undefined) return failed(`via no longer drives ${subject.harness}, so it cannot delete this agent's session.`)
+  if (subject.nested) return failed(`${agentId} is a subagent of a ${adapter.name} run: its session is part of its parent's.`)
   const busy = `${agentId} is running: stop it, or wait for its answer, before forgetting it.`
-  if (await running($, world, agentId, record)) return failed(busy)
-  const session = sessionOf(adapter, agentId, record)
+  if (world.jobs.has(agentId) || subject.running) return failed(busy)
+  const session = sessionOf(adapter, agentId, subject.record)
+  if (session === undefined && (subject.record === undefined || subject.record.rebuilt === true))
+    return failed(`via has no record of ${agentId}'s ${adapter.name} session, so it can't forget it: delete it in ${adapter.name} itself.`)
   if (session && adapter.forget === undefined)
     return failed(
       `${adapter.name} offers via no way to delete its sessions, so via keeps this agent: its session stays in ${adapter.name}'s history.`,
     )
-  const forgetting: Forgetting = { w: world, agentId, record, adapter, session, busy }
+  const forgetting: Forgetting = { w: world, agentId, record: subject.record, title: subject.title, adapter, session, busy }
   const asked = await askForget($, forgetting)
   if (asked !== undefined) return asked
   const deleted = await deleteSession($, forgetting)
@@ -221,15 +284,39 @@ async function forget($: Engine, world: World, agentId: string, record: AgentRec
   return finishForget($, forgetting, deleted)
 }
 
+async function subjectOf($: Engine, world: World, agentId: string, action: 'open' | 'forget'): Promise<Subject | Outcome> {
+  const entry = (await ours($, world)).find((candidate) => candidate.id === agentId)
+  const record = entry !== undefined ? entry.record : await freshRecord(world, $, agentId)
+  if (record?.forgotten === true || (await forgottenElsewhere(world, $, agentId)))
+    return action === 'forget' ? { result: `${agentId} was already forgotten.` } : failed(`via has no record of agent ${agentId}.`)
+  if (record === undefined && entry === undefined) return failed(`via has no record of agent ${agentId}.`)
+  return {
+    harness: record?.harness ?? entry?.harness ?? '',
+    nested: entry?.nested ?? record?.nested === true,
+    title: entry?.title ?? record?.description ?? '',
+    cwd: record?.cwd ?? entry?.cwd,
+    running: entry?.running ?? (await markedRunning($, record)),
+    record,
+  }
+}
+
 export async function agentsCall($: Engine, world: World, input: { action?: unknown; agent?: unknown }): Promise<Outcome> {
   if (input.action === 'list') return { result: await list($, world) }
   if (input.action !== 'open' && input.action !== 'forget') return failed('action must be list, open or forget.')
   const agentId = typeof input.agent === 'string' ? input.agent.trim() : ''
   if (!agentId) return failed(`${input.action} needs an agent: an id from list.`)
-  const record = await freshRecord(world, $, agentId)
-  if (record === undefined || record.rebuilt) return failed(`via has no record of agent ${agentId}: list shows the ones it has.`)
-  if (input.action === 'forget') return forget($, world, agentId, record)
-  const open = await opening($, { w: world, agentId, record })
+  const subject = await subjectOf($, world, agentId, input.action)
+  if ('result' in subject) return subject
+  if (input.action === 'forget') return forget($, world, agentId, subject)
+  const open = await opening($, {
+    w: world,
+    agentId,
+    harness: subject.harness,
+    nested: subject.nested,
+    cwd: subject.cwd,
+    running: subject.running,
+    record: subject.record,
+  })
   if ('why' in open) return failed(`${agentId} can't be opened now: ${open.why}`)
   return { result: open.note ? `${open.command}\n\n${open.note}` : open.command }
 }

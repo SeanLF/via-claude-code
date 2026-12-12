@@ -128,14 +128,6 @@ export async function freshRecord(world: Records, $: Store, agentId: string): Pr
   return isRecord(stored) ? stored : world.records.get(agentId)
 }
 
-export async function listRecords(world: Records, $: Store): Promise<[string, AgentRecord][]> {
-  await world.writing
-  const listed = await $.store.get(INDEX)
-  const ids = Array.isArray(listed) ? listed.filter((id): id is string => typeof id === 'string') : []
-  const found = await Promise.all(ids.map(async (id) => [id, await $.store.get(keyOf(id)).catch(() => undefined)] as const))
-  return found.flatMap(([id, record]) => (isRecord(record) ? [[id, record] as [string, AgentRecord]] : [])).reverse()
-}
-
 export function forgetRecord(world: Records, $: Store, agentId: string): Promise<void> {
   world.records.delete(agentId)
   const done = (world.writing ?? Promise.resolve()).then(async () => {

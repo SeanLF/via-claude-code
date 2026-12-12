@@ -12,7 +12,32 @@ type TestDollar = Parameters<TestBody>[0]
 function stored(on: TestOn, records: Record<string, Seeded>) {
   const store = agentStore(on, records)
   store.held.set('agent-ids', Object.keys(records))
+  const seeds = Object.entries(records)
+  on('agent.list', () => ({
+    value: seeds.flatMap(([id, seed], index) =>
+      store.held.has(`agent:${id}`)
+        ? [
+            agentInfo({
+              id,
+              description: seed.description ?? '',
+              type: `via:${seed.harness}`,
+              ...(seed.cwd ? { cwd: seed.cwd } : {}),
+              startTime: index,
+              taskStatus: 'completed',
+            }),
+          ]
+        : [],
+    ),
+  }))
   return store
+}
+
+function forgottenIds(on: TestOn, held: Map<string, unknown>) {
+  on('store.get', { key: 'forgotten-ids' }, () => ({ value: held.get('forgotten-ids') }))
+  on('store.set', { key: 'forgotten-ids' }, (_, event) => {
+    held.set(event.key, event.value)
+    return { value: undefined }
+  })
 }
 
 function processes(on: TestOn, answer: (argv: string[]) => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: '' })) {
@@ -86,19 +111,17 @@ test('an OpenCode session is not offered while no background service runs, which
   expect(open.text).toContain('anomalyco/opencode#51213')
 })
 
-test('open answers the command alone, and says when via has no folder for it', async ($, on) => {
+test('open answers the command alone', async ($, on) => {
   mock.env(on, ENV)
   stored(on, { c1: { harness: 'codex', session: 'cs-1', cwd: '/w' }, c2: { harness: 'codex', session: 'cs-2' }, c3: { harness: 'codex' } })
   processes(on)
   expect(await call($, { action: 'open', agent: 'c1' })).toEqual({ text: 'cd /w && codex resume cs-1', isError: false })
-  expect((await call($, { action: 'open', agent: 'c2' })).text).toBe(
-    'codex resume cs-2\n\nRun it in the folder the agent worked in: via did not record it.',
-  )
+  expect((await call($, { action: 'open', agent: 'c2' })).text).toBe('cd /repo && codex resume cs-2')
   expect(await call($, { action: 'open', agent: 'c3' })).toEqual({
     text: "c3 can't be opened now: it has no codex session yet.",
     isError: true,
   })
-  expect((await call($, { action: 'open', agent: 'zz' })).text).toBe('via has no record of agent zz: list shows the ones it has.')
+  expect((await call($, { action: 'open', agent: 'zz' })).text).toBe('via has no record of agent zz.')
 })
 
 test('a pi agent made since pi runs over ACP opens only once pi-acp gave it a session; an older one opens by its pi-<id>', async ($, on) => {
@@ -263,6 +286,8 @@ test('the tool is registered at session start, behind ToolSearch', async ($, on)
   })
   await $.session.start({ cwd: '/', surface: null, isInteractive: true })
   expect(registered).toEqual([{ name: 'agents', isDeferred: true, description: expect.stringContaining('- forget (agent)') }])
+  expect(registered[0]?.description).toContain('- list: the running and recent agents in this session')
+  expect(registered[0]?.description).toContain('An earlier agent is opened or forgotten by its id.')
 })
 
 test("an agent another Claude Code session is running shows as running, and can't be opened mid-run or forgotten", async ($, on) => {
@@ -279,20 +304,16 @@ test("an agent another Claude Code session is running shows as running, and can'
     ['c1', true, 'cd /w && codex resume cs-1'],
     ['o1', true, expect.stringContaining('it is running')],
   ])
+  expect(await call($, { action: 'open', agent: 'o1' })).toEqual({
+    text: "o1 can't be opened now: it is running: open it once its run ends, as a second opencode on a session that is being written is unsafe.",
+    isError: true,
+  })
   expect(await call($, { action: 'forget', agent: 'c1' })).toEqual({
     text: 'c1 is running: stop it, or wait for its answer, before forgetting it.',
     isError: true,
   })
   expect(asked).toEqual([])
   expect(ran.filter((r) => r.argv[1]?.endsWith('relay.mjs'))).toEqual([])
-})
-
-test('a run mark past its deadline is a session that died mid-run, and no longer holds its agent', async ($, on) => {
-  const clock = mock.clock(on)
-  mock.env(on, ENV)
-  stored(on, { p1: { harness: 'pi', cwd: '/w', runningUntil: 31 * MINUTE } })
-  await clock.advance(31 * MINUTE)
-  expect((await listed($))[0]).toMatchObject({ running: false, command: 'cd /w && pi --session pi-p1' })
 })
 
 test('a pi run marks its record while it runs, and clears the mark when it ends', async ($, on) => {
@@ -398,3 +419,257 @@ test(
     expect(store.record('a1')?.runningUntil).toBeUndefined()
   },
 )
+
+test("list shows this session's via agents and none the store alone holds", async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on, {
+    x9: { harness: 'codex', session: 'xs-1', cwd: '/w', description: 'old' },
+    c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
+  })
+  store.held.set('agent-ids', ['x9'])
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
+  }))
+  processes(on)
+  expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
+})
+
+test('the folder in the open command is the folder via recorded, falling back to Claude Code', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on, {
+    c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
+    c2: { harness: 'codex', session: 'cs-2', description: 'other' },
+  })
+  store.held.set('agent-ids', ['c1', 'c2'])
+  on('agent.list', () => ({
+    value: [
+      agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/wt/a', startTime: 1, taskStatus: 'completed' }),
+      agentInfo({ id: 'c2', description: 'other', type: 'via:codex', cwd: '/wt/b', startTime: 2, taskStatus: 'completed' }),
+    ],
+  }))
+  processes(on)
+  expect((await listed($)).map((a) => a.command)).toEqual(['cd /wt/b && codex resume cs-2', 'cd /w && codex resume cs-1'])
+  expect(await call($, { action: 'open', agent: 'c1' })).toEqual({ text: 'cd /w && codex resume cs-1', isError: false })
+  expect(await call($, { action: 'open', agent: 'c2' })).toEqual({ text: 'cd /wt/b && codex resume cs-2', isError: false })
+})
+
+test('open and forget read the stored record by id, and refuse an id via has no record of', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { o9: { harness: 'opencode', session: 'ses_9', cwd: '/w', description: 'old' } })
+  on('agent.list', () => ({ value: [] }))
+  const asked = dialog(on, 'Forget it')
+  const ran = processes(on, (argv) =>
+    argv[1]?.endsWith('relay.mjs')
+      ? { exitCode: 0, stdout: `${JSON.stringify({ relay: 'forgotten', sessionId: 'ses_9', how: 'deleted' })}\n` }
+      : SERVICE_UP(argv),
+  )
+  expect(await call($, { action: 'open', agent: 'zz' })).toEqual({ text: 'via has no record of agent zz.', isError: true })
+  expect(await call($, { action: 'forget', agent: 'zz' })).toEqual({ text: 'via has no record of agent zz.', isError: true })
+  expect(asked).toEqual([])
+  expect(ran.filter((r) => r.argv[1]?.endsWith('relay.mjs'))).toEqual([])
+  expect((await call($, { action: 'open', agent: 'o9' })).text).toContain('opencode -s ses_9')
+  expect((await call($, { action: 'forget', agent: 'o9' })).text).toBe(
+    "Forgot o9: opencode session ses_9 deleted, and via's record removed.",
+  )
+})
+
+test("an agent Claude Code lists under another type is still via's when the store names its harness", async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { p1: { harness: 'pi', session: 's1', cwd: '/w', description: 'docs' } })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'p1', description: 'docs', type: 'general-purpose', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
+  }))
+  processes(on)
+  expect(await listed($)).toEqual([{ agent: 'p1', harness: 'pi', title: 'docs', running: false, command: 'cd /w && pi --session s1' }])
+})
+
+test('a rebuilt record has no session to offer, guess or forget', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { p1: { harness: 'pi', rebuilt: true, cwd: '/w', description: 'docs' } })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'p1', description: 'docs', type: 'via:pi', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
+  }))
+  const asked = dialog(on, 'Forget it')
+  const ran = processes(on)
+  expect(await listed($)).toEqual([{ agent: 'p1', harness: 'pi', title: 'docs', running: false, why: 'it has no pi session yet.' }])
+  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({
+    text: "p1 can't be opened now: it has no pi session yet.",
+    isError: true,
+  })
+  expect(await call($, { action: 'forget', agent: 'p1' })).toEqual({
+    text: "via has no record of p1's pi session, so it can't forget it: delete it in pi itself.",
+    isError: true,
+  })
+  expect(asked).toEqual([])
+  expect(ran).toEqual([])
+})
+
+test('forget of a via agent with no record is refused, with no dialog and nothing forgotten', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on)
+  forgottenIds(on, store.held)
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
+  }))
+  const asked = dialog(on, 'Forget it')
+  const ran = processes(on)
+  expect(await call($, { action: 'forget', agent: 'c1' })).toEqual({
+    text: "via has no record of c1's codex session, so it can't forget it: delete it in codex itself.",
+    isError: true,
+  })
+  expect(asked).toEqual([])
+  expect(ran).toEqual([])
+  expect(store.held.get('forgotten-ids')).toBeUndefined()
+})
+
+test('an empty list says an earlier agent can still be opened or forgotten by id', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { o9: { harness: 'opencode', session: 'ses_9', cwd: '/w' } })
+  on('agent.list', () => ({ value: [] }))
+  processes(on)
+  expect((await call($, { action: 'list' })).text).toBe(
+    "via has no running or recent agents in this session. open and forget still take an earlier agent's id.",
+  )
+})
+
+test('a forgotten agent drops out of the list, and forgetting it again says it was already forgotten', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on, {
+    o1: { harness: 'opencode', session: 'ses_1', cwd: '/w', description: 'review' },
+    c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' },
+  })
+  forgottenIds(on, store.held)
+  on('agent.list', () => ({
+    value: [
+      agentInfo({ id: 'o1', description: 'review', type: 'via:opencode', cwd: '/w', startTime: 2, taskStatus: 'completed' }),
+      agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' }),
+    ],
+  }))
+  const asked = dialog(on, 'Forget it')
+  const ran = processes(on, (argv) =>
+    argv[1]?.endsWith('relay.mjs')
+      ? { exitCode: 0, stdout: `${JSON.stringify({ relay: 'forgotten', sessionId: 'ses_1', how: 'deleted' })}\n` }
+      : SERVICE_UP(argv),
+  )
+  expect((await call($, { action: 'forget', agent: 'o1' })).text).toBe(
+    "Forgot o1: opencode session ses_1 deleted, and via's record removed.",
+  )
+  expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
+  expect(await call($, { action: 'forget', agent: 'o1' })).toEqual({ text: 'o1 was already forgotten.', isError: false })
+  expect(asked).toHaveLength(1)
+  expect(ran.filter((r) => r.argv[1]?.endsWith('relay.mjs'))).toHaveLength(1)
+})
+
+test('a record decides nested alone, and parentId only fills in where there is no record', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, {
+    c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'parent' },
+    c2: { harness: 'codex', session: 'cs-2', cwd: '/w', description: 'child' },
+  })
+  on('agent.list', () => ({
+    value: [
+      agentInfo({ id: 'c1', description: 'parent', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: 'completed' }),
+      agentInfo({ id: 'c2', description: 'child', type: 'via:codex', cwd: '/w', startTime: 2, parentId: 'c1', taskStatus: 'completed' }),
+      agentInfo({ id: 'n1', description: 'nested', type: 'via:codex', cwd: '/w', startTime: 3, parentId: 'c1', taskStatus: 'completed' }),
+    ],
+  }))
+  processes(on)
+  expect((await listed($)).map((a) => a.agent)).toEqual(['c2', 'c1'])
+  expect(await call($, { action: 'open', agent: 'c2' })).toEqual({ text: 'cd /w && codex resume cs-2', isError: false })
+  expect(await call($, { action: 'open', agent: 'n1' })).toEqual({
+    text: "n1 can't be opened now: a subagent of a codex run: open its parent instead.",
+    isError: true,
+  })
+})
+
+test('a rebuilt record with a session set in this process uses that session', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { p1: { harness: 'pi', rebuilt: true, session: 's1', cwd: '/w', description: 'docs' } })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'p1', description: 'docs', type: 'via:pi', cwd: '/w', startTime: 1, taskStatus: 'completed' })],
+  }))
+  processes(on)
+  expect(await listed($)).toEqual([{ agent: 'p1', harness: 'pi', title: 'docs', running: false, command: 'cd /w && pi --session s1' }])
+  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({ text: 'cd /w && pi --session s1', isError: false })
+})
+
+test('an agent Claude Code says is running counts as running here, with no job of ours', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { p1: { harness: 'pi', session: 's1', cwd: '/w', description: 'docs' } })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'p1', description: 'docs', type: 'via:pi', cwd: '/w', startTime: 1, taskStatus: 'running' })],
+  }))
+  const asked = dialog(on, 'Forget it')
+  processes(on)
+  expect(await listed($)).toEqual([
+    { agent: 'p1', harness: 'pi', title: 'docs', running: true, why: expect.stringContaining('it is running') },
+  ])
+  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({
+    text: "p1 can't be opened now: it is running: open it once its run ends, as a second pi on a session that is being written is unsafe.",
+    isError: true,
+  })
+  expect(await call($, { action: 'forget', agent: 'p1' })).toEqual({
+    text: 'p1 is running: stop it, or wait for its answer, before forgetting it.',
+    isError: true,
+  })
+  expect(asked).toEqual([])
+})
+
+test('an agent Claude Code holds paused or pending counts as running too, so it is never opened or forgotten mid-run', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, { p1: { harness: 'pi', session: 's1', cwd: '/w', description: 'docs' } })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'p1', description: 'docs', type: 'via:pi', cwd: '/w', startTime: 1, taskStatus: 'paused' })],
+  }))
+  const asked = dialog(on, 'Forget it')
+  processes(on)
+  expect(await listed($)).toEqual([
+    { agent: 'p1', harness: 'pi', title: 'docs', running: true, why: expect.stringContaining('it is running') },
+  ])
+  expect(await call($, { action: 'open', agent: 'p1' })).toEqual({
+    text: "p1 can't be opened now: it is running: open it once its run ends, as a second pi on a session that is being written is unsafe.",
+    isError: true,
+  })
+  expect(await call($, { action: 'forget', agent: 'p1' })).toEqual({
+    text: 'p1 is running: stop it, or wait for its answer, before forgetting it.',
+    isError: true,
+  })
+  expect(asked).toEqual([])
+})
+
+test('open with no folder known says to run it in the folder the agent worked in', async ($, on) => {
+  mock.env(on, ENV)
+  agentStore(on, {
+    c1: { harness: 'codex', session: 'cs-1', description: 'fresh' },
+    c2: { harness: 'codex', session: 'cs-2', description: 'other' },
+  })
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '', startTime: 1, taskStatus: 'completed' })],
+  }))
+  processes(on)
+  const note = 'Run it in the folder the agent worked in: via did not record it.'
+  expect(await listed($)).toEqual([{ agent: 'c1', harness: 'codex', title: 'fresh', running: false, command: 'codex resume cs-1', note }])
+  expect((await call($, { action: 'open', agent: 'c1' })).text).toBe(`codex resume cs-1\n\n${note}`)
+  expect((await call($, { action: 'open', agent: 'c2' })).text).toBe(`codex resume cs-2\n\n${note}`)
+})
+
+test('forget is refused when Claude Code says the agent started running while the person was asked', async ($, on) => {
+  mock.env(on, ENV)
+  const store = agentStore(on, { c1: { harness: 'codex', session: 'cs-1', cwd: '/w', description: 'fresh' } })
+  let status: 'completed' | 'running' = 'completed'
+  on('agent.list', () => ({
+    value: [agentInfo({ id: 'c1', description: 'fresh', type: 'via:codex', cwd: '/w', startTime: 1, taskStatus: status })],
+  }))
+  const ran = processes(on)
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const questions = e.questions as { question: string }[]
+    status = 'running'
+    return { result: { questions, answers: { [questions[0]?.question ?? '']: 'Forget it' } } }
+  })
+  expect(await call($, { action: 'forget', agent: 'c1' })).toEqual({
+    text: 'c1 is running: stop it, or wait for its answer, before forgetting it.',
+    isError: true,
+  })
+  expect(ran).toEqual([])
+  expect(store.record('c1')).toBeDefined()
+})

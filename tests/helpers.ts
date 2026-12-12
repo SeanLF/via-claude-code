@@ -6,7 +6,10 @@ import type { World } from '../hooks/world'
 type TestDollar = Parameters<TestBody>[0]
 export type TestOn = Parameters<TestBody>[1]
 
-export const agentInfo = (agent: Pick<AgentInfo, 'id' | 'description' | 'type' | 'effort'>): AgentInfo => {
+export const agentInfo = (
+  agent: Pick<AgentInfo, 'id' | 'description' | 'type'> &
+    Partial<Pick<AgentInfo, 'effort' | 'cwd' | 'startTime' | 'parentId' | 'taskStatus'>>,
+): AgentInfo => {
   const info = {
     status: 'running' as const,
     kind: 'local_agent' as const,
