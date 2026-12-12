@@ -15515,6 +15515,7 @@ var newState = () => ({
   },
   cancellable: { terminal: /* @__PURE__ */ new Set(), toolCall: /* @__PURE__ */ new Set() },
   inFlight: /* @__PURE__ */ new Set(),
+  openQuestions: 0,
   spokeV1: void 0,
   interrupt: void 0,
   finishing: false,
@@ -15646,7 +15647,7 @@ var interruptThenSend = (link, idle) => {
 };
 var checkSettled = (link) => {
   const { st } = link;
-  if (st.latest === void 0 || st.inFlight.size > 0) return;
+  if (st.latest === void 0 || st.inFlight.size > 0 || st.openQuestions > 0) return;
   if (st.interrupt !== void 0) {
     interruptThenSend(link, st.latest);
     return;
@@ -15769,12 +15770,27 @@ var drive2 = async (ctx, shell, st) => {
   closing.run = () => winner === "timeout" ? Promise.resolve("timeout") : outcome;
   return last;
 };
+var deliveredAsync = (meta2) => {
+  const codex = meta2?.codex;
+  return typeof codex === "object" && codex !== null && "delivery" in codex && codex.delivery === "async";
+};
+var canStartTurn = (st, request) => "sessionId" in request && request.sessionId === st.sessionId && deliveredAsync(request._meta);
+var elicitOpen = async (shell, st, request, signal) => {
+  const reply = shell.elicit(request, signal);
+  if (!canStartTurn(st, request)) return reply;
+  st.openQuestions += 1;
+  try {
+    const answered = await reply;
+    if (answered.action === "accept") st.latest = void 0;
+    return answered;
+  } finally {
+    st.openQuestions -= 1;
+    setImmediate(() => st.check());
+  }
+};
 var connectV2 = async (shell) => {
   const st = newState();
-  const ended = await client2({ name: "via" }).onRequest(methods2.client.session.requestPermission, (ctx) => shell.ask(asked(ctx.params), ctx.params.options)).onRequest(
-    methods2.client.elicitation.create,
-    (ctx) => shell.elicit(ctx.params, ctx.signal)
-  ).onNotification(methods2.client.session.update, (ctx) => onUpdate2(shell, st, ctx.params)).connectWith(watchedStream(shell, st), (ctx) => drive2(ctx, shell, st));
+  const ended = await client2({ name: "via" }).onRequest(methods2.client.session.requestPermission, (ctx) => shell.ask(asked(ctx.params), ctx.params.options)).onRequest(methods2.client.elicitation.create, (ctx) => elicitOpen(shell, st, ctx.params, ctx.signal)).onNotification(methods2.client.session.update, (ctx) => onUpdate2(shell, st, ctx.params)).connectWith(watchedStream(shell, st), (ctx) => drive2(ctx, shell, st));
   const stopReason = ended?.stopReason ?? null;
   return { stopReason: typeof stopReason === "string" ? stopReason : null, failed: stopReason === "error" };
 };

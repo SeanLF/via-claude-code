@@ -109,15 +109,39 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
   return last
 }
 
+const deliveredAsync = (meta: acp.CreateElicitationRequest['_meta']): boolean => {
+  const codex = meta?.codex
+  return typeof codex === 'object' && codex !== null && 'delivery' in codex && codex.delivery === 'async'
+}
+
+const canStartTurn = (st: State, request: acp.CreateElicitationRequest) =>
+  'sessionId' in request && request.sessionId === st.sessionId && deliveredAsync(request._meta)
+
+const elicitOpen = async (
+  shell: Shell,
+  st: State,
+  request: acp.CreateElicitationRequest,
+  signal: AbortSignal,
+): Promise<acp.CreateElicitationResponse> => {
+  const reply = shell.elicit(request, signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse
+  if (!canStartTurn(st, request)) return reply
+  st.openQuestions += 1
+  try {
+    const answered = await reply
+    if (answered.action === 'accept') st.latest = undefined
+    return answered
+  } finally {
+    st.openQuestions -= 1
+    setImmediate(() => st.check())
+  }
+}
+
 export const connectV2: Driver = async (shell) => {
   const st = newState()
   const ended = await acp
     .client({ name: 'via' })
     .onRequest(acp.methods.client.session.requestPermission, (ctx) => shell.ask(asked(ctx.params), ctx.params.options))
-    .onRequest(
-      acp.methods.client.elicitation.create,
-      (ctx) => shell.elicit(ctx.params, ctx.signal) as Promise<acp.CreateElicitationResponse> | acp.CreateElicitationResponse,
-    )
+    .onRequest(acp.methods.client.elicitation.create, (ctx) => elicitOpen(shell, st, ctx.params, ctx.signal))
     .onNotification(acp.methods.client.session.update, (ctx) => onUpdate(shell, st, ctx.params))
     .connectWith(watchedStream(shell, st), (ctx) => drive(ctx, shell, st))
   const stopReason = ended?.stopReason ?? null

@@ -52,6 +52,7 @@ let held = false
 let deferring = false
 let closing = false
 let closed = false
+const asking = new AbortController()
 const turns = new EventEmitter()
 
 const released = async (fifo: string) => {
@@ -60,6 +61,23 @@ const released = async (fifo: string) => {
     await handle.read(Buffer.alloc(1), 0, 1)
   } finally {
     await handle.close()
+  }
+}
+
+const ask = process.env.FAKE_ASK
+const question = (mode: string): acp.CreateElicitationRequest => {
+  if (mode === 'url')
+    return { sessionId: SESSION, mode: 'url', message: 'Sign in to continue.', url: 'https://example.com/login', elicitationId: 'e1' }
+  return {
+    sessionId: mode === 'child' ? 's2' : SESSION,
+    mode: 'form',
+    message: 'Which target?',
+    requestedSchema: {
+      type: 'object',
+      properties: { target: { type: 'string', enum: ['staging', 'production'] } },
+      required: ['target'],
+    },
+    ...(mode === 'form' ? {} : { _meta: { codex: { delivery: 'async' } } }),
   }
 }
 
@@ -113,6 +131,7 @@ await acp
   .onRequest(acp.methods.agent.session.close, async () => {
     log('close')
     closed = true
+    asking.abort()
     turns.emit('closed')
     if (process.env.FAKE_CLOSE === 'inbox') {
       closing = true
@@ -235,6 +254,36 @@ await acp
       if (turn === 'defer' && messages === 2) {
         await Promise.race([released(String(process.env.FAKE_RELEASE)), once(turns, 'closed')])
         if (closed) return
+      }
+      if (ask === 'early' && messages === 1) {
+        const replied = ctx.client.request(acp.methods.client.elicitation.create, question(ask), { cancellationSignal: asking.signal })
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'asked' } })
+        const reply = await replied
+        const said = reply.action === 'accept' ? Object.values(reply.content ?? {}).join(' ') : reply.action
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: ` got ${said}` } })
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        log('answered')
+        return
+      }
+      if (ask !== undefined && messages === 1) {
+        void ctx.client.request(acp.methods.client.elicitation.create, question(ask), { cancellationSignal: asking.signal }).then(
+          async (reply) => {
+            log(`replied ${reply.action}`)
+            if (ask !== 'async' || reply.action !== 'accept') return
+            await say({ sessionUpdate: 'state_update', state: 'running' })
+            if (!closed) await Promise.race([released(String(process.env.FAKE_RELEASE)), once(turns, 'closed')])
+            if (closed) return
+            const said = Object.values(reply.content ?? {}).join(' ')
+            await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a2', content: { type: 'text', text: `got ${said}` } })
+            await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+            log('answered')
+          },
+          () => {},
+        )
+        await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'asked' } })
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        if (ask === 'withdraw') asking.abort()
+        return
       }
       if (turn === 'insert' && messages === 1) {
         held = true

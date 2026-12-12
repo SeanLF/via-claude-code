@@ -67,7 +67,7 @@ const interruptThenSend = (link: Link, idle: acp.IdleStateUpdate): void => {
 
 export const checkSettled = (link: Link): void => {
   const { st } = link
-  if (st.latest === undefined || st.inFlight.size > 0) return
+  if (st.latest === undefined || st.inFlight.size > 0 || st.openQuestions > 0) return
   if (st.interrupt !== undefined) {
     interruptThenSend(link, st.latest)
     return

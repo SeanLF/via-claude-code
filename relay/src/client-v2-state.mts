@@ -12,6 +12,7 @@ export type State = {
   check: () => void
   readonly cancellable: Cancellable
   readonly inFlight: Set<{ cancelled: boolean }>
+  openQuestions: number
   spokeV1: boolean | undefined
   interrupt: string | undefined
   finishing: boolean
@@ -32,6 +33,7 @@ export const newState = (): State => ({
   check: () => {},
   cancellable: { terminal: new Set(), toolCall: new Set() },
   inFlight: new Set(),
+  openQuestions: 0,
   spokeV1: undefined,
   interrupt: undefined,
   finishing: false,
