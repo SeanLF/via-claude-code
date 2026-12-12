@@ -1366,7 +1366,7 @@ test("read-only is refused under a project's .codex folder, whose config codex-a
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'tools: read\nlook' })
   const { result } = await runTurn($)
   expect(spawns).toHaveLength(0)
-  expect(result.answer).toContain('codex cannot run read-only here: codex-acp trusts the working folder')
+  expect(result.answer).toContain("codex cannot run read-only here: codex-acp trusts a working folder you haven't marked untrusted")
 })
 
 test('a walk that cannot finish, as when a hook withholds realPath, refuses read-only rather than assuming it is safe', async ($, on) => {

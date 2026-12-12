@@ -160,7 +160,7 @@ test("forget, once the person says yes, has the relay delete the OpenCode sessio
   expect((await listed($)).map((a) => a.agent)).toEqual(['c1'])
 })
 
-test('forget of a Codex agent says Codex keeps the session archived, and how to bring it back', async ($, on) => {
+test('forget of a Codex agent says Codex deletes the session for good', async ($, on) => {
   mock.env(on, ENV)
   stored(on, { c1: { harness: 'codex', session: 'cs-1', cwd: '/w' } })
   dialog(on, 'Forget it')
@@ -173,7 +173,7 @@ test('forget of a Codex agent says Codex keeps the session archived, and how to 
   }))
   const forgot = await call($, { action: 'forget', agent: 'c1' })
   expect(forgot.text).toBe(
-    "Forgot c1: codex session cs-1 deleted (Codex keeps it archived: `codex unarchive cs-1` brings it back.), and via's record removed.",
+    "Forgot c1: codex session cs-1 deleted (Codex deletes it for good, archive included.), and via's record removed.",
   )
   expect(ran[0]?.argv.slice(0, 4)).toEqual(['node', `${ROOT}/relay/relay.mjs`, '--', 'node'])
   expect(ran[0]?.env).toEqual({ RELAY_DELETE: 'cs-1', CODEX_PATH: 'codex' })

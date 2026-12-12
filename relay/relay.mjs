@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync as mkdirSync2, readFileSync as re
 import { dirname } from "node:path";
 import { Readable, Writable } from "node:stream";
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/jsonrpc.js
 var CANCEL_REQUEST_METHOD = "$/cancel_request";
 function treatSessionNotFoundAsSuccess(method, response, success) {
   if (method !== "session/close" && method !== "session/delete") {
@@ -962,7 +962,7 @@ function protocolErrorResponse(error2) {
   };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream-limits.js
 var DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 var MessageTooLargeError = class extends Error {
   maxMessageBytes;
@@ -1021,7 +1021,7 @@ var MessageBuffer = class {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/line-buffer.js
 var newline = 10;
 var carriageReturn = 13;
 var LineBuffer = class {
@@ -1108,7 +1108,7 @@ function stripCarriageReturn(line) {
   return line[line.byteLength - 1] === carriageReturn ? line.subarray(0, -1) : line;
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/stream.js
 function failureAfterQueued() {
   let waiting;
   return {
@@ -1238,7 +1238,7 @@ function ndJsonStream(output, input, options = {}) {
   return { readable, writable };
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/index.js
 var AGENT_METHODS = {
   initialize: "initialize",
   authenticate: "authenticate",
@@ -1255,6 +1255,7 @@ var AGENT_METHODS = {
   session_list: "session/list",
   session_delete: "session/delete",
   session_fork: "session/fork",
+  session_rewind: "session/rewind",
   session_archive: "session/archive",
   session_unarchive: "session/unarchive",
   session_status: "session/status",
@@ -7679,7 +7680,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/schema-deserialize.js
 var skippedItem = /* @__PURE__ */ Symbol("skippedItem");
 function parseNested(schema, value, context) {
   const result2 = schema["~standard"].validate(value);
@@ -7876,7 +7877,7 @@ function exactlyOneByRequiredKeys(options, requiredKeys) {
   });
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/schema/zod.gen.js
 var zRequestId = union([wideInt(), string2()]).nullable();
 var zSessionId = string2();
 var zWriteTextFileRequest = object({
@@ -8518,6 +8519,7 @@ var zQuotaPool = object({
   poolId: zQuotaPoolId,
   label: defaultOnError(string2().nullish(), () => void 0),
   description: defaultOnError(string2().nullish(), () => void 0),
+  url: defaultOnError(url().nullish(), () => void 0),
   state: defaultOnError(zQuotaPoolState.nullish(), () => void 0),
   meters: requiredDefaultOnError(vecSkipError(zQuotaMeter), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -8620,6 +8622,9 @@ var zForkSessionResponse = object({
   configOptions: defaultOnError(vecSkipError(zSessionConfigOption).nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zRewindSessionResponse = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zArchiveSessionResponse = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -8691,6 +8696,7 @@ var zErrorCode = union([
   literal(-32e3),
   literal(-32002),
   literal(-32003),
+  literal(-32004),
   int().min(-2147483648, {
     error: "Invalid value: Expected int32 to be >= -2147483648"
   }).max(2147483647, {
@@ -8719,6 +8725,7 @@ var zAgentResponse = union([
       zListSessionsResponse,
       zDeleteSessionResponse,
       zForkSessionResponse,
+      zRewindSessionResponse,
       zArchiveSessionResponse,
       zUnarchiveSessionResponse,
       zSessionStatusResponse,
@@ -8886,8 +8893,12 @@ var zCursorId = string2();
 var zCursorForkCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zCursorRewindCapabilities = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zCursorCapabilities = object({
   fork: defaultOnError(zCursorForkCapabilities.nullish(), () => void 0),
+  rewind: defaultOnError(zCursorRewindCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zCursorAnchorPosition = union([
@@ -8951,6 +8962,10 @@ var zCursorUpdate = object({
   cursorId: zCursorId,
   capabilities: defaultOnError(zCursorCapabilities.nullish(), () => void 0),
   anchor: zCursorAnchor.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionRewound = object({
+  cursorId: zCursorId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionCancelCapabilities = object({
@@ -9112,6 +9127,9 @@ var zSessionUpdate = union([
   zCursorUpdate.and(object({
     sessionUpdate: literal("cursor_update")
   })),
+  zSessionRewound.and(object({
+    sessionUpdate: literal("session_rewound")
+  })),
   zSubagentUpdate.and(object({
     sessionUpdate: literal("subagent_update")
   })),
@@ -9181,12 +9199,14 @@ var zPromptSuggestionsCapabilities = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionCursorsCapabilities = record(string2(), unknown());
+var zSessionRewindCapabilities = record(string2(), unknown());
 var zClientSessionCapabilities = object({
   compaction: defaultOnError(zCompactionCapabilities.nullish(), () => void 0),
   configOptions: defaultOnError(zSessionConfigOptionsCapabilities.nullish(), () => void 0),
   notices: defaultOnError(zNoticeCapabilities.nullish(), () => void 0),
   promptSuggestions: defaultOnError(zPromptSuggestionsCapabilities.nullish(), () => void 0),
   cursors: defaultOnError(zSessionCursorsCapabilities.nullish(), () => void 0),
+  rewind: defaultOnError(zSessionRewindCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSubagentCapabilities = object({
@@ -9367,6 +9387,11 @@ var zForkSessionRequest = object({
   configOptions: defaultOnNull(array(zInitialSessionConfigOption), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zRewindSessionRequest = object({
+  sessionId: zSessionId,
+  cursorId: zCursorId,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zArchiveSessionRequest = object({
   sessionId: zSessionId,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -9443,6 +9468,7 @@ var zClientRequest = object({
     zListSessionsRequest,
     zDeleteSessionRequest,
     zForkSessionRequest,
+    zRewindSessionRequest,
     zArchiveSessionRequest,
     zUnarchiveSessionRequest,
     zSessionStatusRequest,
@@ -9628,7 +9654,7 @@ var zProxyNotification = object({
   params: zProxySuccessorNotification.nullish()
 });
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/app-handlers.js
 function parseParams(parser, params) {
   if (!parser) {
     return params;
@@ -9696,10 +9722,10 @@ function registerAppNotification(builder, spec, context, handler) {
   }
 }
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/core/connection-access.js
 var connectionContextOf = /* @__PURE__ */ Symbol("connectionContextOf");
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/bindings.js
 var initializedConnections = /* @__PURE__ */ new WeakSet();
 function agentInitializationGate(enabled) {
   return {
@@ -10191,13 +10217,14 @@ var agentRequestSpecs = {
   newSession: requestSpec(AGENT_METHODS.session_new, zNewSessionRequest),
   loadSession: requestSpec(AGENT_METHODS.session_load, zLoadSessionRequest, emptyObjectResponse),
   unstable_forkSession: requestSpec(AGENT_METHODS.session_fork, zForkSessionRequest),
+  unstable_rewindSession: requestSpec(AGENT_METHODS.session_rewind, zRewindSessionRequest, emptyObjectResponse),
   listSessions: requestSpec(AGENT_METHODS.session_list, zListSessionsRequest),
   deleteSession: requestSpec(AGENT_METHODS.session_delete, zDeleteSessionRequest, emptyObjectResponse),
   unstable_archiveSession: requestSpec(AGENT_METHODS.session_archive, zArchiveSessionRequest, emptyObjectResponse),
   unstable_unarchiveSession: requestSpec(AGENT_METHODS.session_unarchive, zUnarchiveSessionRequest, emptyObjectResponse),
   unstable_sessionStatus: requestSpec(AGENT_METHODS.session_status, zSessionStatusRequest),
   unstable_sessionOptions: requestSpec(AGENT_METHODS.session_options, zSessionOptionsRequest),
-  unstable_setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest),
+  setSessionTitle: requestSpec(AGENT_METHODS.session_set_title, zSetSessionTitleRequest),
   resumeSession: requestSpec(AGENT_METHODS.session_resume, zResumeSessionRequest),
   closeSession: requestSpec(AGENT_METHODS.session_close, zCloseSessionRequest, emptyObjectResponse),
   setSessionMode: requestSpec(AGENT_METHODS.session_set_mode, zSetSessionModeRequest, emptyObjectResponse),
@@ -10662,7 +10689,7 @@ var TerminalHandle = class _TerminalHandle {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/methods.js
 var methods = {
   agent: {
     initialize: AGENT_METHODS.initialize,
@@ -10685,6 +10712,7 @@ var methods = {
       list: AGENT_METHODS.session_list,
       delete: AGENT_METHODS.session_delete,
       fork: AGENT_METHODS.session_fork,
+      rewind: AGENT_METHODS.session_rewind,
       archive: AGENT_METHODS.session_archive,
       unarchive: AGENT_METHODS.session_unarchive,
       status: AGENT_METHODS.session_status,
@@ -10736,7 +10764,7 @@ var methods = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v1/acp.js
 function ndJsonStream2(output, input, options) {
   return ndJsonStream(output, input, options);
 }
@@ -11107,6 +11135,7 @@ var translate = (notification, session) => {
     case "subagent_update":
       return subagentUpdate(notification, update);
     case "cursor_update":
+    case "session_rewound":
       return say(notification, received(update));
     case "plan_update":
     case "plan_removed":
@@ -11411,7 +11440,7 @@ var connectV1 = async (shell) => {
 // relay/src/client-v2.mts
 import { readFileSync } from "node:fs";
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/index.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/index.js
 var AGENT_METHODS2 = {
   initialize: "initialize",
   auth_login: "auth/login",
@@ -11426,6 +11455,7 @@ var AGENT_METHODS2 = {
   session_list: "session/list",
   session_delete: "session/delete",
   session_fork: "session/fork",
+  session_rewind: "session/rewind",
   session_archive: "session/archive",
   session_unarchive: "session/unarchive",
   session_status: "session/status",
@@ -11453,7 +11483,7 @@ var PROTOCOL_METHODS2 = {
 };
 var PROTOCOL_VERSION2 = 2;
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/zod.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/zod.gen.js
 var zRequestId2 = union([wideInt(), string2()]);
 var zSessionId2 = string2();
 var zToolCallId2 = string2();
@@ -12126,6 +12156,7 @@ var zQuotaPool2 = object({
   poolId: zQuotaPoolId2,
   label: defaultOnError(string2().nullish(), () => void 0),
   description: defaultOnError(string2().nullish(), () => void 0),
+  url: defaultOnError(url().nullish(), () => void 0),
   state: defaultOnError(zQuotaPoolState2.nullish(), () => void 0),
   meters: requiredDefaultOnError(vecSkipError(zQuotaMeter2), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -12252,6 +12283,9 @@ var zForkSessionResponse2 = object({
   availableCommands: defaultOnError(vecSkipError(zAvailableCommand2).optional(), () => []),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zRewindSessionResponse2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zArchiveSessionResponse2 = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -12304,6 +12338,7 @@ var zErrorCode2 = union([
   literal(-32002),
   literal(-32022),
   literal(-32003),
+  literal(-32004),
   int().min(-2147483648, {
     error: "Invalid value: Expected int32 to be >= -2147483648"
   }).max(2147483647, {
@@ -12467,6 +12502,7 @@ var zAgentResponse2 = union([
       zListSessionsResponse2,
       zDeleteSessionResponse2,
       zForkSessionResponse2,
+      zRewindSessionResponse2,
       zArchiveSessionResponse2,
       zUnarchiveSessionResponse2,
       zSessionStatusResponse2,
@@ -12617,8 +12653,8 @@ var zCost2 = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zUsageUpdate2 = object({
-  used: wideInt().gte(0),
-  size: wideInt().gte(0),
+  used: wideInt().gte(0).nullish(),
+  size: wideInt().gte(0).nullish(),
   cost: defaultOnError(zCost2.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
@@ -12669,8 +12705,12 @@ var zCursorId2 = string2();
 var zCursorForkCapabilities2 = object({
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zCursorRewindCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zCursorCapabilities2 = object({
   fork: defaultOnError(zCursorForkCapabilities2.nullish(), () => void 0),
+  rewind: defaultOnError(zCursorRewindCapabilities2.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zCursorAnchorPosition2 = union([
@@ -12734,6 +12774,10 @@ var zCursorUpdate2 = object({
   cursorId: zCursorId2,
   capabilities: defaultOnError(zCursorCapabilities2.nullish(), () => void 0),
   anchor: zCursorAnchor2.nullish(),
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
+var zSessionRewound2 = object({
+  cursorId: zCursorId2,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zSessionCancelCapabilities2 = object({
@@ -12837,6 +12881,9 @@ var zSessionUpdate2 = preserveCustomPayload(union([
   zCursorUpdate2.and(object({
     sessionUpdate: literal("cursor_update")
   })),
+  zSessionRewound2.and(object({
+    sessionUpdate: literal("session_rewound")
+  })),
   zSubagentUpdate2.and(object({
     sessionUpdate: literal("subagent_update")
   })),
@@ -12866,6 +12913,7 @@ var zSessionUpdate2 = preserveCustomPayload(union([
     "session_info_update",
     "session_message",
     "session_message_chunk",
+    "session_rewound",
     "state_update",
     "subagent_update",
     "terminal_output_chunk",
@@ -12894,6 +12942,7 @@ var zSessionUpdate2 = preserveCustomPayload(union([
   "session_info_update",
   "session_message",
   "session_message_chunk",
+  "session_rewound",
   "state_update",
   "subagent_update",
   "terminal_output_chunk",
@@ -12973,9 +13022,13 @@ var zCommandsCapabilities = object({
   skill: defaultOnError(zCommandsSkillCapabilities.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zSessionRewindCapabilities2 = object({
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zClientSessionCapabilities2 = object({
   promptSuggestions: defaultOnError(zPromptSuggestionsCapabilities2.nullish(), () => void 0),
   commands: defaultOnError(zCommandsCapabilities.nullish(), () => void 0),
+  rewind: defaultOnError(zSessionRewindCapabilities2.nullish(), () => void 0),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
 var zClientCapabilities2 = object({
@@ -13115,6 +13168,11 @@ var zForkSessionRequest2 = object({
   configOptions: defaultOnNull(array(zInitialSessionConfigOption2), () => []).optional(),
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
 });
+var zRewindSessionRequest2 = object({
+  sessionId: zSessionId2,
+  cursorId: zCursorId2,
+  _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
+});
 var zArchiveSessionRequest2 = object({
   sessionId: zSessionId2,
   _meta: defaultOnError(record(string2(), unknown()).nullish(), () => void 0)
@@ -13214,6 +13272,7 @@ var zClientRequest2 = object({
     zListSessionsRequest2,
     zDeleteSessionRequest2,
     zForkSessionRequest2,
+    zRewindSessionRequest2,
     zArchiveSessionRequest2,
     zUnarchiveSessionRequest2,
     zSessionStatusRequest2,
@@ -13360,7 +13419,7 @@ var zProxyNotification2 = object({
   params: zProxySuccessorNotification2.nullish()
 });
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/guards.gen.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/unstable/schema/guards.gen.js
 function tagOf(value, key) {
   return typeof value === "object" && value !== null ? value[key] : void 0;
 }
@@ -13472,6 +13531,7 @@ var zGuardSessionUpdateCompactionSummaryChunk = zCompactionSummaryChunk2.and(obj
 var zGuardSessionUpdateReplayComplete = zReplayComplete.and(object({ sessionUpdate: literal("replay_complete") }));
 var zGuardSessionUpdatePromptSuggestionsUpdate = zPromptSuggestionsUpdate2.and(object({ sessionUpdate: literal("prompt_suggestions_update") }));
 var zGuardSessionUpdateCursorUpdate = zCursorUpdate2.and(object({ capabilities: zCursorCapabilities2.nullish() })).and(object({ sessionUpdate: literal("cursor_update") }));
+var zGuardSessionUpdateSessionRewound = zSessionRewound2.and(object({ sessionUpdate: literal("session_rewound") }));
 var zGuardSessionUpdateSubagentUpdate = zSubagentUpdate2.and(object({
   capabilities: zSubagentSessionCapabilities2.nullish(),
   state: zStateUpdate2.nullish()
@@ -13782,6 +13842,10 @@ var SessionUpdate = {
   isCursorUpdate(value) {
     return tagOf(value, "sessionUpdate") === "cursor_update" && zGuardSessionUpdateCursorUpdate.safeParse(value).success;
   },
+  /** Narrow to the `session_rewound` variant, validating its payload. */
+  isSessionRewound(value) {
+    return tagOf(value, "sessionUpdate") === "session_rewound" && zGuardSessionUpdateSessionRewound.safeParse(value).success;
+  },
   /** Narrow to the `subagent_update` variant, validating its payload. */
   isSubagentUpdate(value) {
     return tagOf(value, "sessionUpdate") === "subagent_update" && zGuardSessionUpdateSubagentUpdate.safeParse(value).success;
@@ -13821,6 +13885,7 @@ var SessionUpdate = {
       "session_info_update",
       "session_message",
       "session_message_chunk",
+      "session_rewound",
       "state_update",
       "subagent_update",
       "terminal_output_chunk",
@@ -13834,7 +13899,7 @@ var SessionUpdate = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/bindings.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/bindings.js
 function emptyObjectResponse2(response) {
   return response ?? {};
 }
@@ -14893,11 +14958,12 @@ var agentRequestSpecs2 = {
   listSessions: requestSpec2(AGENT_METHODS2.session_list, zListSessionsRequest2, zListSessionsResponse2),
   deleteSession: requestSpec2(AGENT_METHODS2.session_delete, zDeleteSessionRequest2, zDeleteSessionResponse2, emptyObjectResponse2),
   unstable_forkSession: requestSpec2(AGENT_METHODS2.session_fork, received2(zForkSessionRequest2), received2(zForkSessionResponse2)),
+  unstable_rewindSession: requestSpec2(AGENT_METHODS2.session_rewind, zRewindSessionRequest2, zRewindSessionResponse2, emptyObjectResponse2),
   unstable_archiveSession: requestSpec2(AGENT_METHODS2.session_archive, zArchiveSessionRequest2, zArchiveSessionResponse2, emptyObjectResponse2),
   unstable_unarchiveSession: requestSpec2(AGENT_METHODS2.session_unarchive, zUnarchiveSessionRequest2, zUnarchiveSessionResponse2, emptyObjectResponse2),
   unstable_sessionStatus: requestSpec2(AGENT_METHODS2.session_status, zSessionStatusRequest2, received2(zSessionStatusResponse2)),
   unstable_sessionOptions: requestSpec2(AGENT_METHODS2.session_options, zSessionOptionsRequest2, received2(zSessionOptionsResponse2)),
-  unstable_setSessionTitle: requestSpec2(AGENT_METHODS2.session_set_title, zSetSessionTitleRequest2, zSetSessionTitleResponse2),
+  setSessionTitle: requestSpec2(AGENT_METHODS2.session_set_title, zSetSessionTitleRequest2, zSetSessionTitleResponse2),
   resumeSession: requestSpec2(AGENT_METHODS2.session_resume, received2(zResumeSessionRequest2), received2(zResumeSessionResponse2)),
   closeSession: requestSpec2(AGENT_METHODS2.session_close, zCloseSessionRequest2, zCloseSessionResponse2, emptyObjectResponse2),
   cancelToolCall: requestSpec2(AGENT_METHODS2.tool_call_cancel, zCancelToolCallRequest, zCancelToolCallResponse, emptyObjectResponse2),
@@ -15311,7 +15377,7 @@ var ClientApp2 = class {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/methods.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/methods.js
 var methods2 = {
   agent: {
     initialize: AGENT_METHODS2.initialize,
@@ -15333,6 +15399,7 @@ var methods2 = {
       list: AGENT_METHODS2.session_list,
       delete: AGENT_METHODS2.session_delete,
       fork: AGENT_METHODS2.session_fork,
+      rewind: AGENT_METHODS2.session_rewind,
       archive: AGENT_METHODS2.session_archive,
       unarchive: AGENT_METHODS2.session_unarchive,
       status: AGENT_METHODS2.session_status,
@@ -15378,7 +15445,7 @@ var methods2 = {
   }
 };
 
-// node_modules/.pnpm/@agentclientprotocol+sdk@2.13.2_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/acp.js
+// node_modules/.pnpm/@agentclientprotocol+sdk@2.15.0_zod@4.6.7/node_modules/@agentclientprotocol/sdk/dist/v2/acp.js
 function ndJsonStream3(output, input, options) {
   return ndJsonStream(output, input, options);
 }

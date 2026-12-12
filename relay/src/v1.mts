@@ -219,6 +219,7 @@ const translate = (notification: v1.SessionNotification, session: Session): Said
     case 'subagent_update':
       return subagentUpdate(notification, update)
     case 'cursor_update':
+    case 'session_rewound':
       return say(notification, received(update))
     case 'plan_update':
     case 'plan_removed':

@@ -52,7 +52,7 @@ Pairs with OpenAI's [codex-plugin-cc](https://github.com/openai/codex-plugin-cc)
 
 > [!IMPORTANT]
 > - Each harness runs its own tools as you, outside Claude Code's permissions. `via` passes your Claude Code mode to the harness's nearest mode, and the harness decides what that allows. The one thing `via` enforces itself is `tools: read` at the top of the prompt: Codex, OpenCode and pi then can't write, and agy, which has no read-only mode, won't run.
-> - Without `tools: read`, plan mode included, a repository's own config can load and run code. Codex alone refuses an untrusted folder's `.codex` config, but codex-acp trusts every folder it runs in ([agentclientprotocol/codex-acp#690](https://github.com/agentclientprotocol/codex-acp/issues/690)), so through `via` it loads. OpenCode loads a repository's `.opencode` plugins and config on every run, with or without `via`. pi skips an untrusted project's `.pi` extensions either way. In a repository you didn't write, use `tools: read`: OpenCode then skips the repository's config, as OpenCode documents for `OPENCODE_DISABLE_PROJECT_CONFIG`, and Codex won't run in one that has its own `.codex` folder.
+> - Without `tools: read`, plan mode included, a repository's own config can load and run code. Codex alone refuses an untrusted folder's `.codex` config, but codex-acp trusts any folder you haven't marked untrusted in Codex ([agentclientprotocol/codex-acp#870](https://github.com/agentclientprotocol/codex-acp/pull/870)), so through `via` an unmarked folder's config loads. OpenCode loads a repository's `.opencode` plugins and config on every run, with or without `via`. pi skips an untrusted project's `.pi` extensions either way. In a repository you didn't write, use `tools: read`: OpenCode then skips the repository's config, as OpenCode documents for `OPENCODE_DISABLE_PROJECT_CONFIG`, and Codex won't run in one that has its own `.codex` folder.
 > - pi and OpenCode are third-party clients. A subscription login there is subject to that provider's rules for third-party clients.
 
 ## Use
@@ -77,7 +77,7 @@ Claude has one tool for `via`'s 50 most recent agents, across sessions and proje
 
 - **list:** each agent's harness, title, whether it's running (in any Claude Code session), and the command that opens its session in the harness's own UI.
 - **open:** that command alone, run from the folder the agent worked in; Claude runs it, in a pane if it can. `codex resume <id>` works even while the agent runs. OpenCode (`opencode -s <id>`), agy (`agy --conversation <id>`), muse (`muse resume <id>`) and pi (`pi --session <id>`) only between runs; OpenCode also only while its background service runs, since opening would start one (see OpenCode below).
-- **forget:** deletes the harness session and `via`'s record, once you say yes in Claude Code's dialog, and never while it runs; the agent can't be resumed after. Codex keeps a forgotten session archived (`codex unarchive <id>`). agy, muse and pi offer `via` no way to delete a session, so their agents stay; pi's `/resume` picker deletes its own.
+- **forget:** deletes the harness session and `via`'s record, once you say yes in Claude Code's dialog, and never while it runs; the agent can't be resumed after. Codex deletes a forgotten session for good, archive included. agy, muse and pi offer `via` no way to delete a session, so their agents stay; pi's `/resume` picker deletes its own.
 
 ## Permissions
 

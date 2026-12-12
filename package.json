@@ -17,9 +17,9 @@
     "eval": "claude plugin eval . --scaffold --ablation none --model haiku --allow-real-servers --allow-tools SendMessage --max-cost-usd 0.5 --trust-plugin --no-publish"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.13.2",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@biomejs/biome": "2.6.10",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "oxc-parser": "0.162.0",
     "typescript": "7.0.2",

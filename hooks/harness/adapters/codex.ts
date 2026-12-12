@@ -62,7 +62,7 @@ export const codex = {
     folder: '.codex',
     harmless: [],
     own: true,
-    why: "codex-acp trusts the working folder, so codex would load this project's .codex config, whose MCP servers and hooks run outside its sandbox",
+    why: "codex-acp trusts a working folder you haven't marked untrusted, so codex would load this project's .codex config, whose MCP servers and hooks run outside its sandbox",
   },
   readOnlyGuard: {
     argv: ['codex', 'mcp', 'list', '--json', '--disable', 'plugins'],
@@ -105,7 +105,7 @@ export const codex = {
       if (installed === undefined) throw new Error('codex-acp is not installed')
       return acpForget(CODEX, { root, session, command: ['node', installed] })
     },
-    note: 'Codex keeps it archived: `codex unarchive <session>` brings it back.',
+    note: 'Codex deletes it for good, archive included.',
   },
   events: () => relayEvents('codex'),
 } as const satisfies Adapter

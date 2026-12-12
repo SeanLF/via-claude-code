@@ -632,11 +632,13 @@ test('a v1 available_commands_update gives each command and its input the v2 typ
   ])
 })
 
-test('a v1 cursor_update and prompt_suggestions_update pass through unchanged', () => {
+test('a v1 cursor_update, session_rewound and prompt_suggestions_update pass through unchanged', () => {
   const t = translator()
   const cursor = both({ sessionUpdate: 'cursor_update', cursorId: 'cursor-1' })
+  const rewound = both({ sessionUpdate: 'session_rewound', cursorId: 'cursor-1' })
   const suggestions = both({ sessionUpdate: 'prompt_suggestions_update', suggestions: [{ prompt: [text('Run the tests')] }] })
   assert.deepEqual(t.update(heard(cursor)), [said(cursor)])
+  assert.deepEqual(t.update(heard(rewound)), [said(rewound)])
   assert.deepEqual(t.update(heard(suggestions)), [said(suggestions)])
 })
 
