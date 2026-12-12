@@ -270,16 +270,16 @@ function handedLines(asked: Asked, index: number, one: boolean): string[] {
   return [one ? asked.title : `${index + 1}. ${asked.title.replace(/\n/g, '\n   ')}`, one ? how : `   ${how}`, '']
 }
 
-export function handoffText(handoff: { harness: string; to: string; why: string; handed: Asked[] }): string {
+export function handoffText(handoff: { harness: string; to: string; why: string; handed: Asked[]; tag: string }): string {
   const one = handoff.handed.length === 1
   const lines = [
     `The ${handoff.harness} agent "${handoff.to}" needs an answer to its harness's question${one ? '' : 's'}: ${handoff.why}.`,
     '',
     ...handoff.handed.flatMap((a, i) => handedLines(a, i, one)),
     one
-      ? `Answer with SendMessage to "${handoff.to}", the message being your answer alone.`
-      : `Answer with SendMessage to "${handoff.to}", one line per question: "1. <answer>".`,
-    `"${DECLINE}" declines. The harness waits for your answer.`,
+      ? `Answer with SendMessage to "${handoff.to}", starting with "${handoff.tag}: ", then your answer alone.`
+      : `Answer with SendMessage to "${handoff.to}", starting with "${handoff.tag}: ", then one line per question: "1. <answer>".`,
+    `"${handoff.tag}: ${DECLINE}" declines. The harness waits for your answer.`,
   ]
   return lines.join('\n')
 }

@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Ask } from '../hooks/harness/adapter'
-import { type Asking, answerAsk, type Inbox, type Pending, showQuestions } from '../hooks/questions/steer'
+import type { Asked } from '../hooks/questions/core/questions'
+import { type Asking, answerAsk, type Handed, type Inbox, type Pending, sendMessage, showQuestions } from '../hooks/questions/steer'
 
 import {
   agentInfo,
@@ -19,6 +20,7 @@ import {
   run,
   type Spawn,
   split,
+  testWorld,
   type Write,
 } from './helpers'
 
@@ -576,4 +578,49 @@ test('a dialog whose question the harness closed is answered at once with no ans
   const shown = showQuestions(w, $, { questions: [question] } as never, person)
   stop.abort()
   expect(await shown).toEqual({ result: { questions: [question], answers: {} } })
+})
+
+test('an issued tag whose handed entry was under another inbox is refused, not steered', async () => {
+  const previous: Inbox = { name: 'codex', path: `${DATA}/inbox/codex-a1.jsonl`, files: `${DATA}/files/codex-a1`, lines: [] }
+  const inbox: Inbox = { ...previous }
+  const asked: Asked = {
+    name: 'target',
+    kind: 'choice',
+    title: 'Which target?',
+    header: 'codex',
+    choices: [
+      { value: 'staging', label: 'staging' },
+      { value: 'production', label: 'production' },
+    ],
+    required: true,
+  }
+  const handed: Handed = {
+    id: '7-k1-q1',
+    tag: 'q1',
+    inbox: previous,
+    harness: 'codex',
+    handed: [asked],
+    content: {},
+    send: { kind: 'send', to: 'main', summary: 'codex asks you a question', message: 'hand-off', question: '7-k1-q1' },
+    sent: true,
+  }
+  const world = testWorld({
+    inboxes: new Map([['a1', inbox]]),
+    handed: new Map([['a1', [handed]]]),
+    tagCounts: new Map([['a1', 1]]),
+  })
+  const writes: Write[] = []
+  const $ = {
+    fs: {
+      write: async (path: string, text: string) => {
+        writes.push({ path, text })
+      },
+    },
+    agent: { list: async () => [] },
+  } as never
+  const next = async () => ({ result: { success: true, message: 'next' } })
+  const reply = await sendMessage(world, $, { to: 'a1', message: 'q1: Yes', tool_use_id: 't' } as never, next as never)
+  expect(reply).toEqual({ result: { success: false, message: 'Not passed on: q1 is no longer open.' } })
+  expect(world.handed.has('a1')).toBe(false)
+  expect(writes).toEqual([])
 })

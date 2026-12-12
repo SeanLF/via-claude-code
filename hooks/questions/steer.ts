@@ -72,16 +72,33 @@ async function recipient(world: World, $: Pick<EngineInterface, 'agent'>, to: st
   return named !== undefined && world.inboxes.has(named.id) ? named.id : undefined
 }
 
+function tagDecision(world: World, agentId: string, handed: Handed | undefined, message: string): string | true | undefined {
+  const tagged = /^q(\d+): /.exec(message)
+  const number = tagged === null ? 0 : Number(tagged[1])
+  const issued = number >= 1 && number <= (world.tagCounts?.get(agentId) ?? 0)
+  const title = handed?.handed[0]?.title ?? ''
+  const openQuestion =
+    handed === undefined ? '' : `; the open question is ${handed.tag}: "${title}". Answer it with SendMessage starting "${handed.tag}: "`
+  if (issued && !(world.handed.get(agentId) ?? []).some((entry) => entry.tag === `q${number}`))
+    return `Not passed on: q${number} is no longer open${openQuestion}.`
+  if (handed !== undefined && issued) return `q${number}` === handed.tag || `Not passed on: q${number} isn't asked yet${openQuestion}.`
+  if (handed?.sent) return `Not passed on: start the answer with "${handed.tag}: " for the open question "${title}".`
+}
+
 export async function sendMessage(world: World, $: Parameters<SendHook>[0], event: Parameters<SendHook>[1], next: Parameters<SendHook>[2]) {
   const to = typeof event.to === 'string' ? event.to : undefined
   const message = typeof event.message === 'string' ? event.message : undefined
   const agentId = await recipient(world, $, to, message)
   const inbox = agentId === undefined ? undefined : world.inboxes.get(agentId)
   if (agentId === undefined || inbox === undefined || message === undefined || event.notify_when_idle) return next(event)
+  const stored = world.handed.get(agentId)?.[0]
+  if (stored !== undefined && stored.inbox !== inbox) world.handed.delete(agentId)
   const handed = world.handed.get(agentId)?.[0]
-  if (handed !== undefined && handed.inbox !== inbox) world.handed.delete(agentId)
-  else if (handed?.sent && event.agentId === undefined && !INTERRUPT.test(message))
-    return answerHanded($, { w: world, agentId, h: handed, message })
+  if (event.agentId === undefined && !INTERRUPT.test(message)) {
+    const decision = tagDecision(world, agentId, handed, message)
+    if (typeof decision === 'string') return { result: { success: false, message: decision } }
+    if (decision === true && handed !== undefined) return answerHanded($, { w: world, agentId, h: handed, message })
+  }
   const interrupted = await steer($, inbox, message)
   return { result: { success: true, message: interrupted ? interruptDelivered(inbox.name) : steerDelivered(inbox.name) } }
 }
@@ -147,9 +164,16 @@ export type Pending = {
   result?: { answers: Readonly<Record<string, unknown>> } | { away: number }
   done: Promise<void>
 }
-export type Asking = { asking: Map<number, Pending>; asked: number; interactive: boolean; background: Set<string> }
+export type Asking = {
+  asking: Map<number, Pending>
+  asked: number
+  interactive: boolean
+  background: Set<string>
+  tagCounts?: Map<string, number>
+}
 export type Handed = {
   id: string
+  tag: string
   inbox: Inbox
   harness: string
   handed: Asked[]
@@ -254,15 +278,19 @@ async function handToMain($: Pick<EngineInterface, 'fs' | 'agent'>, handing: Han
     await answered($, { inboxes: w.inboxes, agentId: ref.agentId, inbox, line: { question: ref.id, answer: CANCEL } })
     return { result: saidOf(CANCEL) }
   }
+  w.tagCounts ??= new Map()
+  const count = (w.tagCounts.get(ref.agentId) ?? 0) + 1
+  w.tagCounts.set(ref.agentId, count)
+  const tag = `q${count}`
   const send: Send = {
     kind: 'send',
     to: 'main',
     summary: `${harness} asks you a question`,
-    message: handoffText({ harness, to, why: hand.why, handed: hand.handed }),
+    message: handoffText({ harness, to, why: hand.why, handed: hand.handed, tag }),
     question: ref.id,
   }
   const line = w.handed.get(ref.agentId) ?? []
-  line.push({ id: ref.id, inbox, harness, handed: hand.handed, content: hand.content, send })
+  line.push({ id: ref.id, tag, inbox, harness, handed: hand.handed, content: hand.content, send })
   w.handed.set(ref.agentId, line)
   if (line.length === 1) owe(job, send)
   return { result: `Handed to the main agent${line.length === 1 ? '' : ', after the question it was already asked'}: ${hand.why}.` }
@@ -291,7 +319,8 @@ type Handback = { w: Pick<World, 'inboxes' | 'handed' | 'jobs'>; agentId: string
 
 async function answerHanded($: Pick<EngineInterface, 'fs'>, handback: Handback) {
   const { w, agentId, h, message } = handback
-  const read = readReply(h.handed, message)
+  const tagged = /^q(\d+): /.exec(message)
+  const read = readReply(h.handed, tagged === null ? message : message.slice(tagged[0].length))
   if (read.errors.length > 0)
     return {
       result: { success: false, message: `Not passed on: ${read.errors.join(' ')} The question is still open; send the answer again.` },

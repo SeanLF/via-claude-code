@@ -701,7 +701,7 @@ test('a handed question moved up behind a spawn answerCall took is shown at its 
   await clock.settle()
   spawned.open()
   expect((await x).result).toBe('The harness tool is still running; showing its subagent now.')
-  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'staging', tool_use_id: 'm1' })
+  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: staging', tool_use_id: 'm1' })
   expect(reply.result).toMatchObject({ success: true })
   expect(tools((await step()).chunks)).toEqual(['Agent'])
   const waiting = await step()

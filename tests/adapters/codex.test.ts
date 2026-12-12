@@ -843,15 +843,15 @@ test('long questions that fit in the shown lines are numbered in the message; a 
   })
 })
 
-const handoff = (why: string) =>
+const handoff = (why: string, tag = 'q1') =>
   [
     `The codex agent "a1" needs an answer to its harness's question: ${why}.`,
     '',
     `Codex keeps working while you answer.\n\n${long(1)}`,
     'One of: "Yes", "No", or your own text.',
     '',
-    'Answer with SendMessage to "a1", the message being your answer alone.',
-    '"Decline" declines. The harness waits for your answer.',
+    `Answer with SendMessage to "a1", starting with "${tag}: ", then your answer alone.`,
+    `"${tag}: Decline" declines. The harness waits for your answer.`,
   ].join('\n')
 const noQuestionAnswered = (writes: Write[]) => !inboxOf(writes).some((line) => line.includes('"question"'))
 
@@ -872,14 +872,60 @@ test('"Let Claude answer" hands the question to the main agent, whose message na
     },
   ])
   expect(noQuestionAnswered(writes)).toBe(true)
-  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Yes, and the footer too', tool_use_id: 'm1' })
+  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: Yes, and the footer too', tool_use_id: 'm1' })
   expect(reply.result).toEqual({
     success: true,
     message: 'Answered: {"question_0":"Yes","question_0_note":"and the footer too"} for codex, which goes on.',
   })
   const content = { question_0: 'Yes', question_0_note: 'and the footer too' }
   expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content } }))
-  expect(inboxOf(writes)).not.toContain(JSON.stringify('Yes, and the footer too'))
+  expect(inboxOf(writes)).not.toContain(JSON.stringify('q1: Yes, and the footer too'))
+  const { result } = await runOn($, first.result.index + 1)
+  expect(result.answer).toContain('REDIRECTED')
+})
+
+test('a hand-off of two questions names its tag, then one line per question', async ($, on) => {
+  const writes: Write[] = []
+  const form = {
+    relay: 'question',
+    id: '7-k1-q1',
+    mode: 'form',
+    message: 'Which target?',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', enum: ['staging', 'production'] },
+        size: { type: 'string', title: 'Which size?', enum: ['small', 'large'] },
+      },
+    },
+  }
+  arrange(on, [], { stdout: lines([...CAPTURED.slice(0, 3), form, ...CAPTURED.slice(10)]) }, { writes })
+  await spawn($, on, true, true)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const first = await runTurn($)
+  const message = [
+    `The codex agent "a1" needs an answer to its harness's questions: no one can be asked in this session.`,
+    '',
+    '1. Which target?',
+    '   One of: "staging", "production".',
+    '',
+    '2. Which size?',
+    '   One of: "small", "large".',
+    '',
+    'Answer with SendMessage to "a1", starting with "q1: ", then one line per question: "1. <answer>".',
+    '"q1: Decline" declines. The harness waits for your answer.',
+  ].join('\n')
+  expect(sent(first.chunks)).toEqual([
+    { id: expect.stringMatching(/^toolu_via_send_/), to: 'main', summary: 'codex asks you a question', message },
+  ])
+  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: 1. staging\n2. small', tool_use_id: 'm1' })
+  expect(reply.result).toEqual({
+    success: true,
+    message: 'Answered: {"target":"staging","size":"small"} for codex, which goes on.',
+  })
+  expect(inboxOf(writes)).toContain(
+    JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content: { target: 'staging', size: 'small' } } }),
+  )
   const { result } = await runOn($, first.result.index + 1)
   expect(result.answer).toContain('REDIRECTED')
 })
@@ -891,13 +937,19 @@ test("the main agent's answer that fits no option is refused with why, and the q
   await spawn($, on)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const first = await runTurn($)
-  const wrong = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'qa', tool_use_id: 'm1' })
+  const untagged = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'production', tool_use_id: 'm0' })
+  expect(untagged.result).toEqual({
+    success: false,
+    message: 'Not passed on: start the answer with "q1: " for the open question "Which target?".',
+  })
+  expect(noQuestionAnswered(writes)).toBe(true)
+  const wrong = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: qa', tool_use_id: 'm1' })
   expect(wrong.result).toEqual({
     success: false,
     message: 'Not passed on: "Which target?" takes one of "staging", "production". The question is still open; send the answer again.',
   })
   expect(noQuestionAnswered(writes)).toBe(true)
-  const right = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'production', tool_use_id: 'm2' })
+  const right = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: production', tool_use_id: 'm2' })
   expect(right.result).toMatchObject({ success: true })
   expect(inboxOf(writes)).toContain(
     JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content: { target: 'production' } } }),
@@ -928,7 +980,7 @@ test("past the person's askUserQuestionTimeout the dialog goes, and the question
   const first = await turn
   expect(first.calls).toContainEqual({ result: "Handed to the main agent: the person didn't answer within 1 minute." })
   expect(sent(first.chunks)[0]?.message).toBe(handoff("the person didn't answer within 1 minute"))
-  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Decline', tool_use_id: 'm1' })
+  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: Decline', tool_use_id: 'm1' })
   expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q1', answer: { action: 'decline' } }))
   await runOn($, first.result.index + 1)
 })
@@ -942,7 +994,7 @@ test('with no one to ask (-p) the question goes straight to the main agent', asy
   const first = await runTurn($)
   expect(dialog.shown).toEqual([])
   expect(sent(first.chunks)[0]?.message).toBe(handoff('no one can be asked in this session'))
-  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'No', tool_use_id: 'm1' })
+  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: No', tool_use_id: 'm1' })
   await runOn($, first.result.index + 1)
   expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content: { question_0: 'No' } } }))
 })
@@ -967,10 +1019,16 @@ test('a question handed while another waits on the main agent goes after it, so 
   expect(sent(first.chunks).map((s) => s.message)).toEqual([handoff('no one can be asked in this session')])
   const rest = runOn($, first.result.index + 1)
   await clock.settle()
-  const answer = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'No', tool_use_id: 'm1' })
+  const answer = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: No', tool_use_id: 'm1' })
   expect(answer.result).toEqual({ success: true, message: 'Answered: {"question_0":"No"} for codex, which goes on.' })
   expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content: { question_0: 'No' } } }))
   expect(inboxOf(writes).some((line) => line.includes('7-k1-q2'))).toBe(false)
+  const stale = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: No', tool_use_id: 'm1b' })
+  expect(stale.result).toEqual({
+    success: false,
+    message: `Not passed on: q1 is no longer open; the open question is q2: "Codex keeps working while you answer.\n\n${long(2)}". Answer it with SendMessage starting "q2: ".`,
+  })
+  expect(inboxOf(writes)).not.toContain(JSON.stringify('q1: No'))
   const more = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Yes, and keep going', tool_use_id: 'm0' })
   expect(more.result).toEqual({ success: true, message: 'Delivered to the running codex agent; codex reads it at its next step.' })
   expect(inboxOf(writes).some((line) => line.includes('7-k1-q2'))).toBe(false)
@@ -979,12 +1037,79 @@ test('a question handed while another waits on the main agent goes after it, so 
   expect(second.calls).toContainEqual({
     result: 'Handed to the main agent, after the question it was already asked: no one can be asked in this session.',
   })
-  expect(sent(second.chunks).map((s) => s.message)).toEqual([handoff('no one can be asked in this session').replace(long(1), long(2))])
-  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Yes', tool_use_id: 'm2' })
+  expect(sent(second.chunks).map((s) => s.message)).toEqual([
+    handoff('no one can be asked in this session', 'q2').replace(long(1), long(2)),
+  ])
+  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q2: Yes', tool_use_id: 'm2' })
   expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q2', answer: { action: 'accept', content: { question_0: 'Yes' } } }))
   open()
   const { result } = await runOn($, second.result.index + 1)
   expect(result.answer).toContain('REDIRECTED')
+})
+
+test("a reply carrying the next handed question's tag answers it before its hand-off is sent", async ($, on) => {
+  const writes: Write[] = []
+  const props = CODEX_FORM.requestedSchema.properties
+  const later = {
+    ...CODEX_FORM,
+    id: '7-k1-q2',
+    requestedSchema: { ...CODEX_FORM.requestedSchema, properties: { ...props, question_0: { ...props.question_0, title: long(2) } } },
+  }
+  let open!: () => void
+  const until = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  const pause = { first: lines([...CAPTURED.slice(0, 3), CODEX_FORM, later]), until }
+  const { clock } = arrange(on, [], { stdout: lines(CAPTURED.slice(10)) }, { writes, unheld: true, pause })
+  await spawn($, on, true, true)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const first = await runTurn($)
+  expect(sent(first.chunks).map((s) => s.message)).toEqual([handoff('no one can be asked in this session')])
+  const rest = runOn($, first.result.index + 1)
+  await clock.settle()
+  const answer = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: No', tool_use_id: 'm1' })
+  expect(answer.result).toEqual({ success: true, message: 'Answered: {"question_0":"No"} for codex, which goes on.' })
+  const early = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q2: Yes', tool_use_id: 'm2' })
+  expect(early.result).toEqual({ success: true, message: 'Answered: {"question_0":"Yes"} for codex, which goes on.' })
+  expect(inboxOf(writes)).toContain(JSON.stringify({ question: '7-k1-q2', answer: { action: 'accept', content: { question_0: 'Yes' } } }))
+  expect(inboxOf(writes)).not.toContain(JSON.stringify('q2: Yes'))
+  open()
+  const second = await rest
+  expect(second.calls).toContainEqual({
+    result: 'Handed to the main agent, after the question it was already asked: no one can be asked in this session.',
+  })
+  expect(sent(second.chunks)).toEqual([])
+  expect(second.result.answer).toContain('REDIRECTED')
+})
+
+test('a reply tagged for a question still queued behind the open one is refused, never steered', async ($, on) => {
+  const writes: Write[] = []
+  const props = CODEX_FORM.requestedSchema.properties
+  const asking = (id: string, n: number) => ({
+    ...CODEX_FORM,
+    id,
+    requestedSchema: { ...CODEX_FORM.requestedSchema, properties: { ...props, question_0: { ...props.question_0, title: long(n) } } },
+  })
+  let open!: () => void
+  const until = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  const pause = { first: lines([...CAPTURED.slice(0, 3), CODEX_FORM, asking('7-k1-q2', 2), asking('7-k1-q3', 3)]), until }
+  const { clock } = arrange(on, [], { stdout: lines(CAPTURED.slice(10)) }, { writes, unheld: true, pause })
+  await spawn($, on, true, true)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const first = await runTurn($)
+  const rest = runOn($, first.result.index + 1)
+  await clock.settle()
+  await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: No', tool_use_id: 'm1' })
+  const ahead = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q3: Yes', tool_use_id: 'm2' })
+  expect(ahead.result).toEqual({
+    success: false,
+    message: `Not passed on: q3 isn't asked yet; the open question is q2: "Codex keeps working while you answer.\n\n${long(2)}". Answer it with SendMessage starting "q2: ".`,
+  })
+  expect(inboxOf(writes)).not.toContain(JSON.stringify('q3: Yes'))
+  open()
+  await rest
 })
 
 test('a hand-off whose run ended while it was being made is never sent, and nothing waits on its answer', async ($, on) => {
@@ -1060,12 +1185,77 @@ test("once codex withdraws a handed question, the main agent's late message is a
   const rest = runOn($, handed.result.index + 1)
   withdraw.open()
   await clock.settle()
+  const stale = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: Yes', tool_use_id: 'm0' })
+  expect(stale.result).toEqual({ success: false, message: 'Not passed on: q1 is no longer open.' })
+  expect(inboxOf(writes)).not.toContain(JSON.stringify('q1: Yes'))
+  expect(noQuestionAnswered(writes)).toBe(true)
   const late = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Yes', tool_use_id: 'm1' })
   expect(late.result).toEqual({ success: true, message: 'Delivered to the running codex agent; codex reads it at its next step.' })
   expect(inboxOf(writes)).toContain(JSON.stringify('Yes'))
   expect(noQuestionAnswered(writes)).toBe(true)
   end.open()
   await rest
+})
+
+test('a late reply to a withdrawn handed question is refused, and the next question stays open for its own tagged reply', async ($, on) => {
+  const writes: Write[] = []
+  const gate = () => {
+    let open!: () => void
+    const until = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { open, until }
+  }
+  const [withdraw, end] = [gate(), gate()]
+  const closed = { relay: 'question_closed', id: '7-k1-q1' }
+  const pause = {
+    first: lines([...CAPTURED.slice(0, 3), { ...QUESTION, id: '7-k1-q1' }, { ...QUESTION, id: '7-k1-q2' }]),
+    until: withdraw.until,
+    second: { text: lines([closed]), until: end.until },
+  }
+  const { clock } = arrange(on, [], { stdout: lines(CAPTURED.slice(10)) }, { writes, unheld: true, pause })
+  await spawn($, on, true, true)
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  const handed = await runTurn($)
+  expect(sent(handed.chunks)[0]?.message).toContain('Answer with SendMessage to "a1", starting with "q1: ", then your answer alone.')
+  const rest = runOn($, handed.result.index + 1)
+  await clock.settle()
+  withdraw.open()
+  const second = await rest
+  expect(second.calls).toContainEqual({
+    result: 'Handed to the main agent, after the question it was already asked: no one can be asked in this session.',
+  })
+  expect(sent(second.chunks)[0]?.message).toContain('Answer with SendMessage to "a1", starting with "q2: ", then your answer alone.')
+  const late = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q1: staging', tool_use_id: 'm1' })
+  const refused = {
+    success: false,
+    message: 'Not passed on: q1 is no longer open; the open question is q2: "Which target?". Answer it with SendMessage starting "q2: ".',
+  }
+  expect(late.result).toEqual(refused)
+  const startRefusal = {
+    success: false,
+    message: 'Not passed on: start the answer with "q2: " for the open question "Which target?".',
+  }
+  const untagged = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'production', tool_use_id: 'm1b' })
+  expect(untagged.result).toEqual(startRefusal)
+  const shouted = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'Q1: staging', tool_use_id: 'm1c' })
+  expect(shouted.result).toEqual(startRefusal)
+  const unissued = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q99: production', tool_use_id: 'm1d' })
+  expect(unissued.result).toEqual(startRefusal)
+  const tight = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q2:production', tool_use_id: 'm1e' })
+  expect(tight.result).toEqual(startRefusal)
+  expect(noQuestionAnswered(writes)).toBe(true)
+  const reply = await $.tool.call({ tool: 'SendMessage', to: 'a1', message: 'q2: production', tool_use_id: 'm2' })
+  expect(reply.result).toEqual({ success: true, message: 'Answered: {"target":"production"} for codex, which goes on.' })
+  expect(inboxOf(writes)).toContain(
+    JSON.stringify({ question: '7-k1-q2', answer: { action: 'accept', content: { target: 'production' } } }),
+  )
+  expect(inboxOf(writes)).not.toContain(
+    JSON.stringify({ question: '7-k1-q1', answer: { action: 'accept', content: { target: 'staging' } } }),
+  )
+  end.open()
+  const { result } = await runOn($, second.result.index + 1)
+  expect(result.answer).toContain('REDIRECTED')
 })
 
 test("via settles only the mode's ask on its own question call: a deny, a rule's ask, or another call's still stands", async ($, on) => {
