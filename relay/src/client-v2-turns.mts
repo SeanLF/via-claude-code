@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
-import { cancelling, goesOn, type Link } from './client-v2-state.mts'
+import { cancelling, goesOn, type Link, releaseHeld } from './client-v2-state.mts'
 import { codeOf, pause, rpcCode } from './session.mts'
 
 const REQUEST_CANCELLED = -32800
@@ -15,6 +15,7 @@ const failedPrompt = (link: Link, error: unknown): never => {
 
 export const send = (link: Link, text: string, steered = true): void => {
   const { ctx, shell, st, id } = link
+  releaseHeld(shell, st)
   if (steered) shell.out({ relay: 'steered' })
   st.refused.length = 0
   st.sentPrompt = true
@@ -76,6 +77,8 @@ const goOn = (refused: readonly string[]): string =>
 export const checkSettled = (link: Link): void => {
   const { st } = link
   if (st.latest === undefined || st.inFlight.size > 0 || st.openQuestions > 0) return
+  if (st.interrupt === undefined && st.queue.length === 0 && goesOn(st, st.latest.stopReason)) st.held = undefined
+  else releaseHeld(link.shell, st)
   if (st.interrupt !== undefined) {
     interruptThenSend(link, st.latest)
     return

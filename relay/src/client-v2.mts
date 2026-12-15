@@ -82,6 +82,7 @@ const drive = async (ctx: acp.ClientContext, shell: Shell, st: State): Promise<a
   const id = resume ?? (opened as acp.NewSessionResponse).sessionId
   st.sessionId = id
   shell.onCancel(async () => {
+    st.stopping = true
     cancelling(st)
     await ctx.notify(acp.methods.agent.session.cancel, { sessionId: id })
     await pause(500)
@@ -141,7 +142,8 @@ const askPermission = async (shell: Shell, st: State, request: acp.RequestPermis
   const picked = await shell.ask(call, request.options)
   const chosen = picked.outcome.outcome === 'selected' ? picked.outcome.optionId : undefined
   const allowed = request.options.some((option) => option.optionId === chosen && option.kind.startsWith('allow'))
-  if (shell.refusesAsks && !allowed) st.refused.push(call.title || call.fallbackTitle || 'a permission request')
+  if (shell.refusesAsks && !allowed && request.sessionId === st.sessionId)
+    st.refused.push(call.title || call.fallbackTitle || 'a permission request')
   return picked
 }
 

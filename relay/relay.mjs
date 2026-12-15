@@ -15914,10 +15914,12 @@ var newState = () => ({
   queue: [],
   images: false,
   refused: [],
-  goneOn: 0
+  goneOn: 0,
+  stopping: false,
+  held: void 0
 });
 var MAX_GO_ONS = 3;
-var goesOn = (st, stopReason) => stopReason === "cancelled" && st.refused.length > 0 && st.goneOn < MAX_GO_ONS && st.interrupt === void 0;
+var goesOn = (st, stopReason) => stopReason === "cancelled" && st.refused.length > 0 && st.goneOn < MAX_GO_ONS && st.interrupt === void 0 && !st.stopping;
 var heldBack = (st, notification) => {
   const { update } = notification;
   if (notification.sessionId !== st.sessionId || !st.working) return false;
@@ -15978,9 +15980,15 @@ var trackState = (st, update) => {
     st.check();
   }
 };
+var releaseHeld = (shell, st) => {
+  if (st.held === void 0) return;
+  shell.out(st.held);
+  st.held = void 0;
+};
 var onUpdate2 = (shell, st, notification) => {
-  if (!heldBack(st, notification))
-    shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
+  const line = st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification;
+  if (heldBack(st, notification)) st.held = line;
+  else shell.out(line);
   if (notification.sessionId !== st.sessionId) return;
   trackUserMessage(st, notification.update);
   trackToolCall(shell, notification.sessionId, notification.update);
@@ -16000,6 +16008,7 @@ var failedPrompt2 = (link, error2) => {
 };
 var send = (link, text, steered = true) => {
   const { ctx, shell, st, id } = link;
+  releaseHeld(shell, st);
   if (steered) shell.out({ relay: "steered" });
   st.refused.length = 0;
   st.sentPrompt = true;
@@ -16054,6 +16063,8 @@ var goOn = (refused2) => [
 var checkSettled = (link) => {
   const { st } = link;
   if (st.latest === void 0 || st.inFlight.size > 0 || st.openQuestions > 0) return;
+  if (st.interrupt === void 0 && st.queue.length === 0 && goesOn(st, st.latest.stopReason)) st.held = void 0;
+  else releaseHeld(link.shell, st);
   if (st.interrupt !== void 0) {
     interruptThenSend(link, st.latest);
     return;
@@ -16157,6 +16168,7 @@ var drive2 = async (ctx, shell, st) => {
   const id = resume ?? opened.sessionId;
   st.sessionId = id;
   shell.onCancel(async () => {
+    st.stopping = true;
     cancelling(st);
     await ctx.notify(methods2.agent.session.cancel, { sessionId: id });
     await pause(500);
@@ -16204,7 +16216,8 @@ var askPermission = async (shell, st, request) => {
   const picked = await shell.ask(call, request.options);
   const chosen = picked.outcome.outcome === "selected" ? picked.outcome.optionId : void 0;
   const allowed = request.options.some((option) => option.optionId === chosen && option.kind.startsWith("allow"));
-  if (shell.refusesAsks && !allowed) st.refused.push(call.title || call.fallbackTitle || "a permission request");
+  if (shell.refusesAsks && !allowed && request.sessionId === st.sessionId)
+    st.refused.push(call.title || call.fallbackTitle || "a permission request");
   return picked;
 };
 var connectV2 = async (shell) => {

@@ -561,6 +561,37 @@ test('the relay sends an agent on after its own refusals at most three times, th
   assert.deepEqual(relayEvent(run.events, 'done'), { relay: 'done', stopReason: 'cancelled' })
 })
 
+test("a refusal that lands while the run is stopping doesn't send the agent on", async () => {
+  const log = logFile()
+  const run = startRelay({
+    agent: v2Agent,
+    prompt: 'hi',
+    cwd: sandbox().work,
+    env: { RELAY_ACP: '2', FAKE_LOG: log, FAKE_TURN: 'escalate-on-cancel', RELAY_POLICY: 'deny' },
+  })
+  await run.until((line) => answer([line]) === 'holding')
+  run.send({ stop: true })
+  await run.exited
+  assert.ok(logged(log).includes('picked cancel'))
+  assert.deepEqual(
+    logged(log).filter((line) => line.startsWith('prompt ')),
+    ['prompt hi'],
+  )
+})
+
+test("a stop after the relay held back a refused turn's idle still prints that idle", async () => {
+  const run = startRelay({
+    agent: v2Agent,
+    prompt: 'hi',
+    cwd: sandbox().work,
+    env: { RELAY_ACP: '2', FAKE_TURN: 'escalate', FAKE_LATE: '1', FAKE_HOLD_RESPONSE: '1', RELAY_POLICY: 'deny' },
+  })
+  await run.until((line) => JSON.stringify(line).includes('holding the response'))
+  run.send({ stop: true })
+  await run.exited
+  assert.deepEqual(stopReasons(run.events), ['cancelled'])
+})
+
 test("a refusal the person chose ends the turn as it did: the relay doesn't send the agent on", async () => {
   const log = logFile()
   const run = startRelay({

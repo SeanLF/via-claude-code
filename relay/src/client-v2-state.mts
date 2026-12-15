@@ -22,6 +22,8 @@ export type State = {
   images: boolean
   readonly refused: string[]
   goneOn: number
+  stopping: boolean
+  held: acp.UpdateSessionNotification | undefined
 }
 export type Link = { readonly ctx: acp.ClientContext; readonly shell: Shell; readonly st: State; readonly id: string }
 
@@ -45,12 +47,14 @@ export const newState = (): State => ({
   images: false,
   refused: [],
   goneOn: 0,
+  stopping: false,
+  held: undefined,
 })
 
 const MAX_GO_ONS = 3
 
 export const goesOn = (st: State, stopReason: string | null | undefined): boolean =>
-  stopReason === 'cancelled' && st.refused.length > 0 && st.goneOn < MAX_GO_ONS && st.interrupt === undefined
+  stopReason === 'cancelled' && st.refused.length > 0 && st.goneOn < MAX_GO_ONS && st.interrupt === undefined && !st.stopping
 
 const heldBack = (st: State, notification: acp.UpdateSessionNotification): boolean => {
   const { update } = notification
@@ -121,9 +125,16 @@ const trackState = (st: State, update: acp.SessionUpdate): void => {
   }
 }
 
+export const releaseHeld = (shell: Shell, st: State): void => {
+  if (st.held === undefined) return
+  shell.out(st.held)
+  st.held = undefined
+}
+
 export const onUpdate = (shell: Shell, st: State, notification: acp.UpdateSessionNotification): void => {
-  if (!heldBack(st, notification))
-    shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification)
+  const line = st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification
+  if (heldBack(st, notification)) st.held = line
+  else shell.out(line)
   if (notification.sessionId !== st.sessionId) return
   trackUserMessage(st, notification.update)
   trackToolCall(shell, notification.sessionId, notification.update)
