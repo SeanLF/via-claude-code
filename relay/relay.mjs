@@ -15980,6 +15980,10 @@ var trackState = (st, update) => {
     st.check();
   }
 };
+var startsTurn = (st, notification) => {
+  const { update } = notification;
+  return notification.sessionId === st.sessionId && SessionUpdate.isStateUpdate(update) && (StateUpdate.isRunning(update) || StateUpdate.isRequiresAction(update));
+};
 var releaseHeld = (shell, st) => {
   if (st.held === void 0) return;
   shell.out(st.held);
@@ -15987,6 +15991,7 @@ var releaseHeld = (shell, st) => {
 };
 var onUpdate2 = (shell, st, notification) => {
   const line = st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification;
+  if (startsTurn(st, notification)) releaseHeld(shell, st);
   if (heldBack(st, notification)) st.held = line;
   else shell.out(line);
   if (notification.sessionId !== st.sessionId) return;
@@ -16169,6 +16174,7 @@ var drive2 = async (ctx, shell, st) => {
   st.sessionId = id;
   shell.onCancel(async () => {
     st.stopping = true;
+    releaseHeld(shell, st);
     cancelling(st);
     await ctx.notify(methods2.agent.session.cancel, { sessionId: id });
     await pause(500);

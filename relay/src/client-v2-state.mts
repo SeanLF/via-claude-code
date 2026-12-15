@@ -125,6 +125,15 @@ const trackState = (st: State, update: acp.SessionUpdate): void => {
   }
 }
 
+const startsTurn = (st: State, notification: acp.UpdateSessionNotification): boolean => {
+  const { update } = notification
+  return (
+    notification.sessionId === st.sessionId &&
+    acp.SessionUpdate.isStateUpdate(update) &&
+    (acp.StateUpdate.isRunning(update) || acp.StateUpdate.isRequiresAction(update))
+  )
+}
+
 export const releaseHeld = (shell: Shell, st: State): void => {
   if (st.held === undefined) return
   shell.out(st.held)
@@ -133,6 +142,7 @@ export const releaseHeld = (shell: Shell, st: State): void => {
 
 export const onUpdate = (shell: Shell, st: State, notification: acp.UpdateSessionNotification): void => {
   const line = st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification
+  if (startsTurn(st, notification)) releaseHeld(shell, st)
   if (heldBack(st, notification)) st.held = line
   else shell.out(line)
   if (notification.sessionId !== st.sessionId) return
