@@ -15912,10 +15912,20 @@ var newState = () => ({
   finish: () => {
   },
   queue: [],
-  images: false
+  images: false,
+  refused: [],
+  goneOn: 0
 });
+var MAX_GO_ONS = 3;
+var goesOn = (st, stopReason) => stopReason === "cancelled" && st.refused.length > 0 && st.goneOn < MAX_GO_ONS && st.interrupt === void 0;
+var heldBack = (st, notification) => {
+  const { update } = notification;
+  if (notification.sessionId !== st.sessionId || !st.working) return false;
+  return SessionUpdate.isStateUpdate(update) && StateUpdate.isIdle(update) && goesOn(st, update.stopReason);
+};
 var cancelling = (st) => {
   for (const sent of st.inFlight) sent.cancelled = true;
+  st.refused.length = 0;
 };
 var markVersion = (st, message) => {
   if (st.spokeV1 !== void 0 || !("result" in message)) return;
@@ -15969,7 +15979,8 @@ var trackState = (st, update) => {
   }
 };
 var onUpdate2 = (shell, st, notification) => {
-  shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
+  if (!heldBack(st, notification))
+    shell.out(st.sentPrompt ? { ...notification, update: shell.savedUpdate(notification.update) } : notification);
   if (notification.sessionId !== st.sessionId) return;
   trackUserMessage(st, notification.update);
   trackToolCall(shell, notification.sessionId, notification.update);
@@ -15987,9 +15998,10 @@ var failedPrompt2 = (link, error2) => {
   });
   return link.shell.end(message);
 };
-var send = (link, text) => {
+var send = (link, text, steered = true) => {
   const { ctx, shell, st, id } = link;
-  shell.out({ relay: "steered" });
+  if (steered) shell.out({ relay: "steered" });
+  st.refused.length = 0;
   st.sentPrompt = true;
   st.latest = void 0;
   const sent = { cancelled: false };
@@ -16034,6 +16046,11 @@ var interruptThenSend = (link, idle) => {
     send(link, text);
   });
 };
+var goOn = (refused2) => [
+  `Your request to go past your sandbox was refused: ${refused2.join("; ")}.`,
+  "No one can approve such a request in this run, so each one is refused and ends your turn.",
+  "Do not ask for it again. Go on with the task within your sandbox, and give your full final answer; if the task needs what was refused, say so in that answer."
+].join(" ");
 var checkSettled = (link) => {
   const { st } = link;
   if (st.latest === void 0 || st.inFlight.size > 0 || st.openQuestions > 0) return;
@@ -16044,6 +16061,11 @@ var checkSettled = (link) => {
   const next = st.queue.shift();
   if (next !== void 0) {
     send(link, next);
+    return;
+  }
+  if (goesOn(st, st.latest.stopReason)) {
+    st.goneOn += 1;
+    send(link, goOn(st.refused), false);
     return;
   }
   const last = st.latest;
@@ -16177,9 +16199,17 @@ var elicitOpen = async (shell, st, request, signal) => {
     setImmediate(() => st.check());
   }
 };
+var askPermission = async (shell, st, request) => {
+  const call = asked(request);
+  const picked = await shell.ask(call, request.options);
+  const chosen = picked.outcome.outcome === "selected" ? picked.outcome.optionId : void 0;
+  const allowed = request.options.some((option) => option.optionId === chosen && option.kind.startsWith("allow"));
+  if (shell.refusesAsks && !allowed) st.refused.push(call.title || call.fallbackTitle || "a permission request");
+  return picked;
+};
 var connectV2 = async (shell) => {
   const st = newState();
-  const ended = await client2({ name: "via" }).onRequest(methods2.client.session.requestPermission, (ctx) => shell.ask(asked(ctx.params), ctx.params.options)).onRequest(methods2.client.elicitation.create, (ctx) => elicitOpen(shell, st, ctx.params, ctx.signal)).onNotification(methods2.client.session.update, (ctx) => onUpdate2(shell, st, ctx.params)).connectWith(watchedStream(shell, st), (ctx) => drive2(ctx, shell, st));
+  const ended = await client2({ name: "via" }).onRequest(methods2.client.session.requestPermission, (ctx) => askPermission(shell, st, ctx.params)).onRequest(methods2.client.elicitation.create, (ctx) => elicitOpen(shell, st, ctx.params, ctx.signal)).onNotification(methods2.client.session.update, (ctx) => onUpdate2(shell, st, ctx.params)).connectWith(watchedStream(shell, st), (ctx) => drive2(ctx, shell, st));
   const stopReason = ended?.stopReason ?? null;
   return { stopReason: typeof stopReason === "string" ? stopReason : null, failed: stopReason === "error" };
 };
@@ -16539,9 +16569,10 @@ var dialogOf = (toolCallId, raw) => {
   const message = said.length > 500 ? `${said.slice(0, 500).join("")}\u2026` : said.join("");
   return { dialog: raw.method, ...message ? { message } : {} };
 };
+var refusesAsks = policy === "deny" || policy === "ask" && !env.RELAY_STEER;
 var ask = (call, options) => {
   if (policy === "allow") return choose(options, "allow_once");
-  if (policy === "deny" || !env.RELAY_STEER) return choose(options, "reject_once");
+  if (refusesAsks) return choose(options, "reject_once");
   const id = `${RUN}-${++asks}`;
   const known = call.sessionId === void 0 ? void 0 : toolCalls.known(call.sessionId, call.toolCallId);
   const raw = call.rawInput ?? known?.rawInput;
@@ -16584,6 +16615,7 @@ var result = await (env.RELAY_ACP === "2" ? connectV2 : connectV1)({
   savedUpdate: (update) => savedUpdate(saver, update),
   rememberToolCall: (sessionId, call) => toolCalls.remember(sessionId, call),
   ask,
+  refusesAsks,
   elicit,
   listen,
   onCancel: (next) => {

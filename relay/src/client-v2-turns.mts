@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk/experimental/v2/unstable'
-import { cancelling, type Link } from './client-v2-state.mts'
+import { cancelling, goesOn, type Link } from './client-v2-state.mts'
 import { codeOf, pause, rpcCode } from './session.mts'
 
 const REQUEST_CANCELLED = -32800
@@ -13,9 +13,10 @@ const failedPrompt = (link: Link, error: unknown): never => {
   return link.shell.end(message)
 }
 
-export const send = (link: Link, text: string): void => {
+export const send = (link: Link, text: string, steered = true): void => {
   const { ctx, shell, st, id } = link
-  shell.out({ relay: 'steered' })
+  if (steered) shell.out({ relay: 'steered' })
+  st.refused.length = 0
   st.sentPrompt = true
   st.latest = undefined
   const sent = { cancelled: false }
@@ -65,6 +66,13 @@ const interruptThenSend = (link: Link, idle: acp.IdleStateUpdate): void => {
   })
 }
 
+const goOn = (refused: readonly string[]): string =>
+  [
+    `Your request to go past your sandbox was refused: ${refused.join('; ')}.`,
+    'No one can approve such a request in this run, so each one is refused and ends your turn.',
+    'Do not ask for it again. Go on with the task within your sandbox, and give your full final answer; if the task needs what was refused, say so in that answer.',
+  ].join(' ')
+
 export const checkSettled = (link: Link): void => {
   const { st } = link
   if (st.latest === undefined || st.inFlight.size > 0 || st.openQuestions > 0) return
@@ -75,6 +83,11 @@ export const checkSettled = (link: Link): void => {
   const next = st.queue.shift()
   if (next !== undefined) {
     send(link, next)
+    return
+  }
+  if (goesOn(st, st.latest.stopReason)) {
+    st.goneOn += 1
+    send(link, goOn(st.refused), false)
     return
   }
   const last = st.latest
