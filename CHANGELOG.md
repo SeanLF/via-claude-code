@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.14.0...via-v0.15.0) (2026-12-17)
+
+
+### Features
+
+* **via:** a harness session via starts is named "via: &lt;task&gt;" ([3492bad](https://github.com/SeanLF/via-claude-code/commit/3492bad2429b030da22b36303403e1cc3fd9bc01))
+* **via:** Claude Code does the work as a via:claude agent ([77581e9](https://github.com/SeanLF/via-claude-code/commit/77581e9cbb612bd76f266d97d4f33a2b0604f5de)), refs [#94](https://github.com/SeanLF/via-claude-code/issues/94)
+* **via:** Mistral Vibe does the work as a via:vibe agent ([f2092a9](https://github.com/SeanLF/via-claude-code/commit/f2092a9aead536f3a6a2e6bbf1abf3265379d7e7))
+* **via:** the agents tool reports what is left of each harness's plan ([b300b73](https://github.com/SeanLF/via-claude-code/commit/b300b73715c90752bcd24a1b4e2140103c236e68))
+
+
+### Bug Fixes
+
+* **via:** a harness that takes 2 s to exit no longer reads as a leftover process ([cd0828c](https://github.com/SeanLF/via-claude-code/commit/cd0828cd3c578af595be0bc26554e1b89b472f8d))
+* **via:** a via:vibe run in Claude Code's auto mode asks only for commands ([3642671](https://github.com/SeanLF/via-claude-code/commit/36426714c1a7cd5342fd48ae0ffbf06b1662045c))
+* **via:** a via:vibe run no longer rewrites the person's Vibe defaults ([852004b](https://github.com/SeanLF/via-claude-code/commit/852004b3125ca2a874337b892df15a943586ec48))
+* **via:** codex-acp 2.16.1, which names the command Codex runs in a permission question ([0c78f8b](https://github.com/SeanLF/via-claude-code/commit/0c78f8bf1c31220bf035d7aa60a4517cd67bb7e4))
+
 ## [0.14.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.13.0...via-v0.14.0) (2026-12-15)
 
 
