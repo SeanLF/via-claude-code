@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.15.0...via-v0.16.0) (2026-12-19)
+
+
+### Features
+
+* **via:** a harness can list the agents it can message ([8be0102](https://github.com/SeanLF/via-claude-code/commit/8be0102f7ab67d06ae36e14bb255a2fc0c591f8a))
+* **via:** a harness can message other agents and sessions, when the person turns it on ([f728fad](https://github.com/SeanLF/via-claude-code/commit/f728fadf74cd3f893715a7f1af70a7425b638c0f))
+* **via:** a harness knows who sent it a message, and a harness subagent's agents call is its own ([e933765](https://github.com/SeanLF/via-claude-code/commit/e9337651fdd1c99ac95a138c9312b20c0dc9f39b))
+* **via:** a harness subagent's message goes out under its own name ([1ec3ed7](https://github.com/SeanLF/via-claude-code/commit/1ec3ed7b6024f72703ec089aef50cf6c8e277588))
+* **via:** a harness's message tool goes over its own ACP connection when it can ([e7a8bf3](https://github.com/SeanLF/via-claude-code/commit/e7a8bf373eedf5ebea3c1e94088030d4015072cb)), refs [#150](https://github.com/SeanLF/via-claude-code/issues/150)
+* **via:** a host: line runs an agent's harness on another machine over ssh ([dea5ac8](https://github.com/SeanLF/via-claude-code/commit/dea5ac833a5616cee921e58c0dd2de89a35ea32d))
+
+
+### Bug Fixes
+
+* **via:** a waking message is read only into the turn it woke ([751304d](https://github.com/SeanLF/via-claude-code/commit/751304d8555c53318f128fe9c3b361e16b85f181))
+* **via:** agy's weekly usage meter carries its window ([44fc75e](https://github.com/SeanLF/via-claude-code/commit/44fc75e0f605c1a36b7821578231f493140fc0d4))
+* **via:** the relay passes none of its RELAY_ settings to the harness ([be164a0](https://github.com/SeanLF/via-claude-code/commit/be164a025770a81738363a7419ab307b923ca37f))
+
 ## [0.15.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.14.0...via-v0.15.0) (2026-12-17)
 
 
