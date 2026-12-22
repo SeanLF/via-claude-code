@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.16.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.15.0...via-v0.16.0) (2026-12-22)
+
+
+### Features
+
+* **via:** `fork: <agent>` starts an agent from what another one already knows ([3da5496](https://github.com/SeanLF/via-claude-code/commit/3da54966d0c712defd9345fb9a92090332dce192))
+* **via:** a Claude agent that isn't signed in asks the person to sign in, then runs ([831ce93](https://github.com/SeanLF/via-claude-code/commit/831ce93cf61b7b0e374326842038d77eb1775a34))
+* **via:** a Codex agent that isn't signed in asks the person to sign in, then runs ([02301b5](https://github.com/SeanLF/via-claude-code/commit/02301b55b88128c6c563b75b7ddf574d21f5e3a9)), refs [#69](https://github.com/SeanLF/via-claude-code/issues/69)
+* **via:** a harness can list the agents it can message ([8be0102](https://github.com/SeanLF/via-claude-code/commit/8be0102f7ab67d06ae36e14bb255a2fc0c591f8a))
+* **via:** a harness can message other agents and sessions, when the person turns it on ([f728fad](https://github.com/SeanLF/via-claude-code/commit/f728fadf74cd3f893715a7f1af70a7425b638c0f))
+* **via:** a harness knows who sent it a message, and a harness subagent's agents call is its own ([e933765](https://github.com/SeanLF/via-claude-code/commit/e9337651fdd1c99ac95a138c9312b20c0dc9f39b))
+* **via:** a harness subagent's message goes out under its own name ([1ec3ed7](https://github.com/SeanLF/via-claude-code/commit/1ec3ed7b6024f72703ec089aef50cf6c8e277588))
+* **via:** a harness that only another machine has can be used from here ([e3f9f8a](https://github.com/SeanLF/via-claude-code/commit/e3f9f8abfeb0d4690311c11225e8c10e8160792e))
+* **via:** a harness's message tool goes over its own ACP connection when it can ([e7a8bf3](https://github.com/SeanLF/via-claude-code/commit/e7a8bf373eedf5ebea3c1e94088030d4015072cb)), refs [#150](https://github.com/SeanLF/via-claude-code/issues/150)
+* **via:** a host: line runs an agent's harness on another machine over ssh ([dea5ac8](https://github.com/SeanLF/via-claude-code/commit/dea5ac833a5616cee921e58c0dd2de89a35ea32d))
+* **via:** a host: line runs Codex, Claude Code and pi on another machine too ([48ef9f8](https://github.com/SeanLF/via-claude-code/commit/48ef9f8d4ba31c80adda40d1dd4d83f4e7ef7fb7))
+* **via:** a pi agent can be forgotten, which deletes its session ([9013eec](https://github.com/SeanLF/via-claude-code/commit/9013eec3b32b65a14d47d57884620174ee65d3e8))
+* **via:** ask whether a machine is ready for a `host:` run before starting one ([bd8a7e0](https://github.com/SeanLF/via-claude-code/commit/bd8a7e0e6e9bdc2ae4fae731c79a27a4166485b5))
+* **via:** via:omp runs oh-my-pi ([0a22cf0](https://github.com/SeanLF/via-claude-code/commit/0a22cf0f34b0333a3ca2ac009a0671f9cc4bd054))
+
+
+### Bug Fixes
+
+* **via:** a claude agent no longer registers itself with Remote Control ([7dc96de](https://github.com/SeanLF/via-claude-code/commit/7dc96de97d4fa7705c9dd002a8a156caf59910a2))
+* **via:** a failed install names the server or folder npm could not use ([93ef888](https://github.com/SeanLF/via-claude-code/commit/93ef88865010a47b818c08b63883ecadc6425937))
+* **via:** a failed install says which error npm hit ([ae42d06](https://github.com/SeanLF/via-claude-code/commit/ae42d063a0f8dcd4048b72368fbb5a8aa31ad4c0))
+* **via:** a follow-up keeps its session when the first turn began before its spawn returned ([a36d35a](https://github.com/SeanLF/via-claude-code/commit/a36d35a9d3170d9d1dfc28a303a38837e9d9b2f1))
+* **via:** a fork always starts from its source, in the right place and mode ([e20dcf0](https://github.com/SeanLF/via-claude-code/commit/e20dcf00330a4acf0653b73b21be4df106924677))
+* **via:** a fork that failed is checked again at the next message ([3b03b00](https://github.com/SeanLF/via-claude-code/commit/3b03b0077d5b97abd5b4e962788acbce80c3bd2a))
+* **via:** a harness that dies mid-run shows its exit code and its own words ([cce7ab1](https://github.com/SeanLF/via-claude-code/commit/cce7ab1e8d5bdcc0a6b8efcd95471be3b2925f13))
+* **via:** a harness that dies shows the end of its output everywhere ([062b668](https://github.com/SeanLF/via-claude-code/commit/062b6683a36dd47ec4a9b3c21995521ef9605e17))
+* **via:** a harness that dies takes its children along, and says how it died ([e52d86f](https://github.com/SeanLF/via-claude-code/commit/e52d86fc9c5387b1f8163b52535b24ec8d66705f))
+* **via:** a harness that isn't signed in names its own login command ([60b1814](https://github.com/SeanLF/via-claude-code/commit/60b1814a20887ed2582a7e4575d70032f6f7a38f))
+* **via:** a harness that stops talking to via is ended with its run ([f31ea32](https://github.com/SeanLF/via-claude-code/commit/f31ea32e436faf3503eaa4bf0dabdee366e3a229))
+* **via:** a harness's own subagent answers when Claude messages it ([63b83ef](https://github.com/SeanLF/via-claude-code/commit/63b83efe29c105d8ca9c2e10326de4c962e6e442))
+* **via:** a harness's own subagent stays quiet after a reload, and answers every message ([a26d1cf](https://github.com/SeanLF/via-claude-code/commit/a26d1cfb88e7bb7025544dce6ecc37fdf42f3d9e))
+* **via:** a host check sees node even when the login prints an unfinished line ([61b57b8](https://github.com/SeanLF/via-claude-code/commit/61b57b8eb6859dd1f14a01a48515e54be417ac20))
+* **via:** a host run ends, and says why, when the network goes silent ([8baa08d](https://github.com/SeanLF/via-claude-code/commit/8baa08d022c509acd44cbccca5cc9b90e27404ce))
+* **via:** a host run finds what a login there finds ([be9b035](https://github.com/SeanLF/via-claude-code/commit/be9b03574fabcbc88775001c8ce33809f5e0b856))
+* **via:** a message to a harness's own subagent is refused at once, and says whom to ask ([b13d0f6](https://github.com/SeanLF/via-claude-code/commit/b13d0f6caf8cf8fde0db22d9d32b3471f6249eed))
+* **via:** a message you typed that never reached an agent is said where you typed it ([f250c82](https://github.com/SeanLF/via-claude-code/commit/f250c82060f599fda244274395f9b5429deced62))
+* **via:** a pi agent on a host runs with a tools line, in plan mode and with peer messages ([29af30e](https://github.com/SeanLF/via-claude-code/commit/29af30e19029ac2f645e2fcdcf526e95cc1d1a99))
+* **via:** a read-only run on a host is refused when its read-only checks look at this machine ([657f135](https://github.com/SeanLF/via-claude-code/commit/657f135684e3ffd084d35b0f5bbbe65b5a003d11))
+* **via:** a run on a host says which machine its files are on ([44765d3](https://github.com/SeanLF/via-claude-code/commit/44765d3c7707a863c1ed817b62ca4d79f807df29))
+* **via:** a run stopped at its time limit shows what the harness printed on stderr ([ce6bc41](https://github.com/SeanLF/via-claude-code/commit/ce6bc418f9d7151edae23c0fda277b66625fd822))
+* **via:** a run waits for Codex's helpers, and closes three small gaps ([9dadefe](https://github.com/SeanLF/via-claude-code/commit/9dadefede94e657d36ab022d351ba5181c91c851)), refs [#153](https://github.com/SeanLF/via-claude-code/issues/153)
+* **via:** a run waits only for helpers at work, and for the report after ([4d6de91](https://github.com/SeanLF/via-claude-code/commit/4d6de913f932095e39dce28aaa3bdaffa6d773ba))
+* **via:** a stopped run sends the harness no more work ([280e33d](https://github.com/SeanLF/via-claude-code/commit/280e33de2a2357f84dc442ab0670e9ad79782eb9))
+* **via:** a task that mentions SubagentHandback is answered as text ([e5f55ac](https://github.com/SeanLF/via-claude-code/commit/e5f55ac5f393a37c98f0a8edac8fd59333cd1fab))
+* **via:** a turn's usage is what the harness used, not its context size ([efc9a9e](https://github.com/SeanLF/via-claude-code/commit/efc9a9ec704d4589c94637eceaf0d06302c3e626)), refs [#148](https://github.com/SeanLF/via-claude-code/issues/148)
+* **via:** a usage check or forget says why the harness died ([28685a1](https://github.com/SeanLF/via-claude-code/commit/28685a1a12ad5495afc48d8d7c26bb598cb3f12b))
+* **via:** a waking message is read only into the turn it woke ([751304d](https://github.com/SeanLF/via-claude-code/commit/751304d8555c53318f128fe9c3b361e16b85f181))
+* **via:** agy's weekly usage meter carries its window ([44fc75e](https://github.com/SeanLF/via-claude-code/commit/44fc75e0f605c1a36b7821578231f493140fc0d4))
+* **via:** an agent is no longer woken when a harness's own subagent ends ([11349ef](https://github.com/SeanLF/via-claude-code/commit/11349ef59065e859e282652c1dbea2b2801cda91))
+* **via:** an agent whose new turn replaced a running one can still be steered and answered ([db60aa9](https://github.com/SeanLF/via-claude-code/commit/db60aa9586b28368ad69b0931f3efa1eecd9b1c0))
+* **via:** an answer finished before a message was read comes back too ([b6c76ea](https://github.com/SeanLF/via-claude-code/commit/b6c76ea9a10fee9ea2c31737b83b6bf24db86a63))
+* **via:** an installed host reads the lockfile via sends before it answers ([56e0945](https://github.com/SeanLF/via-claude-code/commit/56e0945552eb8eff245fbad00af354c12be2625e))
+* **via:** Claude gets a via call right the first time ([8bb4c1c](https://github.com/SeanLF/via-claude-code/commit/8bb4c1c9090bf5a92f38faed443421c3c236d208))
+* **via:** claude-agent-acp 0.119.0, so text Claude writes between tool calls shows ([b946900](https://github.com/SeanLF/via-claude-code/commit/b94690061426fc52a002747c1075bf0cb1792bfc))
+* **via:** codex-acp 2.17.0, which stops Codex's command on an interrupt ([4e4c0bc](https://github.com/SeanLF/via-claude-code/commit/4e4c0bcf055d30e88da226623545945279ebb2c1))
+* **via:** stopping a run always ends the harness, even when its cancel fails ([8f45470](https://github.com/SeanLF/via-claude-code/commit/8f45470f99a1144ca71d89f2552d83d1d03e4ffa))
+* **via:** the agents list keeps a foreground agent that has just finished ([4d39237](https://github.com/SeanLF/via-claude-code/commit/4d39237074c4be2d96b4ed3c8fbbd1aefe88470c))
+* **via:** the relay passes none of its RELAY_ settings to the harness ([be164a0](https://github.com/SeanLF/via-claude-code/commit/be164a025770a81738363a7419ab307b923ca37f))
+* **via:** the wait for helpers holds in the cases its review found ([f93fab1](https://github.com/SeanLF/via-claude-code/commit/f93fab110c21f18485fedce145616d8295a8788e))
+* **via:** what a host check remembers survives parallel, cut-short and failed checks ([425a80f](https://github.com/SeanLF/via-claude-code/commit/425a80f72de7ec54a7d4560195d4b0a5c3ef6a69))
+* **via:** when Claude Code is killed, its harness runs stop too ([881a337](https://github.com/SeanLF/via-claude-code/commit/881a337a1317355b62f51568e62edbdd1ef8d382))
+
 ## [0.15.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.14.0...via-v0.15.0) (2026-12-17)
 
 
