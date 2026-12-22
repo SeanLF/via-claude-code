@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/SeanLF/via-claude-code/compare/via-v0.16.0...via-v0.16.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **via:** claude-agent-acp 0.119.2 and Claude Code 2.1.355 ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
+* **via:** omp uses via's message tools without asking ([7a9ea92](https://github.com/SeanLF/via-claude-code/commit/7a9ea9266afc1318ecb30e942c797e0b93bc3749)), refs [#154](https://github.com/SeanLF/via-claude-code/issues/154)
+
 ## [0.16.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.15.0...via-v0.16.0) (2026-12-22)
 
 
