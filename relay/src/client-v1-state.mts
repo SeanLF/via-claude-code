@@ -30,8 +30,26 @@ export const failedPrompt = (run: Base, sessionId: string, error: unknown): neve
   return run.shell.end(message)
 }
 
+const FORMER_USAGE = 'via/formerUsage'
+
+export const keepingFormerUsage = (raw: acp.Stream): acp.Stream => ({
+  writable: raw.writable,
+  readable: raw.readable.pipeThrough(
+    new TransformStream<acp.AnyMessage, acp.AnyMessage>({
+      transform(message, controller) {
+        const result = 'result' in message ? (message.result as { usage?: unknown; _meta?: object | null } | null | undefined) : undefined
+        const kept =
+          result?.usage == null ? message : { ...message, result: { ...result, _meta: { ...result._meta, [FORMER_USAGE]: result.usage } } }
+        controller.enqueue(kept as acp.AnyMessage)
+      },
+    }),
+  ),
+})
+
+const formerUsageOf = (response: acp.PromptResponse): unknown => response._meta?.[FORMER_USAGE]
+
 export const printEnded = (run: Base, sessionId: string, response: acp.PromptResponse): void => {
-  for (const notification of run.toV2.promptEnded(sessionId, response.stopReason, response.usage)) run.shell.out(notification)
+  for (const notification of run.toV2.promptEnded(sessionId, response.stopReason, formerUsageOf(response))) run.shell.out(notification)
 }
 
 export const onUpdate = (run: Base, params: acp.SessionNotification): void => {

@@ -5,10 +5,10 @@ import { type RelayState, relayState } from './relay-state'
 import { sessionStep } from './session-events'
 import { flush, keep, type Seen } from './session-messages'
 import { sessionState, type Update } from './session-state'
-import type { SessionUpdate, UsageRead } from './wire'
-import type { Heard, RelayKind, Unchecked } from './wire-relay'
+import type { SessionUpdate } from './wire'
+import type { Heard, RelayKind } from './wire-relay'
 
-const SHOWN: ReadonlySet<string> = new Set(['message', 'text', 'thinking', 'plan', 'call', 'called', 'notice'])
+const PASSED_ON: ReadonlySet<string> = new Set(['message', 'text', 'thinking', 'plan', 'call', 'called', 'notice', 'used'])
 
 const ENDS: readonly RelayKind[] = ['interrupted', 'error', 'done']
 
@@ -58,24 +58,12 @@ const childUpdate = (_: RelayState, update: Update<'subagent_update'>, seen: See
   ]
 }
 
-const count = (value: unknown) => (typeof value === 'number' ? value : 0)
-
-const usedOf = (usage: Unchecked<Record<UsageRead, unknown>>): Norm[] => {
-  if (typeof usage.inputTokens !== 'number' || typeof usage.totalTokens !== 'number') return []
-  const input = usage.inputTokens
-  const cacheRead = count(usage.cachedReadTokens)
-  const cacheWrite = count(usage.cachedWriteTokens)
-  const output = usage.totalTokens - input - cacheRead - cacheWrite
-  const isWhole = usage.totalTokens > 0 && output >= count(usage.outputTokens)
-  return isWhole ? [{ k: 'used', used: { input, cacheRead, cacheWrite, output } }] : []
-}
-
-const finished = (state: RelayState, stopReason: unknown, raw: unknown): Norm[] => {
-  const usage: Unchecked<Record<UsageRead, unknown>> = isRecord(raw) ? raw : {}
+const finished = (state: RelayState, stopReason: unknown): Norm[] => {
   const why = unfinished(stopReason)
+  const output = state.own.output
+  state.own.output = 0
   return [
-    { k: 'usage', usage: { input: state.own.context, cacheRead: 0, cacheWrite: 0, output: count(usage.outputTokens) } },
-    ...usedOf(usage),
+    { k: 'usage', usage: { input: state.own.context, cacheRead: 0, cacheWrite: 0, output } },
     ...(why ? [{ k: 'unfinished', why } as const] : []),
   ]
 }
@@ -144,7 +132,7 @@ const relayLine = (state: RelayState, event: Heard): Norm[] => {
 const stateUpdate = (state: RelayState, update: Update<'state_update'>, seen: Seen): Norm[] => {
   if (!seen.ending) return []
   const failed = update.stopReason === 'error' ? [{ k: 'error', message: failureOf(update.error) } as const] : []
-  return [...finished(state, update.stopReason, update.usage), ...failed]
+  return [...finished(state, update.stopReason), ...failed]
 }
 
 const lineKinds: LineHandlers = {
@@ -168,7 +156,7 @@ const nested = (state: RelayState, sessionUpdate: SessionUpdate, report: Record<
     return value ? [{ k: 'of', child: session, norm: { k: 'model', name: value } }] : []
   }
   return sessionStep(childOf(state, session), { update: sessionUpdate, cwd: state.cwd, report }).flatMap((norm): Norm[] =>
-    SHOWN.has(norm.k) ? [{ k: 'of', child: session, norm }] : [],
+    PASSED_ON.has(norm.k) ? [{ k: 'of', child: session, norm }] : [],
   )
 }
 

@@ -35,9 +35,9 @@ const say = (messageId: string, text: string) => ({
   update: { content: { type: 'text', text }, messageId, sessionUpdate: 'agent_message_chunk' },
 })
 const used = (amount: number) => ({ sessionId: 'pi-a1', update: { sessionUpdate: 'usage_update', used: amount, size: 200_000 } })
-const stopped = (stopReason: string, usage: Record<string, number>, error?: string) => ({
+const stopped = (stopReason: string, error?: string) => ({
   sessionId: 'pi-a1',
-  update: { sessionUpdate: 'state_update', state: 'idle', stopReason, ...(error ? { error: { message: error } } : {}), usage },
+  update: { sessionUpdate: 'state_update', state: 'idle', stopReason, ...(error ? { error: { message: error } } : {}) },
 })
 
 test('a pi run past the default 30 minutes is stopped with its partial answer, unsigned', async ($, on) => {
@@ -107,7 +107,7 @@ test('a pi agent streams the relay lines, names its model and reports usage even
   expect(chunks.at(-1)).toEqual({
     kind: 'stop',
     stopReason: 'end_turn',
-    usage: { model: 'openrouter/kimi', input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    usage: { model: 'openrouter/kimi', input_tokens: 3, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
   })
 })
 
@@ -521,7 +521,7 @@ test('a model call pi reports as failed is named in the answer', async ($, on) =
     { relay: 'session', sessionId: 'pi-a1' },
     { relay: 'model', name: 'openrouter/kimi' },
     { relay: 'steered' },
-    stopped('error', { outputTokens: 0 }, '402: more credits needed'),
+    stopped('error', '402: more credits needed'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${failed.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -534,11 +534,11 @@ test('a retry that recovers does not read as a failed model call', async ($, on)
     { relay: 'session', sessionId: 'pi-a1' },
     { relay: 'model', name: 'openrouter/kimi' },
     { relay: 'steered' },
-    stopped('error', { outputTokens: 0 }, '429 retry'),
+    stopped('error', '429 retry'),
     { relay: 'steered' },
     say('msg_2', 'recovered'),
     used(3),
-    stopped('end_turn', { outputTokens: 4 }),
+    stopped('end_turn'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${recovered.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -564,7 +564,7 @@ test('only the last assistant message is the answer', async ($, on) => {
     { relay: 'model', name: 'openrouter/kimi-2' },
     say('msg_2', 'second'),
     used(2),
-    stopped('end_turn', { outputTokens: 2 }),
+    stopped('end_turn'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${two.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -576,7 +576,7 @@ test('only the last assistant message is the answer', async ($, on) => {
   expect(result.usage).toEqual({
     model: 'openrouter/kimi-2',
     input_tokens: 2,
-    output_tokens: 2,
+    output_tokens: 0,
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
   })
@@ -593,7 +593,7 @@ test('an answer finished before a message was read is in the last text block, wh
     used(1),
     say('msg_1', 'FOUR'),
     used(2),
-    stopped('end_turn', { outputTokens: 2 }),
+    stopped('end_turn'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${both.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -612,11 +612,11 @@ test('two usage events report only the last model call', async ($, on) => {
     { relay: 'steered' },
     say('msg_1', 'first'),
     used(10),
-    stopped('end_turn', { outputTokens: 20 }),
+    stopped('end_turn'),
     { relay: 'steered' },
     say('msg_2', 'second'),
     used(1),
-    stopped('end_turn', { outputTokens: 2 }),
+    stopped('end_turn'),
   ]
   arrange(on, [], [{ stream: 'stdout', text: `${two.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -624,7 +624,7 @@ test('two usage events report only the last model call', async ($, on) => {
   expect(result.usage).toEqual({
     model: 'openrouter/kimi',
     input_tokens: 1,
-    output_tokens: 2,
+    output_tokens: 0,
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
   })
@@ -642,13 +642,7 @@ test("a choice line is kept in the agent's record", async ($, on) => {
 
 test('a model line never signs for pi: a stream that names no model says so', async ($, on) => {
   const spawns: Spawn[] = []
-  const unnamed = [
-    { relay: 'session', sessionId: 'pi-a1' },
-    { relay: 'steered' },
-    say('msg_1', 'all done'),
-    used(3),
-    stopped('end_turn', { outputTokens: 4 }),
-  ]
+  const unnamed = [{ relay: 'session', sessionId: 'pi-a1' }, { relay: 'steered' }, say('msg_1', 'all done'), used(3), stopped('end_turn')]
   arrange(on, spawns, [{ stream: 'stdout', text: `${unnamed.map((e) => JSON.stringify(e)).join('\n')}\n` }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'model: openrouter/*kimi*\ngo' })
   const { result } = await run($)
@@ -817,7 +811,7 @@ test("an answer said before the run's last call is said again in the last step",
       },
     },
     used(3),
-    stopped('end_turn', { outputTokens: 4 }),
+    stopped('end_turn'),
   ]
   arrange(on, spawns, [{ stream: 'stdout', text: relayLines(events) }])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })

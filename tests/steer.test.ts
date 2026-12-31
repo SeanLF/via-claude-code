@@ -354,7 +354,7 @@ test('a steer sent after the relay exited is reported undelivered, not lost, and
     exited()
     return held
   }
-  const finished = [say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 4 })]
+  const finished = [say('msg_1', 'all done'), idle('pi-a1', 'end_turn')]
   const { release } = hold(on, spawns, [], OPENING, finished, ENV, { ending })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
@@ -375,7 +375,7 @@ test('a steer pi consumed is not reported as undelivered', async ($, on) => {
   const spawns: Spawn[] = []
   const writes: Write[] = []
   const prompt = OPENING
-  const steered = [{ relay: 'steered' }, say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 4 })]
+  const steered = [{ relay: 'steered' }, say('msg_1', 'all done'), idle('pi-a1', 'end_turn')]
   const runControl = hold(on, spawns, writes, prompt, steered)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
@@ -395,7 +395,7 @@ test('a steer pi never took is named as undelivered', async ($, on) => {
   const spawns: Spawn[] = []
   const writes: Write[] = []
   const prompt = OPENING
-  const finished = [say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 4 })]
+  const finished = [say('msg_1', 'all done'), idle('pi-a1', 'end_turn')]
   const runControl = hold(on, spawns, writes, prompt, finished)
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)
@@ -514,7 +514,7 @@ test('an interrupt that lands after pi finished keeps the answer and names the i
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
-  const done = [...OPENING, say('msg_1', 'all done'), idle('pi-a1', 'end_turn', { outputTokens: 1 })]
+  const done = [...OPENING, say('msg_1', 'all done'), idle('pi-a1', 'end_turn')]
   const { release } = hold(on, spawns, writes, done, [])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const pending = run($)

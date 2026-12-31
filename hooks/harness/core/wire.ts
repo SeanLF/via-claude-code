@@ -7,7 +7,7 @@ export type Read = {
   user_message: never
   user_message_chunk: never
   agent_thought: 'messageId' | 'content'
-  state_update: 'state' | 'stopReason' | 'usage' | 'error'
+  state_update: 'state' | 'stopReason' | 'error'
   tool_call_update: 'toolCallId' | 'title' | 'kind' | 'status' | 'locations' | 'content' | 'rawOutput'
   tool_call_content_chunk: 'toolCallId' | 'content'
   terminal_update: 'terminalId' | 'output' | 'exitStatus'
@@ -16,6 +16,7 @@ export type Read = {
   compaction_summary_chunk: 'compactionId' | 'content'
   compaction_update: 'compactionId' | 'summary' | 'status' | 'error'
   usage_update: 'used'
+  token_usage: 'usage'
   subagent_update: 'sessionId' | 'title' | 'description' | 'state'
   session_message: 'messageId' | 'senderSessionId' | 'recipientSessionId' | 'senderMessageId' | 'recipientMessageId' | 'content'
   session_message_chunk: 'messageId' | 'content'

@@ -323,7 +323,7 @@ test("an interrupt closes the session, which stops the step's commands, and reop
   assert.deepEqual(relayEventsNamed(run.events, 'interrupted').length, 1)
 })
 
-test("an interrupted turn's idle state, with its usage, is printed before the interrupted line", async () => {
+test("an interrupted turn's idle state, after its usage, is printed before the interrupted line", async () => {
   const b = sandbox()
   const run = startRelay({
     agent,
@@ -336,11 +336,10 @@ test("an interrupted turn's idle state, with its usage, is printed before the in
   assert.equal(await run.exited, 0, run.stderr)
   assert.deepEqual(outline(run.events), ['session', 'steered', 'running', 'idle', 'interrupted', 'steered', 'running', 'idle', 'done'])
   assert.deepEqual(
-    idles(run.events).map((idle) => [idle.stopReason, idle.usage]),
-    [
-      ['cancelled', { totalTokens: 5, inputTokens: 3, outputTokens: 2 }],
-      ['end_turn', undefined],
-    ],
+    updates(run.events).flatMap((u) =>
+      u.sessionUpdate === 'token_usage' ? [u.usage] : u.sessionUpdate === 'state_update' && u.state === 'idle' ? [u.stopReason] : [],
+    ),
+    [{ totalTokens: 5, inputTokens: 3, outputTokens: 2, cachedReadTokens: 0, cachedWriteTokens: 0 }, 'cancelled', 'end_turn'],
   )
 })
 

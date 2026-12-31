@@ -28,7 +28,7 @@ const DONE = [
   { relay: 'session', sessionId: SID },
   { relay: 'steered' },
   { sessionId: SID, update: { content: { text: 'DONE', type: 'text' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' } },
-  idle(SID, 'end_turn', { inputTokens: 1, outputTokens: 1, totalTokens: 2 }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const RELAY_AT = /; exec node "\$HOME"\/\.cache\/via-relay\/[0-9a-f]{16}\/relay\.mjs --spec ([A-Za-z0-9+/=]+)'$/

@@ -30,7 +30,6 @@ const logFile = () => join(sandbox().root, 'log')
 const logged = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [])
 const v2 = (env: Record<string, string>, prompt = 'hi') =>
   runRelay({ agent: v2Agent, prompt, cwd: sandbox().work, env: { RELAY_ACP: '2', ...env } })
-const USAGE = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
 
 test('with RELAY_ACP=2 the relay opens with a v2 initialize: its name, the plugin version, and the questions it can show', async () => {
   const log = logFile()
@@ -56,7 +55,7 @@ for (const late of [false, true])
     assert.deepEqual(outline(run.events), ['session', 'steered', 'running', 'idle', 'done'])
     assert.equal(answer(run.events), 'echo hi')
     assert.deepEqual(relayEvent(run.events, 'done'), { relay: 'done', stopReason: 'end_turn' })
-    assert.deepEqual(idles(run.events), [{ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE }])
+    assert.deepEqual(idles(run.events), [{ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }])
     assert.deepEqual(logged(log).slice(1), ['new', 'prompt hi', 'close'])
   })
 
@@ -295,10 +294,10 @@ const interrupted = async (env: Record<string, string>) => {
   return run.events
 }
 
-test("an interrupt cancels the turn; after its idle, with its usage, the relay says interrupted and sends the interrupt's text", async () => {
+test("an interrupt cancels the turn; after its usage and its idle, the relay says interrupted and sends the interrupt's text", async () => {
   const events = await interrupted({})
   assert.deepEqual(outline(events), ['session', 'steered', 'running', 'idle', 'interrupted', 'steered', 'running', 'idle', 'done'])
-  assert.deepEqual(idles(events)[0], { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+  assert.deepEqual(idles(events)[0], { sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' })
   assert.deepEqual(
     readByClaude(events)
       .filter((norm) => norm.k === 'usage' || norm.k === 'interrupted')

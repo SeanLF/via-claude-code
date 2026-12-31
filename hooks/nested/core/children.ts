@@ -29,8 +29,10 @@ const put = (channel: Channel, item: Queued) => {
   channel.wake?.()
 }
 
+const QUIET: ReadonlySet<Norm['k']> = new Set(['model', 'used'])
+
 const isWorking = (event: Extract<Norm, { k: 'child' | 'of' }>) =>
-  (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'running')
+  (event.k === 'of' && !QUIET.has(event.norm.k)) || (event.k === 'child' && event.state === 'running')
 
 function channelFor(world: Children, key: string, type: string, event: Extract<Norm, { k: 'child' | 'of' }>): Channel | undefined {
   const channel = world.channels.get(key)
@@ -57,7 +59,7 @@ function channelFor(world: Children, key: string, type: string, event: Extract<N
 }
 
 function spawnsOn(event: Extract<Norm, { k: 'child' | 'of' }>, told: string | undefined): boolean {
-  return told !== undefined || (event.k === 'of' && event.norm.k !== 'model') || (event.k === 'child' && event.state === 'idle')
+  return told !== undefined || (event.k === 'of' && !QUIET.has(event.norm.k)) || (event.k === 'child' && event.state === 'idle')
 }
 
 function announce(world: Children, agentId: string, key: string, channel: Channel): Mark[] {

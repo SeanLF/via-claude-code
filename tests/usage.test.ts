@@ -2,7 +2,7 @@ import type { TurnStepChunk, TurnUsage } from 'claude-code'
 import { expect, mock, type TestBody, test } from 'claude-code/testing'
 import { child } from './child'
 import { agentInfo, agentStore, lines, pluginData, run, runTurn, type TestOn } from './helpers'
-import { CODEX_INTERRUPTED, CODEX_STEPS, OPENCODE_STEPS, PI_FAILED } from './usage-captures'
+import { CODEX_HELPER, CODEX_INTERRUPTED, CODEX_STEPS, OPENCODE_STEPS, PI_FAILED } from './usage-captures'
 
 type Dollar = Parameters<TestBody>[0]
 
@@ -63,13 +63,13 @@ test("a codex turn of several calls completes with codex's own usage, while its 
   const { steps, done } = await turn($)
   expect(done.usage).toEqual({
     model: 'gpt-6-luna',
-    input_tokens: 19771,
-    output_tokens: 117,
-    cache_read_input_tokens: 58869,
+    input_tokens: 18864,
+    output_tokens: 152,
+    cache_read_input_tokens: 56176,
     cache_creation_input_tokens: 0,
   })
-  expect(steps.map((step) => step.input_tokens)).toEqual([0, 19593, 19661, 19774])
-  expect(steps.at(-1)?.output_tokens).toBe(117)
+  expect(steps.map((step) => step.input_tokens)).toEqual([0, 18721, 18775, 18867])
+  expect(steps.at(-1)?.output_tokens).toBe(152)
 })
 
 test('the usage keeps the model name Claude Code gave the turn', async ($, on) => {
@@ -77,17 +77,17 @@ test('the usage keeps the model name Claude Code gave the turn', async ($, on) =
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   const { result } = await runTurn($)
   const done = await complete($, { ...(result.usage as TurnUsage), model: 'the full name' })
-  expect(done.usage).toMatchObject({ model: 'the full name', input_tokens: 19771 })
+  expect(done.usage).toMatchObject({ model: 'the full name', input_tokens: 18864 })
 })
 
-test('an opencode turn completes with its reasoning counted in its output', async ($, on) => {
+test('an opencode turn completes with what opencode used', async ($, on) => {
   arrange(on, 'opencode', text(OPENCODE_STEPS))
   const { done } = await turn($)
   expect(done.usage).toEqual({
     model: 'opencode/muse-ember-1.1-free',
-    input_tokens: 5009,
-    output_tokens: 211 + 155,
-    cache_read_input_tokens: 40912,
+    input_tokens: 45191 - 40272,
+    output_tokens: 288,
+    cache_read_input_tokens: 40272,
     cache_creation_input_tokens: 0,
   })
 })
@@ -97,11 +97,51 @@ test('an interrupted run completes with the sum of the turn it stopped and the t
   const { done } = await turn($)
   expect(done.usage).toEqual({
     model: 'gpt-6-luna',
-    input_tokens: 19540 + 118,
-    output_tokens: 35 + 5,
-    cache_read_input_tokens: 19537,
+    input_tokens: 18620 + 131,
+    output_tokens: 50 + 5,
+    cache_read_input_tokens: 18617,
     cache_creation_input_tokens: 0,
   })
+})
+
+test("a harness's subagent completes with its own usage, and the run with its own, neither counted twice", async ($, on) => {
+  arrange(on, 'codex', text(CODEX_HELPER))
+  on('agent.spawn', (_, e) => ({ agentId: 'n1', model: e.model ?? 'codex' }))
+  await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
+  for (let index = 0; ; index++) {
+    const { chunks } = await run($, { turnId: 't1', index, model: 'haiku', messageCount: 1, agentId: 'a1' })
+    const tool = chunks.find((chunk) => chunk.kind === 'tool')
+    if (tool?.kind !== 'tool') break
+    if (tool.name === 'Agent')
+      await $.agent.spawn({
+        tool_use_id: tool.id,
+        subagentType: 'via:codex',
+        prompt: 'Read a',
+        description: 'Read a',
+        provider: { plugin: 'engine', tier: 'core' },
+        parentModel: 'codex',
+        parentAgentId: 'a1',
+        background: true,
+        fork: false,
+      })
+    else await $.tool.call({ tool: tool.name, tool_use_id: tool.id } as never)
+  }
+  await $.turn.start({ turnId: 'nested', agentId: 'n1', text: 'Read a' })
+  for (let index = 0; ; index++) {
+    const { chunks } = await run($, { turnId: 'nested', index, model: 'haiku', messageCount: 1, agentId: 'n1' })
+    const tool = chunks.find((chunk) => chunk.kind === 'tool')
+    if (tool?.kind !== 'tool') break
+    await $.tool.call({ tool: tool.name, tool_use_id: tool.id } as never)
+  }
+  const nested = await $.turn.complete({ turnId: 'nested', agentId: 'n1', answer: '', durationMs: 0, isAborted: false, reason: 'answer' })
+  expect(nested.usage).toEqual({
+    model: 'gpt-6-luna',
+    input_tokens: 19424 - 18631 + 19504 - 18684,
+    output_tokens: 54 + 6,
+    cache_read_input_tokens: 18631 + 18684,
+    cache_creation_input_tokens: 0,
+  })
+  expect((await complete($, undefined)).usage).toMatchObject({ input_tokens: 18782, output_tokens: 66, cache_read_input_tokens: 37322 })
 })
 
 test('a run the person stops completes with the usage of the harness turns that had ended', async ($, on) => {
@@ -115,14 +155,14 @@ test('a run the person stops completes with the usage of the harness turns that 
     if (step.done || (step.value.kind === 'text' && step.value.text.includes('DONE'))) break
   }
   const done = await complete($, summed(stated(first.chunks)))
-  expect(done.usage).toMatchObject({ input_tokens: 19540, output_tokens: 35, cache_read_input_tokens: 0 })
+  expect(done.usage).toMatchObject({ input_tokens: 18620, output_tokens: 50, cache_read_input_tokens: 0 })
 })
 
 test('a turn whose harness reports no usage completes with none: not the context, not zeros', async ($, on) => {
   const zeros = CODEX_STEPS.map((line) => line.replace(/"usage":\{[^}]*\}/, (usage) => usage.replace(/\d+/g, '0')))
   arrange(on, 'codex', text(zeros))
   const { steps, done } = await turn($)
-  expect(steps.at(-1)?.input_tokens).toBe(19774)
+  expect(steps.at(-1)?.input_tokens).toBe(18867)
   expect('usage' in done).toBe(false)
 })
 

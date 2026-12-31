@@ -23,7 +23,7 @@ const CAPTURED = [
   { relay: 'steered' },
   update({ content: { text: 'PO', type: 'text' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' }),
   update({ content: { text: 'NG', type: 'text' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' }),
-  idle(SID, 'end_turn', { inputTokens: 2, outputTokens: 5, totalTokens: 42752 }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`

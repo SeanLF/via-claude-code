@@ -10,7 +10,7 @@ import { tether } from './support/tether.mts'
 const log = (what: string) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, `${what}\n`)
 const turn = process.env.FAKE_TURN ?? 'echo'
 const SESSION = 's1'
-const USAGE = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
+const USED: acp.SessionUpdate = { sessionUpdate: 'token_usage', usage: { totalTokens: 5, inputTokens: 3, outputTokens: 2 } }
 const select = (configId: string, category: string, currentValue: string, values: readonly string[]): acp.SessionConfigOption => ({
   configId,
   name: configId,
@@ -301,7 +301,8 @@ await acp
         if (process.env.FAKE_HANG_UP) hangUp(process.env.FAKE_HANG_UP as HangUp)
         await once(cancels, 'cancel')
         hanging = false
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' })
         return
       }
       if (turn === 'acp') {
@@ -322,7 +323,8 @@ await acp
             content: { type: 'text', text: `acp ${JSON.stringify(outcome)}` },
           })
         }
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
         return
       }
       if (turn === 'nested' && messages === 1) {
@@ -332,7 +334,8 @@ await acp
         await told('s3', { state: 'running', background: [] })
         const background = [{ type: 'subagent', sessionId: 's2' } as const]
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'started' } })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE, background })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', background })
         await once(cancels, 's3')
         await told('s3', { state: 'idle', stopReason: 'cancelled', background: [] })
         await told('s2', { state: 'idle', stopReason: 'end_turn', background: [] })
@@ -346,18 +349,21 @@ await acp
         await helper({ state: 'running', background: [] })
         await helper({ state: 'idle', stopReason: 'end_turn', background: [] })
         await say({ sessionUpdate: 'state_update', state: 'running', background: [] })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE, background: [] })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', background: [] })
         await Promise.race([released(String(process.env.FAKE_RELEASE)), once(turns, 'closed')])
         if (closed) return
         await say({ sessionUpdate: 'state_update', state: 'running' })
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'reported' } })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE, background: [] })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', background: [] })
         return
       }
       if (turn === 'lost' && messages === 1) {
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'started' } })
         const background = [{ type: 'subagent', sessionId: 's2' } as const]
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE, background })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', background })
         await say({ sessionUpdate: 'subagent_update', sessionId: 's2', title: 's2', state: { state: 'unknown' } })
         return
       }
@@ -368,9 +374,9 @@ await acp
         const first = {
           sessionUpdate: 'state_update',
           state: 'idle',
-          usage: USAGE,
           background: [working, server],
         } satisfies acp.SessionUpdate
+        await say(USED)
         if (process.env.FAKE_HELPER_STOP === 'error')
           await say({ ...first, stopReason: 'error', error: { code: -32603, message: 'the model is overloaded' } })
         else await say({ ...first, stopReason: 'end_turn' })
@@ -401,7 +407,8 @@ await acp
         if (process.env.FAKE_HELPER !== 'reports') return
         await say({ sessionUpdate: 'state_update', state: 'running' })
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a2', content: { type: 'text', text: ' reported' } })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE, background: [server] })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', background: [server] })
         return
       }
       if (turn === 'background' && messages === 1) {
@@ -411,11 +418,11 @@ await acp
         await say({ sessionUpdate: 'tool_call_update', toolCallId: 'c-cancel', capabilities: { cancel: {} } })
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'holding' } })
         await once(cancels, 'cancel')
+        await say(USED)
         await say({
           sessionUpdate: 'state_update',
           state: 'idle',
           stopReason: 'cancelled',
-          usage: USAGE,
           background: [
             { type: 'terminal', terminalId: 't-cancel' },
             { type: 'terminal', terminalId: 't-fixed' },
@@ -428,7 +435,8 @@ await acp
         deferring = true
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'first' } })
         await once(turns, 'second')
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
         deferring = false
         turns.emit('idle')
         return
@@ -443,7 +451,8 @@ await acp
         const reply = await early
         const said = reply.action === 'accept' ? Object.values(reply.content ?? {}).join(' ') : reply.action
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: ` got ${said}` } })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
         log('answered')
         return
       }
@@ -457,13 +466,15 @@ await acp
             if (closed) return
             const said = Object.values(reply.content ?? {}).join(' ')
             await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a2', content: { type: 'text', text: `got ${said}` } })
-            await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+            await say(USED)
+            await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
             log('answered')
           },
           () => {},
         )
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a1', content: { type: 'text', text: 'asked' } })
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
         if (ask === 'withdraw') asking.abort()
         return
       }
@@ -475,7 +486,8 @@ await acp
         })
         await say({ sessionUpdate: 'agent_message_chunk', messageId: 'a2', content: { type: 'text', text: ` then ${next}` } })
         held = false
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
         return
       }
       if (turn === 'escalate-on-cancel' && messages === 1) {
@@ -490,7 +502,8 @@ await acp
           ],
         })
         log(`picked ${chose.outcome.outcome === 'selected' && 'optionId' in chose.outcome ? chose.outcome.optionId : 'cancelled'}`)
-        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+        await say(USED)
+        await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' })
         return
       }
       if (turn === 'escalate' && messages <= Number(process.env.FAKE_ESCALATIONS ?? '1')) {
@@ -506,7 +519,8 @@ await acp
         const picked = chose.outcome.outcome === 'selected' && 'optionId' in chose.outcome ? chose.outcome.optionId : 'cancelled'
         log(`picked ${picked}`)
         if (picked !== 'allow_once') {
-          await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled', usage: USAGE })
+          await say(USED)
+          await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' })
           if (process.env.FAKE_HOLD_RESPONSE === '1') {
             await say({ sessionUpdate: 'notice', severity: 'info', title: 'holding the response' })
             await once(cancels, 'cancel')
@@ -567,7 +581,8 @@ await acp
       } else if (turn === 'image')
         await say({ sessionUpdate: 'agent_message', messageId: 'a1', content: [{ type: 'image', mimeType: 'image/png', data: PNG }] })
       else await say({ sessionUpdate: 'agent_message_chunk', messageId: `a${messages}`, content: { type: 'text', text: `echo ${text}` } })
-      await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: USAGE })
+      await say(USED)
+      await say({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
       if (process.env.FAKE_RESEND === '1') await say({ sessionUpdate: 'user_message', messageId, content: [{ type: 'text', text }] })
     }
     if (process.env.FAKE_LATE === '1') {

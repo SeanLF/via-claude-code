@@ -12,6 +12,7 @@ import type { Turn, World } from '../world'
 import { differs, mergedOf, moved } from './choice'
 import type { Job, Mark } from './core/jobs'
 import { added } from './core/report'
+import type { StepUsage } from './core/step'
 import { endJob, jobResult, pump, startJob } from './core/steps'
 import { forked } from './fork'
 import { deliver, HANDBACK_TOOL, respond, textChunks } from './handback'
@@ -64,7 +65,15 @@ async function* nestedStep(turned: Turned, $: Engine, signal: AbortSignal): Asyn
   if (job === undefined) {
     if (record.report !== undefined) return yield* replay(turned, $)
     job = startJob(e.turnId, (signal) =>
-      childRun(w, { agentId, name: adapter.name, e, signal, handback: record.handback, wait: (key) => $.viaChildren.wait({ key }) }),
+      childRun(w, {
+        agentId,
+        name: adapter.name,
+        e,
+        signal,
+        handback: record.handback,
+        wait: (key) => $.viaChildren.wait({ key }),
+        used: (usage) => use(w.turns.get(e.turnId), usage),
+      }),
     )
     w.jobs.set(agentId, job)
   }
@@ -75,6 +84,10 @@ async function* nestedStep(turned: Turned, $: Engine, signal: AbortSignal): Asyn
     await updateRecord(w, $, agentId, { report: final.answer, handedBack })
   }
   return result
+}
+
+function use(turn: Turn | undefined, usage: StepUsage): void {
+  if (turn) turn.used = added(turn.used, usage)
 }
 
 function joining($: Engine, agentId: string, turnId: string): () => Promise<void> {
@@ -249,9 +262,7 @@ async function* driveRun(world: World, $: EngineInterface, drive: Drive): AsyncG
       models,
       block,
       guard,
-      used: (usage) => {
-        turn.used = added(turn.used, usage)
-      },
+      used: (usage) => use(turn, usage),
       save: async (id, folder) => {
         if (id !== session) await updateRecord(world, $, agentId, { session: id, folder, fork: undefined })
       },

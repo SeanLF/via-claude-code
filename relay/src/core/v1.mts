@@ -10,7 +10,7 @@ export type Translator = {
   sessionOpened(sessionId: string, opened: OpenedSession): void
   update(notification: v1.SessionNotification): v2.UpdateSessionNotification[]
   promptStarted(sessionId: string): v2.UpdateSessionNotification[]
-  promptEnded(sessionId: string, stopReason: v1.StopReason, usage?: v1.Usage | null): v2.UpdateSessionNotification[]
+  promptEnded(sessionId: string, stopReason: v1.StopReason, formerUsage?: unknown): v2.UpdateSessionNotification[]
   promptFailed(sessionId: string, error: v1.Error): v2.UpdateSessionNotification[]
 }
 
@@ -20,6 +20,7 @@ type Session = {
   options: v2.SessionConfigOption[] | null
   readonly open: Record<ChunkKind, string | null>
   readonly counts: Record<ChunkKind, number>
+  reportsTokens: boolean
 }
 
 const MESSAGE_NAME: Record<ChunkKind, string> = {
@@ -87,22 +88,35 @@ const toolCallContent = (content: v1.ToolCallContent): v2.ToolCallContent[] => {
 
 const received = <T,>(value: unknown): T => value as T
 
-const idleState = (stopReason: v1.StopReason, usage: v1.Usage | null | undefined): v2.StateUpdate => {
-  const extra = usage != null ? { usage } : {}
+const idleState = (stopReason: v1.StopReason): v2.StateUpdate => {
   switch (stopReason) {
     case 'end_turn':
-      return { state: 'idle', stopReason, ...extra }
+      return { state: 'idle', stopReason }
     case 'max_tokens':
-      return { state: 'idle', stopReason, ...extra }
+      return { state: 'idle', stopReason }
     case 'max_turn_requests':
-      return { state: 'idle', stopReason, ...extra }
+      return { state: 'idle', stopReason }
     case 'refusal':
-      return { state: 'idle', stopReason, ...extra }
+      return { state: 'idle', stopReason }
     case 'cancelled':
-      return { state: 'idle', stopReason, ...extra }
+      return { state: 'idle', stopReason }
     default:
-      return received<v2.StateUpdate>({ state: 'idle', stopReason, ...extra })
+      return received<v2.StateUpdate>({ state: 'idle', stopReason })
   }
+}
+
+const count = (value: unknown): number => (typeof value === 'number' ? value : 0)
+
+const usageOfFormer = (former: unknown): v2.Usage | undefined => {
+  if (typeof former !== 'object' || former === null) return undefined
+  const told = former as { readonly [field: string]: unknown }
+  if (typeof told.inputTokens !== 'number' || typeof told.totalTokens !== 'number') return undefined
+  const cachedReadTokens = count(told.cachedReadTokens)
+  const cachedWriteTokens = count(told.cachedWriteTokens)
+  const inputTokens = told.inputTokens + cachedReadTokens + cachedWriteTokens
+  const outputTokens = told.totalTokens - inputTokens
+  const isWhole = told.totalTokens > 0 && outputTokens >= count(told.outputTokens)
+  return isWhole ? { totalTokens: told.totalTokens, inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens } : undefined
 }
 
 const ENDS: Record<ChunkKind, readonly ChunkKind[]> = {
@@ -219,8 +233,10 @@ const translate = (notification: v1.SessionNotification, session: Session): Said
     case 'subagent_update':
       return subagentUpdate(notification, update)
     case 'cursor_update':
-    case 'session_rewound':
       return say(notification, received(update))
+    case 'token_usage':
+      session.reportsTokens = true
+      return say(notification, update)
     case 'plan_update':
     case 'plan_removed':
     case 'session_info_update':
@@ -247,6 +263,7 @@ export function translator(): Translator {
       options: null,
       open: noneOpen(),
       counts: { user_message_chunk: 0, agent_message_chunk: 0, agent_thought_chunk: 0 },
+      reportsTokens: false,
     }
     sessions.set(sessionId, made)
     return made
@@ -270,9 +287,14 @@ export function translator(): Translator {
       closeMessages(sessionOf(sessionId))
       return [{ sessionId, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'error', error } }]
     },
-    promptEnded(sessionId, stopReason, usage) {
-      closeMessages(sessionOf(sessionId))
-      return [{ sessionId, update: { sessionUpdate: 'state_update', ...idleState(stopReason, usage) } }]
+    promptEnded(sessionId, stopReason, formerUsage) {
+      const session = sessionOf(sessionId)
+      closeMessages(session)
+      const usage = session.reportsTokens ? undefined : usageOfFormer(formerUsage)
+      return [
+        ...(usage ? [{ sessionId, update: { sessionUpdate: 'token_usage' as const, usage } }] : []),
+        { sessionId, update: { sessionUpdate: 'state_update', ...idleState(stopReason) } },
+      ]
     },
   }
 }

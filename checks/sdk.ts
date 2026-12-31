@@ -31,7 +31,7 @@ type AcpState = Acp<'state_update'>
 type AcpIdle = Extract<AcpState, { state: 'idle'; stopReason: 'end_turn' }>
 type AcpFailed = Extract<AcpState, { state: 'idle'; stopReason: 'error' }>
 export const acpState: None<Exclude<Read['state_update'], Keys<AcpIdle> | Keys<AcpFailed>>> = true
-export const acpStateIdle: None<Exclude<'state' | 'stopReason' | 'usage', Keys<AcpIdle>>> = true
+export const acpStateIdle: None<Exclude<'state' | 'stopReason', Keys<AcpIdle>>> = true
 export const acpStateFailed: None<Exclude<'error', Keys<AcpFailed>>> = true
 export const acpContent: None<Exclude<keyof ContentRead, AcpContent['type']>> = true
 export const acpContentFields: None<

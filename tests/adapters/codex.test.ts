@@ -39,28 +39,14 @@ const CAPTURED = [
     },
   },
   { sessionId: SID, update: { used: 22090, size: 475000, sessionUpdate: 'usage_update' } },
-  idle(SID, 'cancelled', {
-    totalTokens: 22090,
-    inputTokens: 14874,
-    cachedReadTokens: 7168,
-    cachedWriteTokens: 0,
-    outputTokens: 48,
-    thoughtTokens: 0,
-  }),
+  idle(SID, 'cancelled'),
   { relay: 'interrupted' },
   { relay: 'steered' },
   chunk('msg_b', 'RED'),
   chunk('msg_b', 'IRECT'),
   chunk('msg_b', 'ED'),
   { sessionId: SID, update: { used: 22219, size: 475000, sessionUpdate: 'usage_update' } },
-  idle(SID, 'end_turn', {
-    totalTokens: 22219,
-    inputTokens: 196,
-    cachedReadTokens: 22016,
-    cachedWriteTokens: 0,
-    outputTokens: 7,
-    thoughtTokens: 0,
-  }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const CUT = 'codex was interrupted: what it said before is in its view, not here.'
@@ -283,7 +269,7 @@ test('only the last message is the answer, a line says text was cut off by the i
   expect(result.usage).toEqual({
     model: 'gpt-6.1-sol',
     input_tokens: 22219,
-    output_tokens: 7,
+    output_tokens: 0,
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
   })

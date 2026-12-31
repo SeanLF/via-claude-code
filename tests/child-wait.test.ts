@@ -26,6 +26,7 @@ test('a child whose wait fails ends its answer with the failure, never by throwi
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: async () => {
         throw new Error('engine refused the wait')
       },

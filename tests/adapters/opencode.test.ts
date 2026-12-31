@@ -40,7 +40,7 @@ const CAPTURED = [
   },
   chunk('msg_2', 'DONE'),
   { sessionId: SID, update: { used: 11136, size: 1048576, cost: { amount: 0.00022576, currency: 'USD' }, sessionUpdate: 'usage_update' } },
-  idle(SID, 'end_turn', { inputTokens: 9344, outputTokens: 12, totalTokens: 11148, cachedReadTokens: 1792 }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`
@@ -477,7 +477,7 @@ const NESTED = [
   { sessionId: CHILD, update: { content: { type: 'text', text: 'steps.ts' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' } },
   { sessionId: SID, update: { sessionId: CHILD, state: { state: 'idle', stopReason: 'end_turn' }, sessionUpdate: 'subagent_update' } },
   chunk('m2', 'It found steps.ts.'),
-  idle(SID, 'end_turn', { outputTokens: 4 }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const SPAWN = {

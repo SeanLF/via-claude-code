@@ -1,6 +1,6 @@
 import * as acp from '@agentclientprotocol/sdk/unstable'
 import { configure } from './client-v1-config.mts'
-import { type Base, type Chat, type Link, type Opened, onUpdate, type Run } from './client-v1-state.mts'
+import { type Base, type Chat, keepingFormerUsage, type Link, type Opened, onUpdate, type Run } from './client-v1-state.mts'
 import { converse, listenForInbox } from './client-v1-turns.mts'
 import { translator } from './core/v1.mts'
 import { closer } from './ending.mts'
@@ -13,7 +13,7 @@ import type { Answered, Driver } from './shell.mts'
 const CAPABILITIES: acp.ClientCapabilities = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
-  session: { compaction: {}, notices: {} },
+  session: { compaction: {}, notices: {}, tokenUsage: {} },
   subagents: {},
   elicitation: { form: {}, url: {} },
   _meta: { terminal_output_delta: true },
@@ -101,6 +101,6 @@ export const connectV1: Driver = async (shell) => {
     )
     .onRequest(acp.methods.client.mcp.message, peerProvider.handleRequest)
     .onNotification(acp.methods.client.session.update, (ctx) => onUpdate(base, ctx.params))
-    .connectWith(acp.ndJsonStream(shell.output, shell.input), (ctx) => drive({ ...base, ctx }))
+    .connectWith(keepingFormerUsage(acp.ndJsonStream(shell.output, shell.input)), (ctx) => drive({ ...base, ctx }))
   return resultOf(last)
 }

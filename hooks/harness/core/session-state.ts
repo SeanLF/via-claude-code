@@ -5,6 +5,7 @@ export type Compaction = { before: number; summary: string }
 export type SessionState = {
   readonly from: string
   context: number
+  output: number
   speaking: string | undefined
   readonly spoken: Set<string>
   readonly thought: Set<string>
@@ -32,6 +33,7 @@ export function sessionState(from: string): SessionState {
   return {
     from,
     context: 0,
+    output: 0,
     speaking: undefined,
     spoken: new Set(),
     thought: new Set(),

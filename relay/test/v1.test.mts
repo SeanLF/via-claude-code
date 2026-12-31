@@ -421,27 +421,45 @@ test('a prompt end becomes an idle state_update with the stop reason', () => {
   ])
 })
 
-test('a prompt end carries the turn usage onto the idle state_update', () => {
-  const usage: v1.Usage & v2.Usage = { totalTokens: 30, inputTokens: 10, outputTokens: 20 }
-  assert.deepEqual(translator().promptEnded(SESSION, 'max_tokens', usage), [
-    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'max_tokens', usage }),
+const FORMER = { totalTokens: 46287, inputTokens: 5009, outputTokens: 211, thoughtTokens: 155, cachedReadTokens: 40912 }
+
+test("a prompt end with ACP's former usage reports it as token_usage, cached tokens counted in the input and reasoning in the output", () => {
+  const usage: v2.Usage = { totalTokens: 46287, inputTokens: 45921, outputTokens: 366, cachedReadTokens: 40912, cachedWriteTokens: 0 }
+  assert.deepEqual(translator().promptEnded(SESSION, 'max_tokens', FORMER), [
+    said({ sessionUpdate: 'token_usage', usage }),
+    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'max_tokens' }),
   ])
 })
 
-test('a prompt end with null usage leaves usage off the idle state_update', () => {
-  assert.deepEqual(translator().promptEnded(SESSION, 'cancelled', null), [
-    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' }),
+test('a former usage that counts its cached tokens twice, leaves out its input or its total, or is all zeros is not reported', () => {
+  for (const former of [
+    { totalTokens: 105, inputTokens: 100, cachedReadTokens: 90, outputTokens: 5 },
+    { totalTokens: 105, outputTokens: 5 },
+    { inputTokens: 100, outputTokens: 5 },
+    { totalTokens: 0, inputTokens: 0, outputTokens: 0 },
+    null,
+  ])
+    assert.deepEqual(translator().promptEnded(SESSION, 'cancelled', former), [
+      said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled' }),
+    ])
+})
+
+test('an agent that sends token_usage and the former usage has its tokens reported once', () => {
+  const t = translator()
+  const update = both({ sessionUpdate: 'token_usage', model: 'm', usage: { totalTokens: 30, inputTokens: 10, outputTokens: 20 } })
+  assert.deepEqual(t.update(heard(update)), [said(update)])
+  assert.deepEqual(t.promptEnded(SESSION, 'end_turn', FORMER), [
+    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }),
   ])
 })
 
-test('a prompt end with a stop reason v1 does not list keeps it, and its usage, on the idle state_update', () => {
-  const usage: v1.Usage & v2.Usage = { totalTokens: 30, inputTokens: 10, outputTokens: 20 }
+test('a prompt end with a stop reason v1 does not list keeps it on the idle state_update', () => {
   const future = 'future' as unknown as v1.StopReason
   assert.deepEqual(
     translator()
-      .promptEnded(SESSION, future, usage)
+      .promptEnded(SESSION, future)
       .map((n) => n.update),
-    [{ sessionUpdate: 'state_update', state: 'idle', stopReason: 'future', usage }],
+    [{ sessionUpdate: 'state_update', state: 'idle', stopReason: 'future' }],
   )
 })
 
@@ -632,13 +650,11 @@ test('a v1 available_commands_update gives each command and its input the v2 typ
   ])
 })
 
-test('a v1 cursor_update, session_rewound and prompt_suggestions_update pass through unchanged', () => {
+test('a v1 cursor_update and prompt_suggestions_update pass through unchanged', () => {
   const t = translator()
   const cursor = both({ sessionUpdate: 'cursor_update', cursorId: 'cursor-1' })
-  const rewound = both({ sessionUpdate: 'session_rewound', cursorId: 'cursor-1' })
   const suggestions = both({ sessionUpdate: 'prompt_suggestions_update', suggestions: [{ prompt: [text('Run the tests')] }] })
   assert.deepEqual(t.update(heard(cursor)), [said(cursor)])
-  assert.deepEqual(t.update(heard(rewound)), [said(rewound)])
   assert.deepEqual(t.update(heard(suggestions)), [said(suggestions)])
 })
 
@@ -706,7 +722,6 @@ test('the notification meta passes through', () => {
 
 test('a turn of text, a tool call, a plan and a subagent ends as v2 updates with state around them', () => {
   const t = opened()
-  const usage: v1.Usage & v2.Usage = { totalTokens: 12, inputTokens: 5, outputTokens: 7 }
   const output = [
     ...t.promptStarted(SESSION),
     ...t.update(heard({ sessionUpdate: 'agent_thought_chunk', content: text('plan it') })),
@@ -727,7 +742,7 @@ test('a turn of text, a tool call, a plan and a subagent ends as v2 updates with
     ...t.update(heard({ sessionUpdate: 'agent_message_chunk', content: text('Child done.') }, CHILD)),
     ...t.update(heard({ sessionUpdate: 'current_mode_update', currentModeId: 'code' })),
     ...t.update(heard({ sessionUpdate: 'agent_message_chunk', content: text('Done.') })),
-    ...t.promptEnded(SESSION, 'end_turn', usage),
+    ...t.promptEnded(SESSION, 'end_turn'),
   ]
   assert.deepEqual(output, [
     said({ sessionUpdate: 'state_update', state: 'running' }),
@@ -751,6 +766,6 @@ test('a turn of text, a tool call, a plan and a subagent ends as v2 updates with
     said({ sessionUpdate: 'agent_message_chunk', messageId: 'agent_message-1', content: text('Child done.') }, CHILD),
     said({ sessionUpdate: 'config_option_update', configOptions: [modeOptionAt('code')] }),
     said({ sessionUpdate: 'agent_message_chunk', messageId: 'agent_message-2', content: text('Done.') }),
-    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage }),
+    said({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }),
   ])
 })

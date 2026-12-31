@@ -88,14 +88,7 @@ const CAPTURED = [
   }),
   text('agent_message_chunk', 'agent_message-2', '\n\ntwo'),
   used(12038),
-  idle(SID, 'end_turn', {
-    inputTokens: 18113,
-    outputTokens: 1152,
-    cachedReadTokens: 27100,
-    cachedWriteTokens: 0,
-    thoughtTokens: 924,
-    totalTokens: 46365,
-  }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const FAILED = [
@@ -131,14 +124,7 @@ const FAILED = [
     sessionUpdate: 'tool_call_update',
   }),
   text('agent_message_chunk', 'agent_message-1', 'DONE'),
-  idle(SID, 'end_turn', {
-    inputTokens: 12588,
-    outputTokens: 39,
-    cachedReadTokens: 8365,
-    cachedWriteTokens: 0,
-    thoughtTokens: 0,
-    totalTokens: 20992,
-  }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((e) => JSON.stringify(e)).join('\n')}\n`

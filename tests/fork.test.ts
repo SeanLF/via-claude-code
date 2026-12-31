@@ -11,7 +11,7 @@ const DONE = [
   { relay: 'session', sessionId: FORKED },
   { relay: 'steered' },
   { sessionId: FORKED, update: { content: { text: 'DONE', type: 'text' }, messageId: 'm1', sessionUpdate: 'agent_message_chunk' } },
-  idle(FORKED, 'end_turn', { inputTokens: 1, outputTokens: 1, totalTokens: 2 }),
+  idle(FORKED, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 

@@ -92,7 +92,7 @@ test('the wait call answers as soon as pi goes on, and the next step shows what 
   const clock = mock.clock(on)
   const spawns: Spawn[] = []
   const writes: Write[] = []
-  const pi = hold(on, spawns, writes, OPENING, [say('back again'), idle('pi-a1', 'end_turn', { outputTokens: 4 })])
+  const pi = hold(on, spawns, writes, OPENING, [say('back again'), idle('pi-a1', 'end_turn')])
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
   let first: Step | undefined
   const pending = run($).then((step) => {

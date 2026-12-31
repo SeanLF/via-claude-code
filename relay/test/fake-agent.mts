@@ -31,7 +31,7 @@ const ALL_OPTIONS: acp.SessionConfigOption[] = [
 ]
 const OPTIONS = process.env.FAKE_OPTIONS === 'plain' ? ALL_OPTIONS.filter((o) => o.category !== 'model_config') : ALL_OPTIONS
 let release: (() => void) | undefined
-const CANCELLED_USAGE: acp.Usage = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
+const FORMER_USAGE = { totalTokens: 5, inputTokens: 3, outputTokens: 2 }
 let prompts = 0
 const released = async (fifo: string) => {
   const handle = await open(fifo, 'r')
@@ -185,7 +185,7 @@ await acp
       await new Promise<void>((resolve) => {
         release = resolve
       })
-      return { stopReason: 'cancelled', usage: CANCELLED_USAGE }
+      return { stopReason: 'cancelled', usage: FORMER_USAGE }
     }
     if (process.env.FAKE_BANNER) {
       const say = (text: string) =>

@@ -50,7 +50,7 @@ const EVENTS = [
   chunk('all '),
   chunk('done'),
   { sessionId: PI_SESSION, update: { sessionUpdate: 'usage_update', used: 3, size: 200_000 } },
-  { sessionId: PI_SESSION, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: { outputTokens: 4 } } },
+  { sessionId: PI_SESSION, update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' } },
   { relay: 'done', stopReason: 'end_turn' },
 ]
 
@@ -316,9 +316,9 @@ export function agentStore(on: TestOn, records: Record<string, Partial<AgentReco
   }
 }
 
-export const idle = (sessionId: string, stopReason = 'end_turn', usage?: Record<string, number>) => ({
+export const idle = (sessionId: string, stopReason = 'end_turn') => ({
   sessionId,
-  update: { sessionUpdate: 'state_update', state: 'idle', stopReason, ...(usage ? { usage } : {}) },
+  update: { sessionUpdate: 'state_update', state: 'idle', stopReason },
 })
 
 export const diffContent = (path: string, oldText: string | null, newText: string) => ({

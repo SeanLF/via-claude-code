@@ -1,5 +1,8 @@
 import type { TurnStepChunk, TurnStepResult } from 'claude-code'
+import type { Usage } from '../harness/core/norm'
 import type { Mark } from '../run/core/jobs'
+import { statedBy } from '../run/core/run-state'
+import type { StepUsage } from '../run/core/step'
 import { answeredBy, each, StepWriter } from '../run/core/writer'
 import { deliver, respond } from '../run/handback'
 import { type Channel, type Children, spawnMark } from './core/children'
@@ -36,7 +39,7 @@ function* relay(
   world: Children,
   writer: StepWriter,
   item: Exclude<Item, Ended>,
-  run: { readonly notices: string[]; readonly owner: string },
+  run: { readonly notices: string[]; readonly owner: string; readonly used: (usage: Usage) => void },
 ): Generator<TurnStepChunk | Mark> {
   const { notices, owner } = run
   if (item.k === 'peer') {
@@ -55,6 +58,7 @@ function* relay(
     yield writer.call(item.id, { kind: item.kind, title: item.title, ...(item.path ? { path: item.path } : {}) }, null)
   else if (item.k === 'called') yield { kind: 'call-end', id: item.id, output: item.output, failed: item.failed }
   else if (item.k === 'notice') notices.push(item.t)
+  else if (item.k === 'used') run.used(item.used)
 }
 
 function closing(name: string, writer: StepWriter, outcome: Outcome, model: string | undefined) {
@@ -80,11 +84,12 @@ export type ChildRunInput = {
   signal: AbortSignal
   handback: boolean
   wait: (key: string) => Promise<void>
+  used: (usage: StepUsage) => void
 }
 
 export async function* childRun(
   world: Children,
-  { agentId, name, e: event, signal, handback, wait }: ChildRunInput,
+  { agentId, name, e: event, signal, handback, wait, used }: ChildRunInput,
 ): AsyncGenerator<TurnStepChunk | Mark, TurnStepResult> {
   const key = world.nested.get(agentId)
   const channel = key === undefined ? undefined : world.channels.get(key)
@@ -102,7 +107,11 @@ export async function* childRun(
       finish(world, channel, item, outcome)
       break
     }
-    yield* relay(world, writer, item, { notices: outcome.notices, owner: key?.slice(0, key.indexOf('/')) ?? agentId })
+    yield* relay(world, writer, item, {
+      notices: outcome.notices,
+      owner: key?.slice(0, key.indexOf('/')) ?? agentId,
+      used: (usage) => used(statedBy(channel?.model ?? name, usage)),
+    })
   }
   const { signed, say } = closing(name, writer, outcome, channel?.model)
   yield writer.say(say)

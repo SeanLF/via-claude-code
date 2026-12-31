@@ -241,6 +241,7 @@ test("a child's progress and step rows stream before its final message", async (
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )
@@ -296,6 +297,7 @@ test("a child's consecutive messages have separate text blocks and only the last
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )
@@ -333,6 +335,7 @@ test("a subagent's first work spawns its nested agent once, and its nested agent
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )
@@ -360,6 +363,7 @@ async function endedWith(end: { failure?: string; cancelled?: boolean }) {
     e: { turnId: 't1', index: 0 },
     signal: new AbortController().signal,
     handback: false,
+    used: () => {},
     wait: () => new Promise(() => {}),
   })
   return (await drain(gen)).result.answer
@@ -401,6 +405,7 @@ test("a subagent with no announcement (codex-acp 2.3.0's own form) still gets a 
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: true,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )
@@ -423,6 +428,7 @@ test("a subagent's own subagent is spawned by its nested agent, not the run's", 
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )
@@ -816,6 +822,7 @@ test("a child's message goes out as that nested agent's own SendMessage, its ans
       e: { turnId: 't1', index: 0 },
       signal: new AbortController().signal,
       handback: false,
+      used: () => {},
       wait: () => new Promise(() => {}),
     }),
   )

@@ -30,7 +30,7 @@ const CAPTURED = [
   },
   chunk('msg_1', 'done'),
   { sessionId: SID, update: { sessionUpdate: 'usage_update', used: 3, size: 200_000 } },
-  idle(SID, 'end_turn', { outputTokens: 4 }),
+  idle(SID, 'end_turn'),
   { relay: 'done', stopReason: 'end_turn' },
 ]
 const lines = (events: unknown[]) => `${events.map((event) => JSON.stringify(event)).join('\n')}\n`
@@ -143,7 +143,7 @@ test('the startup banner pi-acp sends before the prompt does not become the answ
     { relay: 'model', name: 'openrouter/kimi' },
     { relay: 'steered' },
     chunk('msg_1', 'PONG'),
-    idle(SID, 'end_turn', { outputTokens: 4 }),
+    idle(SID, 'end_turn'),
   ]
   arrange(on, spawns, { stdout: lines(events) })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -161,7 +161,7 @@ test('the session the relay reports is saved and resumed, without replaying its 
     { relay: 'model', name: 'openrouter/kimi' },
     { relay: 'steered' },
     chunk('msg_2', 'again done'),
-    idle(SID, 'end_turn', { outputTokens: 4 }),
+    idle(SID, 'end_turn'),
   ]
   const store = arrange(on, spawns, undefined, { second: lines(replayed) })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })
@@ -257,7 +257,7 @@ test("an edit's row shows its changed lines under its path", async ($, on) => {
     },
     edited,
     chunk('msg_1', 'done'),
-    idle(SID, 'end_turn', { outputTokens: 4 }),
+    idle(SID, 'end_turn'),
   ]
   arrange(on, spawns, { stdout: lines(events) })
   await $.turn.start({ turnId: 't1', agentId: 'a1', text: 'go' })

@@ -1,9 +1,10 @@
 import { isRecord } from '../../shared/json'
 import { blockText, compactionOutput, noticeText, planOf } from './events'
-import type { Norm } from './norm'
+import type { Norm, Usage } from './norm'
 import type { Compaction, SessionInput, SessionState, Update } from './session-state'
 import { terminalOutputChunk, terminalUpdate, toolCallContentChunk, toolCallUpdate } from './tool-events'
-import type { SessionUpdate } from './wire'
+import type { SessionUpdate, UsageRead } from './wire'
+import type { Unchecked } from './wire-relay'
 
 type Handlers = {
   [K in SessionUpdate['sessionUpdate']]?: (state: SessionState, update: Update<K>, cwd: string, report: Record<string, unknown>) => Norm[]
@@ -102,6 +103,27 @@ const usageUpdate = (state: SessionState, update: Update<'usage_update'>): Norm[
   return [{ k: 'usage', usage: { input: update.used, cacheRead: 0, cacheWrite: 0, output: 0 } }]
 }
 
+const numeric = (value: unknown) => (typeof value === 'number' ? value : undefined)
+
+const splitOf = (usage: Unchecked<Record<UsageRead, unknown>>): Usage | undefined => {
+  const total = numeric(usage.totalTokens)
+  const cacheRead = numeric(usage.cachedReadTokens) ?? 0
+  const cacheWrite = numeric(usage.cachedWriteTokens) ?? 0
+  const given = numeric(usage.outputTokens)
+  const whole = numeric(usage.inputTokens) ?? (total === undefined || given === undefined ? undefined : total - given)
+  const output = given ?? (total === undefined || whole === undefined ? undefined : total - whole)
+  if (whole === undefined || output === undefined) return undefined
+  const input = whole - cacheRead - cacheWrite
+  return input >= 0 && output >= 0 && whole + output > 0 ? { input, cacheRead, cacheWrite, output } : undefined
+}
+
+const tokenUsage = (state: SessionState, update: Update<'token_usage'>): Norm[] => {
+  const used = isRecord(update.usage) ? splitOf(update.usage) : undefined
+  if (used === undefined) return []
+  state.output += used.output
+  return [{ k: 'used', used }]
+}
+
 const heard = (): Norm[] => [{ k: 'heard' }]
 
 const handlers: Handlers = {
@@ -120,6 +142,7 @@ const handlers: Handlers = {
   compaction_summary_chunk: compaction,
   compaction_update: compaction,
   usage_update: usageUpdate,
+  token_usage: tokenUsage,
 }
 
 export function sessionStep(state: SessionState, input: SessionInput): Norm[] {

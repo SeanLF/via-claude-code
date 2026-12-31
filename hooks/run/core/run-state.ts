@@ -49,13 +49,15 @@ export function runState(block: number): RunState {
   }
 }
 
-const usageOf = (s: RunState, name: string, usage: Usage = s.last): StepUsage => ({
-  model: s.answeredBy || name,
+export const statedBy = (model: string, usage: Usage): StepUsage => ({
+  model,
   input_tokens: usage.input,
   output_tokens: usage.output,
   cache_read_input_tokens: usage.cacheRead,
   cache_creation_input_tokens: usage.cacheWrite,
 })
+
+const usageOf = (s: RunState, name: string, usage: Usage = s.last): StepUsage => statedBy(s.answeredBy || name, usage)
 
 export function closeOpen(state: RunState, why: string): Mark[] {
   const marks = [...state.open.keys()].map((id): Mark => ({ kind: 'call-end', id, output: why, failed: true }))

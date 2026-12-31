@@ -254,13 +254,14 @@ test('a whole agent thought is said unless a chunk of it was, and never twice', 
   expect(parse(line({ sessionUpdate: 'agent_thought', messageId: 'b', content: [text('chunked')] }))).toEqual([])
 })
 
-test("a root session's idle state ends the prompt with its usage, and says why when it stopped early", () => {
+test("a root session's idle state ends the prompt with its context and the output of its calls, and says why when it stopped early", () => {
   const parse = begin()
   parse(line({ sessionUpdate: 'usage_update', used: 90, size: 100 }))
+  parse(line({ sessionUpdate: 'token_usage', usage }))
+  parse(line({ sessionUpdate: 'token_usage', usage }))
   expect(parse(line({ sessionUpdate: 'state_update', state: 'running' }))).toEqual([])
-  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage }))).toEqual([
-    { k: 'usage', usage: { input: 90, cacheRead: 0, cacheWrite: 0, output: 5 } },
-    { k: 'used', used: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 } },
+  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }))).toEqual([
+    { k: 'usage', usage: { input: 90, cacheRead: 0, cacheWrite: 0, output: 10 } },
   ])
   expect(parse(line({ sessionUpdate: 'state_update', state: 'running' }))).toEqual([])
   expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'max_tokens' }))).toEqual([
@@ -269,16 +270,45 @@ test("a root session's idle state ends the prompt with its usage, and says why w
   ])
 })
 
-test('a usage whose input counts its cached tokens twice, or that leaves out its input or its total, is not taken as what the turn used', () => {
-  for (const given of [
-    { totalTokens: 105, inputTokens: 100, cachedReadTokens: 90, outputTokens: 5 },
-    { totalTokens: 105, outputTokens: 5 },
-    { inputTokens: 100, outputTokens: 5 },
-  ]) {
-    const parse = begin()
-    const norms = parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: given }))
-    expect(norms.map((n) => n.k)).toEqual(['usage'])
+test("a call's tokens are what the turn used, its cached tokens taken out of its input", () => {
+  const parse = begin()
+  const told = {
+    totalTokens: 44380,
+    inputTokens: 44302,
+    outputTokens: 78,
+    thoughtTokens: 9,
+    cachedReadTokens: 44190,
+    cachedWriteTokens: 110,
   }
+  expect(parse(line({ sessionUpdate: 'token_usage', model: 'm', usage: told }))).toEqual([
+    { k: 'used', used: { input: 2, cacheRead: 44190, cacheWrite: 110, output: 78 } },
+  ])
+})
+
+test("a call that leaves out its input or its output has it from the total; one that leaves out both isn't counted", () => {
+  const parse = begin()
+  const read = (told: object) => parse(line({ sessionUpdate: 'token_usage', usage: told }))
+  const counted = (input: number, cacheRead: number, output: number) => [{ k: 'used', used: { input, cacheRead, cacheWrite: 0, output } }]
+  expect(read({ totalTokens: 1000, inputTokens: null, outputTokens: 50, cachedReadTokens: 800 })).toEqual(counted(150, 800, 50))
+  expect(read({ totalTokens: 1000, inputTokens: 900 })).toEqual(counted(900, 0, 100))
+  expect(read({ totalTokens: 1000 })).toEqual([])
+})
+
+test('a call with more cached tokens than input, no tokens or no usage gives nothing', () => {
+  const parse = begin()
+  for (const given of [{ inputTokens: 10, cachedReadTokens: 90, outputTokens: 5 }, { inputTokens: 0, outputTokens: 0 }, null])
+    expect(parse(line({ sessionUpdate: 'token_usage', usage: given }))).toEqual([])
+})
+
+test("a subagent's calls are its own, never the run's", () => {
+  const parse = begin()
+  parse(line({ sessionUpdate: 'subagent_update', sessionId: CHILD, title: 'Reviewer' }))
+  expect(parse(line({ sessionUpdate: 'token_usage', usage }, CHILD))).toEqual([
+    { k: 'of', child: CHILD, norm: { k: 'used', used: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5 } } },
+  ])
+  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }))).toEqual([
+    { k: 'usage', usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
+  ])
 })
 
 test('an idle state that stopped on an error gives the error after the usage', () => {
@@ -442,12 +472,9 @@ test("an ended call's terminals and chunks are let go, and a later update of it 
 test('a repeated idle state is a snapshot, not another end; running or requires_action starts the next', () => {
   const parse = begin()
   parse(line({ sessionUpdate: 'usage_update', used: 7, size: 100 }))
-  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage })).map((n) => n.k)).toEqual([
-    'usage',
-    'used',
-  ])
+  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })).map((n) => n.k)).toEqual(['usage'])
   expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }))).toEqual([])
-  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage }))).toEqual([])
+  expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }))).toEqual([])
   parse(line({ sessionUpdate: 'state_update', state: 'requires_action' }))
   expect(parse(line({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })).map((n) => n.k)).toEqual(['usage'])
   parse(JSON.stringify({ relay: 'steered' }))

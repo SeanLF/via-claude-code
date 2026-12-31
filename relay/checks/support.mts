@@ -22,6 +22,7 @@ export function summary(events: readonly Printed[]) {
   let text = ''
   let prompted = false
   let usage = 'none'
+  let used: unknown[] = []
   const root = rootOf(events)
   for (const e of events) {
     const said = relayEvent([e], 'model') ?? relayEvent([e], 'error')
@@ -32,12 +33,16 @@ export function summary(events: readonly Printed[]) {
       text = ''
     }
     for (const idle of idles([e], root)) {
-      console.log(`  prompt: ${quote(text)} ${String(idle.stopReason)} ${JSON.stringify(idle.usage ?? null)}`)
+      console.log(`  prompt: ${quote(text)} ${String(idle.stopReason)} ${JSON.stringify(used)}`)
+      used = []
       text = ''
     }
     for (const error of promptErrors([e], root)) console.log(`  error: ${error?.message ?? 'no message'}`)
     text += answer([e])
-    for (const u of updates([e])) if (u.sessionUpdate === 'usage_update') usage = `${u.used}/${u.size}`
+    for (const u of updates([e])) {
+      if (u.sessionUpdate === 'usage_update') usage = `${u.used}/${u.size}`
+      if (u.sessionUpdate === 'token_usage') used.push(u.usage)
+    }
   }
   console.log(`  usage: ${usage} session: ${relayEvent(events, 'session') ? sessionOf(events) : 'none'}`)
 }

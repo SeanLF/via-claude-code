@@ -40,7 +40,7 @@ export const callEnd = (id: string, output: string, failed = false): Piece => ({
 
 export const promptEnd = (): Piece => ({
   lines: [
-    update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn', usage: { outputTokens: 1 } }),
+    update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }),
     relayLine({ relay: 'done', stopReason: 'end_turn' }),
   ],
   said: [],
