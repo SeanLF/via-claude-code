@@ -3,17 +3,29 @@
 ## [0.17.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.16.0...via-v0.17.0) (2026-12-31)
 
 
-### Features
+### Changes that you must make
 
-* **via:** token counts come from ACP's token_usage, a subagent's its own ([b59eb5e](https://github.com/SeanLF/via-claude-code/commit/b59eb5e4d5662f8f19616099feee87d6c945341b)), refs [#161](https://github.com/SeanLF/via-claude-code/issues/161)
+* Update Claude Code to 2.1.355 or later. via 0.16.0 needed 2.1.354. ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
 
 
-### Bug Fixes
+### New
 
-* **via:** an omp command shows its output, not omp's JSON trace ([f6fe363](https://github.com/SeanLF/via-claude-code/commit/f6fe363f07c0e8d260d22b96806e0ece6da341ba))
-* **via:** claude-agent-acp 0.119.2 and Claude Code 2.1.355 ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
-* **via:** muse takes effort and trusts the workspace in bypass and auto ([#162](https://github.com/SeanLF/via-claude-code/issues/162)) ([862a7fa](https://github.com/SeanLF/via-claude-code/commit/862a7fa8fce9096b8e929e5b03d54c1e2ce71f04))
-* **via:** omp uses via's message tools without asking ([7a9ea92](https://github.com/SeanLF/via-claude-code/commit/7a9ea9266afc1318ecb30e942c797e0b93bc3749)), refs [#154](https://github.com/SeanLF/via-claude-code/issues/154)
+* **Token counts:** a subagent that Codex or Claude starts now reports its own tokens. Before, they were counted nowhere. via reads the new counts that codex-acp 2.18.0 and claude-agent-acp 0.120.1 send for each model call. ([b59eb5e](https://github.com/SeanLF/via-claude-code/commit/b59eb5e4d5662f8f19616099feee87d6c945341b))
+* **Muse effort:** the Agent tool's `effort` now sets Muse's thinking level. Tried on Windows, not yet on macOS or Linux. Thanks to HashemShepard. ([#162](https://github.com/SeanLF/via-claude-code/issues/162)) ([862a7fa](https://github.com/SeanLF/via-claude-code/commit/862a7fa8fce9096b8e929e5b03d54c1e2ce71f04))
+* **Muse project files:** in bypass and auto modes, Muse now trusts the folder it works in, so the project's skills, rules and MCP servers load. Those servers start before any permission check. In a repository you didn't write, use `tools: read`. ([#162](https://github.com/SeanLF/via-claude-code/issues/162)) ([862a7fa](https://github.com/SeanLF/via-claude-code/commit/862a7fa8fce9096b8e929e5b03d54c1e2ce71f04))
+
+
+### Fixes
+
+* With omp 19.8.12 or later, a command shows its output. Before, it showed omp's JSON trace. ([f6fe363](https://github.com/SeanLF/via-claude-code/commit/f6fe363f07c0e8d260d22b96806e0ece6da341ba))
+* With `peerMessages` on, omp uses via's message tools without asking. Before, it asked each time, and in don't-ask mode it could message no one. ([7a9ea92](https://github.com/SeanLF/via-claude-code/commit/7a9ea9266afc1318ecb30e942c797e0b93bc3749))
+* A resumed Claude agent keeps the model you gave it, even when your settings name another. ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
+* A reply that Claude Code rewrites after streaming it comes back once, not twice. ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
+
+
+### Known limits
+
+* A subagent's tokens are still not counted when background tasks are off, or when you stop it before it ends. ([#169](https://github.com/SeanLF/via-claude-code/issues/169))
 
 ## [0.16.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.15.0...via-v0.16.0) (2026-12-22)
 
