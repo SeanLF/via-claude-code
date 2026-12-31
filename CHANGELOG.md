@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.17.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.16.0...via-v0.17.0) (2026-12-31)
+
+
+### Features
+
+* **via:** token counts come from ACP's token_usage, a subagent's its own ([b59eb5e](https://github.com/SeanLF/via-claude-code/commit/b59eb5e4d5662f8f19616099feee87d6c945341b)), refs [#161](https://github.com/SeanLF/via-claude-code/issues/161)
+
+
+### Bug Fixes
+
+* **via:** an omp command shows its output, not omp's JSON trace ([f6fe363](https://github.com/SeanLF/via-claude-code/commit/f6fe363f07c0e8d260d22b96806e0ece6da341ba))
+* **via:** claude-agent-acp 0.119.2 and Claude Code 2.1.355 ([a5f2266](https://github.com/SeanLF/via-claude-code/commit/a5f22669c1d95a816f9408505d5fa9a8efca78d2))
+* **via:** muse takes effort and trusts the workspace in bypass and auto ([#162](https://github.com/SeanLF/via-claude-code/issues/162)) ([862a7fa](https://github.com/SeanLF/via-claude-code/commit/862a7fa8fce9096b8e929e5b03d54c1e2ce71f04))
+* **via:** omp uses via's message tools without asking ([7a9ea92](https://github.com/SeanLF/via-claude-code/commit/7a9ea9266afc1318ecb30e942c797e0b93bc3749)), refs [#154](https://github.com/SeanLF/via-claude-code/issues/154)
+
 ## [0.16.0](https://github.com/SeanLF/via-claude-code/compare/via-v0.15.0...via-v0.16.0) (2026-12-22)
 
 
