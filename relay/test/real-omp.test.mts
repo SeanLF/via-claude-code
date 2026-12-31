@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { chatText, chatToolCall, type FakeModel, hang, startFakeModel } from './support/fake-model.mts'
+import { readByClaude } from './support/read-events.mts'
 import {
   alive,
   answer,
@@ -34,6 +35,7 @@ let fake: FakeModel
 beforeEach(async () => {
   fake = await startFakeModel()
   fake.aside((body) => JSON.stringify(body.messages).includes('What is 17 times 23?'), chatText('391'))
+  fake.aside((body) => /<title-request>|"<user>/.test(JSON.stringify(body.messages?.at(-1))), chatText('Fake title'))
 })
 afterEach(async () => {
   await fake.close()
@@ -99,7 +101,11 @@ test('a scripted shell command arrives as a tool call with its output, and omp h
   const calls = toolCalls(run.events)
   assert.equal(calls[0]?.toolCallId, 'call_shell')
   assert.equal(calls[0]?.kind, 'execute')
-  assert.match(JSON.stringify(calls.find((u) => u.status === 'completed')?.content), /shell-ok/)
+  const called = readByClaude(run.events).filter((norm) => norm.k === 'called')
+  assert.equal(called.length, 1)
+  assert.equal(called[0]?.failed, false)
+  const maybeSlow = /^shell-ok(\s+\[took [\d.]+s\])?$/
+  assert.match(called[0]?.output ?? '', maybeSlow)
   assert.equal(answer(run.events), 'ran it')
   assert.match(said(1, 'tool').join(), /shell-ok/)
 })

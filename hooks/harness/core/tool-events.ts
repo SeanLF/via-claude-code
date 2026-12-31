@@ -1,5 +1,5 @@
 import { isRecord } from '../../shared/json'
-import { cap, clip, outputOf, partsOf, relative, tail } from './events'
+import { cap, clip, outputOf, partsOf, relative, tail, textless } from './events'
 import type { Norm } from './norm'
 import type { SessionState, Update } from './session-state'
 
@@ -124,7 +124,8 @@ const outputBy = (state: SessionState, id: string, update: Update<'tool_call_upd
     gathered === undefined
       ? outputOf(update, cwd, state.from)
       : cap(gathered.trim(), 2000) || outputOf({ rawOutput: update.rawOutput }, cwd, state.from)
-  const said = own || state.reported.get(id) || printedBy(state, id).trim()
+  const unsaid = update.status === 'failed' && textless(update.rawOutput) ? cap(JSON.stringify(update.rawOutput), 2000) : ''
+  const said = own || state.reported.get(id) || printedBy(state, id).trim() || unsaid
   const code = state.exits.get(id) ?? terminalsOf(state, id).flatMap((t) => state.terminalExit.get(t) ?? [])[0]
   return code && !said.includes(`exit code ${code}`) ? `${said}${said ? '\n' : ''}exit code ${code}` : said
 }

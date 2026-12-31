@@ -121,12 +121,21 @@ export function partsOf(content: unknown, cwd: string, from: string): string[] {
   return parts
 }
 
+const resultText = (raw: unknown): string | undefined => {
+  if (!isRecord(raw) || !Array.isArray(raw.content)) return undefined
+  const texts = raw.content.map((block) => (isRecord(block) && block.type === 'text' ? block.text : undefined))
+  return texts.every((text) => typeof text === 'string') ? texts.join('\n').trim() : undefined
+}
+
+export const textless = (raw: unknown): boolean => resultText(raw) === ''
+
 export function outputOf(update: { readonly content?: unknown; readonly rawOutput?: unknown }, cwd: string, from: string): string {
   const parts = partsOf(update.content, cwd, from)
   const raw = update.rawOutput
   if (parts.length === 0 && raw !== undefined && raw !== null) {
     if (typeof raw === 'string') parts.push(raw)
     else if (isRecord(raw) && typeof raw.output === 'string') parts.push(raw.output)
+    else if (resultText(raw) !== undefined) parts.push(resultText(raw) ?? '')
     else if (!(isRecord(raw) && typeof raw.exit_code === 'number' && Object.keys(raw).length === 1)) parts.push(JSON.stringify(raw))
   }
   return cap(parts.join('\n').trim(), 2000)

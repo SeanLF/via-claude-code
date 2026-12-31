@@ -469,6 +469,33 @@ test("an ended call's terminals and chunks are let go, and a later update of it 
   expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 'b', status: 'completed' }))).toEqual([called('b', '')])
 })
 
+test("a raw output that is a tool result reads as its text, not as the result's JSON", () => {
+  const parse = begin()
+  parse(line(running('a')))
+  const rawOutput = { content: [{ type: 'text', text: 'shell-ok\n' }], details: { wallTimeMs: 446 } }
+  expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed', content: [], rawOutput }))).toEqual([
+    called('a', 'shell-ok'),
+  ])
+})
+
+test('a tool call that succeeds with no text shows none, not its JSON', () => {
+  for (const content of [[], [{ type: 'text', text: '' }]]) {
+    const parse = begin()
+    parse(line(running('a')))
+    const rawOutput = { content, details: { wallTimeMs: 12 } }
+    expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed', rawOutput }))).toEqual([called('a', '')])
+  }
+})
+
+test('a failed tool result with no text keeps its JSON, so the error in it is seen', () => {
+  const parse = begin()
+  parse(line(running('a')))
+  const rawOutput = { content: [], details: { error: 'permission denied' } }
+  expect(parse(line({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'failed', rawOutput }))).toEqual([
+    called('a', JSON.stringify(rawOutput), true),
+  ])
+})
+
 test('a repeated idle state is a snapshot, not another end; running or requires_action starts the next', () => {
   const parse = begin()
   parse(line({ sessionUpdate: 'usage_update', used: 7, size: 100 }))
